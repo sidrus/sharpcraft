@@ -23,7 +23,7 @@ public sealed class BlockRegistry : Registry<BlockDefinition>, IBlockRegistry
     /// <inheritdoc />
     public ushort GetId(ResourceLocation id)
     {
-        return _ids.TryGetValue(id, out var numericId) ? numericId : (ushort)0;
+        return _ids.GetValueOrDefault(id, (ushort)0);
     }
 
     /// <inheritdoc />

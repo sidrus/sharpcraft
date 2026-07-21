@@ -21,7 +21,7 @@ public sealed class WalkingMotor : PlayerMotorBase
         Friction = canJump ? (Material?.GroundFriction ?? PhysicsConstants.AirFriction) : PhysicsConstants.AirFriction;
 
         var speed = GetBaseSpeed(intent);
-        var gravity = PhysicsConstants.DefaultGravity;
+        const float gravity = PhysicsConstants.DefaultGravity;
         var terminalVelocity = ComputeTerminalVelocity(gravity, PhysicsConstants.AirDensity);
 
         var velocity = entity.Velocity;

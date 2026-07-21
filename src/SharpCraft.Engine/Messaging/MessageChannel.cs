@@ -16,24 +16,26 @@ public sealed partial class MessageChannel(string name, ILogger<MessageChannel> 
     public void Publish(object message)
     {
         var type = message.GetType();
-        if (_handlers.TryGetValue(type, out var handlers))
+        if (!_handlers.TryGetValue(type, out var handlers))
         {
-            List<object> handlersCopy;
-            lock (handlers)
-            {
-                handlersCopy = new List<object>(handlers);
-            }
+            return;
+        }
+        
+        List<object> handlersCopy;
+        lock (handlers)
+        {
+            handlersCopy = new List<object>(handlers);
+        }
 
-            foreach (var handler in handlersCopy)
+        foreach (var handler in handlersCopy)
+        {
+            try
             {
-                try
-                {
-                    ((Action<object>)handler).Invoke(message);
-                }
-                catch (Exception e)
-                {
-                    LogHandlerFailed(Name, type, e);
-                }
+                ((Action<object>)handler).Invoke(message);
+            }
+            catch (Exception e)
+            {
+                LogHandlerFailed(Name, type, e);
             }
         }
     }

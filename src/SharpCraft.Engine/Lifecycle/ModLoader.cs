@@ -11,6 +11,11 @@ namespace SharpCraft.Engine.Lifecycle;
 /// </summary>
 public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk sdk)
 {
+    private static readonly JsonSerializerOptions ManifestJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
     private readonly List<IMod> _mods = [];
 
     /// <summary>
@@ -78,10 +83,7 @@ public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk 
     {
         try
         {
-            return JsonSerializer.Deserialize<ModManifest>(File.ReadAllText(manifestPath), new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true
-            });
+            return JsonSerializer.Deserialize<ModManifest>(File.ReadAllText(manifestPath), ManifestJsonOptions);
         }
         catch (Exception ex)
         {

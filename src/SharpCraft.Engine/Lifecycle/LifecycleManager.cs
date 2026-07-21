@@ -140,12 +140,9 @@ public sealed class LifecycleManager
 
         if (_toRemove.Count > 0)
         {
-            foreach (var obj in _toRemove)
+            foreach (var obj in _toRemove.Where(obj => _objects.Remove(obj)))
             {
-                if (_objects.Remove(obj))
-                {
-                    obj.OnDestroy();
-                }
+                obj.OnDestroy();
             }
 
             _toRemove.Clear();

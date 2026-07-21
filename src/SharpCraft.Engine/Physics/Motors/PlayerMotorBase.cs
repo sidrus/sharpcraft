@@ -13,10 +13,10 @@ namespace SharpCraft.Engine.Physics.Motors;
 public abstract class PlayerMotorBase : IMotor
 {
     /// <summary>The base walking speed in m/s.</summary>
-    protected const float WalkSpeed = 1.42f;
+    private const float WalkSpeed = 1.42f;
 
     /// <summary>The base sprinting speed in m/s.</summary>
-    protected const float SprintSpeed = 3.84f;
+    private const float SprintSpeed = 3.84f;
 
     /// <summary>
     /// Gets or sets the sensor data describing the entity's surroundings.
