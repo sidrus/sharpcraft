@@ -8,7 +8,6 @@ using SharpCraft.Client.Universe;
 using SharpCraft.Engine.Diagnostics;
 using SharpCraft.Engine.Lifecycle;
 using SharpCraft.Engine.Physics;
-using SharpCraft.Engine.Rendering;
 using SharpCraft.Engine.Rendering.Cameras;
 using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rendering.Lighting;
