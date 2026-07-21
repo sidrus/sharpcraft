@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace SharpCraft.Client.UI.Chat;
 
-public class ChatHud : IInteractiveHud
+public sealed class ChatHud : IInteractiveHud
 {
     public string Name => "ChatHud";
     private readonly List<ChatMessage> _messages = [];

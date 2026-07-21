@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace SharpCraft.Client.Input;
 
-public class InputManager : ILifecycle, IDisposable
+public sealed class InputManager : ILifecycle, IDisposable
 {
     private readonly IInputContext _input;
 
@@ -58,7 +58,7 @@ public class InputManager : ILifecycle, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected virtual void Dispose(bool disposing)
+    private void Dispose(bool disposing)
     {
         if (!_disposed)
         {

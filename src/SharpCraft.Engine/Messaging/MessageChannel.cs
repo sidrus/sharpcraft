@@ -7,7 +7,7 @@ namespace SharpCraft.Engine.Messaging;
 /// <summary>
 /// Runtime implementation of a message channel.
 /// </summary>
-public partial class MessageChannel(string name, ILogger<MessageChannel> logger) : IMessageChannel
+public sealed partial class MessageChannel(string name, ILogger<MessageChannel> logger) : IMessageChannel
 {
     private readonly ConcurrentDictionary<Type, List<object>> _handlers = new();
 

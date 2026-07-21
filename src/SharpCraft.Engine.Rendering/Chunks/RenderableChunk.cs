@@ -1,6 +1,6 @@
 ﻿namespace SharpCraft.Engine.Rendering.Chunks;
 
-public class RenderableChunk(GL gl, IChunk chunk) : IDisposable
+public sealed class RenderableChunk(GL gl, IChunk chunk) : IDisposable
 {
     private uint _opaqueVbo, _opaqueEbo;
     private int _opaqueIndexCount;
@@ -93,7 +93,7 @@ public class RenderableChunk(GL gl, IChunk chunk) : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected virtual void Dispose(bool disposing)
+    private void Dispose(bool disposing)
     {
         if (!_disposed)
         {

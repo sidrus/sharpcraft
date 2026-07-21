@@ -1,6 +1,6 @@
 ﻿namespace SharpCraft.Engine.Rendering.Chunks;
 
-public class ChunkRenderCache(GL gl) : IDisposable
+public sealed class ChunkRenderCache(GL gl) : IDisposable
 {
     private int _currentGeneration;
     private readonly Dictionary<IChunk, (RenderableChunk RenderChunk, int Generation)> _cache = new();

@@ -2,7 +2,7 @@
 
 namespace SharpCraft.Engine.Rendering.Shaders;
 
-public class ShaderProgram : IDisposable
+public sealed class ShaderProgram : IDisposable
 {
     private readonly GL _gl;
     private readonly uint _handle;
@@ -87,7 +87,7 @@ public class ShaderProgram : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected virtual void Dispose(bool disposing)
+    private void Dispose(bool disposing)
     {
         if (!_disposed)
         {

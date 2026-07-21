@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace SharpCraft.Engine.Diagnostics;
 
-public class DiagnosticsManager : IDiagnosticsProvider
+public sealed class DiagnosticsManager : IDiagnosticsProvider
 {
     private readonly Process _process = Process.GetCurrentProcess();
     private TimeSpan _lastCpuTime = TimeSpan.Zero;

@@ -8,7 +8,7 @@ namespace SharpCraft.Client.Input;
 /// <summary>
 /// Provides input for controlling an entity using keyboard and mouse.
 /// </summary>
-public class KeyboardMouseInputProvider : IInputProvider
+public sealed class KeyboardMouseInputProvider : IInputProvider
 {
     private readonly IInputContext _input;
     private Vector2 _lastMousePos;

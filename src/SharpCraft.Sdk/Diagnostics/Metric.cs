@@ -3,7 +3,7 @@ namespace SharpCraft.Sdk.Diagnostics;
 /// <summary>
 /// Represents a metric that collects samples over time.
 /// </summary>
-public class Metric(string name, int maxSamples)
+public sealed class Metric(string name, int maxSamples)
 {
     public string Name { get; } = name;
     private readonly float[] _samples = new float[maxSamples];

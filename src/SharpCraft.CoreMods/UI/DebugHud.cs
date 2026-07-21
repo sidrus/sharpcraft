@@ -10,7 +10,7 @@ namespace SharpCraft.CoreMods.UI;
 /// <summary>
 /// Debug HUD showing performance and world diagnostics.
 /// </summary>
-public class DebugHud : IHud
+public sealed class DebugHud : IHud
 {
     public string Name => "DebugHud";
 

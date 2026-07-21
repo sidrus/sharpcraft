@@ -7,7 +7,7 @@ namespace SharpCraft.Engine.Commands;
 /// <summary>
 /// Runtime implementation of the command registry.
 /// </summary>
-public class CommandRegistry : ICommandRegistry
+public sealed class CommandRegistry : ICommandRegistry
 {
     private readonly ConcurrentDictionary<string, Action<CommandContext>> _commands = new();
 

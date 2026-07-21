@@ -1,6 +1,6 @@
 namespace SharpCraft.Engine.Rendering;
 
-public class Framebuffer : IDisposable
+public sealed class Framebuffer : IDisposable
 {
     private readonly GL _gl;
 

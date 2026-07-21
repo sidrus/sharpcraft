@@ -7,4 +7,4 @@ namespace SharpCraft.Sdk.UI;
 /// </summary>
 /// <param name="Text">The message text.</param>
 /// <param name="Color">The message color.</param>
-public record ChatMessage(string Text, Vector4 Color);
+public sealed record ChatMessage(string Text, Vector4 Color);

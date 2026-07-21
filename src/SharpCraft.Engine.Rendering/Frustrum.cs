@@ -2,7 +2,7 @@
 
 namespace SharpCraft.Engine.Rendering;
 
-public class Frustum
+public sealed class Frustum
 {
     private readonly Plane[] _planes = new Plane[6];
 

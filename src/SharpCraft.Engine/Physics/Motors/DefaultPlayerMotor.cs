@@ -9,7 +9,7 @@ namespace SharpCraft.Engine.Physics.Motors;
 /// it selects a dedicated motor for the current medium — <see cref="WalkingMotor"/>,
 /// <see cref="FluidMotor"/> or <see cref="FlyingMotor"/> — and delegates to it each tick.
 /// </summary>
-public class DefaultPlayerMotor : IMotor
+public sealed class DefaultPlayerMotor : IMotor
 {
     private readonly WalkingMotor _walking = new();
     private readonly FluidMotor _fluid = new();

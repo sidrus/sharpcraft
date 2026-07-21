@@ -10,7 +10,7 @@ namespace SharpCraft.Engine.Universe;
 /// <summary>
 /// Represents a 16x256x16 section of the world.
 /// </summary>
-public class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IChunkData, IChunk
+public sealed class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IChunkData, IChunk
 {
     public int X => coord.X;
 

@@ -17,7 +17,7 @@ using Silk.NET.Windowing;
 
 namespace SharpCraft.Client.UI;
 
-public class HudManager : ILifecycle, IDisposable
+public sealed class HudManager : ILifecycle, IDisposable
 {
     private readonly ImGuiController _controller;
     private readonly IWindow _window;
@@ -214,7 +214,7 @@ public class HudManager : ILifecycle, IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected virtual void Dispose(bool disposing)
+    private void Dispose(bool disposing)
     {
         if (!_disposed)
         {

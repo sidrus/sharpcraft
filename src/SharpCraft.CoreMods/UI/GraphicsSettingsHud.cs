@@ -7,7 +7,7 @@ namespace SharpCraft.CoreMods.UI;
 /// Settings panel that edits the shared <see cref="IGraphicsSettings"/> state. Owns only its own
 /// panel visibility; all persisted values live on the injected settings.
 /// </summary>
-public class GraphicsSettingsHud(IGraphicsSettings settings) : InteractiveHud
+public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : InteractiveHud
 {
     public override string Name => "GraphicsSettingsHud";
 

@@ -9,7 +9,7 @@
 /// <param name="NormalData">Optional raw normal map data.</param>
 /// <param name="AoData">Optional raw ambient occlusion data.</param>
 /// <param name="SpecularData">Optional raw specular map data.</param>
-public record TextureData(
+public sealed record TextureData(
     int Width,
     int Height,
     byte[] Data,

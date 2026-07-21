@@ -9,7 +9,7 @@ namespace SharpCraft.Engine.Rendering.PostProcessing;
 /// swapchain, so SDR sRGB is the only display target; the HDR work lives upstream in the fp16
 /// scene buffer.
 /// </summary>
-public class PostProcessingRenderer : IDisposable
+public sealed class PostProcessingRenderer : IDisposable
 {
     private readonly GL _gl;
     private readonly ShaderProgram _shader;
@@ -85,7 +85,7 @@ public class PostProcessingRenderer : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected virtual void Dispose(bool disposing)
+    private void Dispose(bool disposing)
     {
         if (_disposed)
         {

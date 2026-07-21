@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace SharpCraft.Client.UI;
 
-public class AtmosphereControlHud : InteractiveHud
+public sealed class AtmosphereControlHud : InteractiveHud
 {
     public override string Name => "AtmosphereControl";
 

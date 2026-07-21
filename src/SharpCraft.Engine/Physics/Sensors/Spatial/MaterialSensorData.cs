@@ -6,7 +6,7 @@ namespace SharpCraft.Engine.Physics.Sensors.Spatial;
 /// Block-material properties resolved for an entity's surroundings: ground friction and the
 /// fluid it is in, if any.
 /// </summary>
-public record MaterialSensorData
+public sealed record MaterialSensorData
 {
     /// <summary>Gets the friction of the block underfoot.</summary>
     public float GroundFriction

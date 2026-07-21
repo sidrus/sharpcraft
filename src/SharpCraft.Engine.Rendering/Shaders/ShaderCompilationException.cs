@@ -1,3 +1,3 @@
 ﻿namespace SharpCraft.Engine.Rendering.Shaders;
 
-public class ShaderCompilationException(string message) : Exception(message);
+public sealed class ShaderCompilationException(string message) : Exception(message);

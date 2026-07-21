@@ -6,7 +6,7 @@ namespace SharpCraft.CoreMods.Universe.Noise;
 /// <summary>
 /// Implements a 2D Simplex Noise generator.
 /// </summary>
-public class SimplexNoise : INoiseGenerator
+public sealed class SimplexNoise : INoiseGenerator
 {
     private readonly int[] _perm;
 

@@ -9,7 +9,7 @@ namespace SharpCraft.Engine.Rendering.Pipeline;
 /// transform. Reversed-Z throughout (§12.2). Clustered light culling, IBL, GTAO, bloom and the
 /// rest of the §11 build order are added in later rounds.
 /// </summary>
-public class DefaultRenderPipeline(
+public sealed class DefaultRenderPipeline(
     GL gl,
     ChunkRenderCache cache,
     ChunkMeshManager meshManager,

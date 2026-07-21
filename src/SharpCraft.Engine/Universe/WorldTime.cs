@@ -6,7 +6,7 @@ namespace SharpCraft.Engine.Universe;
 /// <summary>
 /// Manages the progression of in-game time.
 /// </summary>
-public class WorldTime : IWorldTime, ILifecycle
+public sealed class WorldTime : IWorldTime, ILifecycle
 {
     private float _dayDurationInMinutes = 10f;
 

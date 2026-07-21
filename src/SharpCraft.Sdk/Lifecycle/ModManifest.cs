@@ -10,7 +10,7 @@ namespace SharpCraft.Sdk.Lifecycle;
 /// <param name="Dependencies">A list of mod IDs that this mod depends on.</param>
 /// <param name="Capabilities">A list of capabilities this mod provides.</param>
 /// <param name="Entrypoints">A list of entry points (DLLs or scripts) for this mod.</param>
-public record ModManifest(
+public sealed record ModManifest(
     string Id,
     string Name,
     string Author,

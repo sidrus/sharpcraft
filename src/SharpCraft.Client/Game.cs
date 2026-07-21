@@ -32,7 +32,7 @@ using System.Runtime.InteropServices;
 
 namespace SharpCraft.Client;
 
-public partial class Game : IDisposable
+public sealed partial class Game : IDisposable
 {
     private readonly World _world;
     private readonly IWindow? _window;
@@ -224,6 +224,7 @@ public partial class Game : IDisposable
             atmosphereMieG: _postProcessingRenderer?.ScatteringG ?? 0.8f);
 
         _renderPipeline.Execute(_world, context);
+        _avatarLoader?.ProcessPending();
         _hudManager?.Render((float)deltaTime, _world, _playerController, _renderPipeline.MeshManager, _lightSystem, _postProcessingRenderer, _sdk, _mods, _avatarLoader, _diagnosticsManager);
     }
 
@@ -315,8 +316,8 @@ public partial class Game : IDisposable
         _hudManager = new HudManager(_gl, _window, inputContext, hudRegistry, _sdk.GraphicsSettings);
         _hudManager.Initialize();
 
-        _avatarLoader = new AvatarLoader(_gl);
-        _avatarLoader.LoadSteamAvatar().Wait();
+        _avatarLoader = new AvatarLoader(_gl, _loggerFactory.CreateLogger<AvatarLoader>());
+        _avatarLoader.BeginLoadSteamAvatar();
         _diagnosticsManager = new DiagnosticsManager();
 
         var settingsPanel = hudRegistry.RegisteredHuds
@@ -465,7 +466,7 @@ public partial class Game : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    protected virtual void Dispose(bool disposing)
+    private void Dispose(bool disposing)
     {
         if (!_disposed)
         {

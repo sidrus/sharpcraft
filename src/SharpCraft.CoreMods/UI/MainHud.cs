@@ -6,7 +6,7 @@ namespace SharpCraft.CoreMods.UI;
 /// <summary>
 /// The main HUD showing the crosshair and player information.
 /// </summary>
-public class MainHud : IHud
+public sealed class MainHud : IHud
 {
     public string Name => "MainHud";
 

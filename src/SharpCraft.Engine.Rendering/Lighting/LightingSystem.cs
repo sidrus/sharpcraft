@@ -1,6 +1,6 @@
 namespace SharpCraft.Engine.Rendering.Lighting;
 
-public class LightingSystem : ILightingSystem
+public sealed class LightingSystem : ILightingSystem
 {
     private readonly List<PointLightData> _pointLights = [];
     public DirectionalLight Sun { get; } = new();

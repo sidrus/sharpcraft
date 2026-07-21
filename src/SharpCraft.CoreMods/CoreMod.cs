@@ -13,7 +13,7 @@ namespace SharpCraft.CoreMods;
 /// <summary>
 /// Core mod that registers the default vanilla blocks.
 /// </summary>
-public class CoreMod(ISharpCraftSdk sdk) : IMod
+public sealed class CoreMod(ISharpCraftSdk sdk) : IMod
 {
     internal const string Namespace = "sharpcraft";
 

@@ -8,7 +8,7 @@ namespace SharpCraft.Engine.Physics.Sensors.Spatial;
 /// submersion, grounded/flying state) together with its geospatial orientation
 /// (heading and pitch).
 /// </summary>
-public class GeospatialSensor
+public sealed class GeospatialSensor
 {
     /// <summary>
     /// Gets the most recent data captured by the sensor.

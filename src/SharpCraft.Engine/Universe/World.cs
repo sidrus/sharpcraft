@@ -11,7 +11,7 @@ namespace SharpCraft.Engine.Universe;
 /// <summary>
 /// Represents the game world, containing all chunks and entities.
 /// </summary>
-public class World(IWorldGenerator generator, long seed, IBlockRegistry blockRegistry) : ICollisionProvider, IWorld
+public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry blockRegistry) : ICollisionProvider, IWorld
 {
     private readonly ConcurrentDictionary<Vector2<int>, Chunk> _chunks = new();
 

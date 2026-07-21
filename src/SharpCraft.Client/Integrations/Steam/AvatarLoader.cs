@@ -1,11 +1,15 @@
-﻿using SharpCraft.Sdk.UI;
+﻿using Microsoft.Extensions.Logging;
+using SharpCraft.Sdk.UI;
 using Silk.NET.OpenGL;
 using Steamworks;
 
 namespace SharpCraft.Client.Integrations.Steam;
 
-public class AvatarLoader(GL gl) : IDisposable, IAvatarProvider
+public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : IDisposable, IAvatarProvider
 {
+    private readonly object _pendingLock = new();
+    private PendingAvatar? _pending;
+
     public uint? AvatarTexture
     {
         get; private set;
@@ -15,25 +19,63 @@ public class AvatarLoader(GL gl) : IDisposable, IAvatarProvider
     public IntPtr? AvatarTextureId => AvatarTexture.HasValue ? (IntPtr)AvatarTexture.Value : null;
     public bool IsValid => SteamClient.IsValid;
 
-    public async Task LoadSteamAvatar()
+    public void BeginLoadSteamAvatar()
     {
         if (!SteamClient.IsValid)
         {
             return;
         }
 
-        // Fetch the Medium avatar (64x64). Large (124x124) is also available.
-        var image = await SteamFriends.GetMediumAvatarAsync(SteamClient.SteamId);
+        _ = FetchAvatarAsync();
+    }
 
-        if (image.HasValue)
+    /// <summary>
+    /// Uploads a fetched avatar image to a GL texture. Must be called on the GL thread.
+    /// </summary>
+    public void ProcessPending()
+    {
+        PendingAvatar? pending;
+        lock (_pendingLock)
         {
-            if (AvatarTexture.HasValue)
+            pending = _pending;
+            _pending = null;
+        }
+
+        if (pending is not PendingAvatar image)
+        {
+            return;
+        }
+
+        if (AvatarTexture.HasValue)
+        {
+            gl.DeleteTexture(AvatarTexture.Value);
+        }
+
+        AvatarTexture = CreateTextureFromRgba(image.Data, image.Width, image.Height);
+    }
+
+    private async Task FetchAvatarAsync()
+    {
+        try
+        {
+            // Fetch the Medium avatar (64x64). Large (124x124) is also available.
+            var image = await SteamFriends.GetMediumAvatarAsync(SteamClient.SteamId);
+
+            if (image.HasValue)
             {
-                gl.DeleteTexture(AvatarTexture.Value);
+                lock (_pendingLock)
+                {
+                    _pending = new PendingAvatar(image.Value.Data, image.Value.Width, image.Value.Height);
+                }
             }
-            AvatarTexture = CreateTextureFromRgba(image.Value.Data, image.Value.Width, image.Value.Height);
+        }
+        catch (Exception ex)
+        {
+            AvatarFetchFailed(logger, ex);
         }
     }
+
+    private readonly record struct PendingAvatar(byte[] Data, uint Width, uint Height);
 
     private uint CreateTextureFromRgba(byte[] data, uint width, uint height)
     {
@@ -62,7 +104,7 @@ public class AvatarLoader(GL gl) : IDisposable, IAvatarProvider
         GC.SuppressFinalize(this);
     }
 
-    protected virtual void Dispose(bool _)
+    private void Dispose(bool _)
     {
         if (_disposed)
         {

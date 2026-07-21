@@ -7,7 +7,7 @@ namespace SharpCraft.Engine.UI;
 /// <summary>
 /// Implementation of <see cref="IGui"/> using ImGui.
 /// </summary>
-public class ImGuiGui : IGui
+public sealed class ImGuiGui : IGui
 {
     public void Text(string text, Vector4? color = null)
     {

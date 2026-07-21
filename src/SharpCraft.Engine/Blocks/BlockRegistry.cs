@@ -7,7 +7,7 @@ namespace SharpCraft.Engine.Blocks;
 /// Runtime block registry. Assigns each registered block a sequential numeric id (from 1) so
 /// voxels store a compact id; id 0 is reserved for air.
 /// </summary>
-public class BlockRegistry : Registry<BlockDefinition>, IBlockRegistry
+public sealed class BlockRegistry : Registry<BlockDefinition>, IBlockRegistry
 {
     private readonly List<BlockDefinition?> _byId = [null];
     private readonly Dictionary<ResourceLocation, ushort> _ids = new();

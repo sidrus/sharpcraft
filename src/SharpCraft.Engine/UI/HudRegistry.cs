@@ -6,7 +6,7 @@ namespace SharpCraft.Engine.UI;
 /// The single store of registered HUD elements. Both compiled <see cref="IHud"/> instances and
 /// draw-callback registrations land in one list, so consumers iterate a single collection.
 /// </summary>
-public class HudRegistry : IHudRegistry
+public sealed class HudRegistry : IHudRegistry
 {
     private readonly List<IHud> _huds = [];
 

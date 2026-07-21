@@ -5,7 +5,7 @@ namespace SharpCraft.Engine.Rendering.Lighting;
 /// <summary>
 /// Updates the sun's direction and intensity based on the world time.
 /// </summary>
-public class Sun(IWorldTime worldTime, ILightingSystem lightingSystem) : ILifecycle
+public sealed class Sun(IWorldTime worldTime, ILightingSystem lightingSystem) : ILifecycle
 {
     public void OnUpdate(double deltaTime)
     {

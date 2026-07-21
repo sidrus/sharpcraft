@@ -7,7 +7,7 @@ namespace SharpCraft.CoreMods.Universe;
 /// <summary>
 /// Implements the default procedural world generation.
 /// </summary>
-public class DefaultWorldGenerator : IWorldGenerator
+public sealed class DefaultWorldGenerator : IWorldGenerator
 {
     private static readonly ResourceLocation Grass = new("sharpcraft", "grass");
     private static readonly ResourceLocation Dirt = new("sharpcraft", "dirt");
@@ -58,9 +58,14 @@ public class DefaultWorldGenerator : IWorldGenerator
 
     private int GetTerrainHeight(int x, int z)
     {
-        var continent = _continentNoise!.Evaluate(x * 0.0005f, z * 0.0005f) * 40f;
-        var terrain = _terrainNoise!.Evaluate(x * 0.01f, z * 0.01f) * 20f;
-        var detail = _detailNoise!.Evaluate(x * 0.001f, z * 0.001f) * 5f;
+        if (_continentNoise is null || _terrainNoise is null || _detailNoise is null)
+        {
+            throw new InvalidOperationException("Noise generators not initialized; call InitializeNoise first.");
+        }
+
+        var continent = _continentNoise.Evaluate(x * 0.0005f, z * 0.0005f) * 40f;
+        var terrain = _terrainNoise.Evaluate(x * 0.01f, z * 0.01f) * 20f;
+        var detail = _detailNoise.Evaluate(x * 0.001f, z * 0.001f) * 5f;
 
         const int baseHeight = 64;
         return baseHeight + (int)(continent + terrain + detail);

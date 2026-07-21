@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace SharpCraft.Engine.Rendering.Cameras;
 
-public class FirstPersonCamera(IPhysicsEntity parent, Vector3 offset) : ICamera
+public sealed class FirstPersonCamera(IPhysicsEntity parent, Vector3 offset) : ICamera
 {
     public float Pitch
     {

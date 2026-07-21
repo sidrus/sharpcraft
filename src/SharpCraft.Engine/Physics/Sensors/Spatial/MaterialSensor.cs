@@ -6,7 +6,7 @@ namespace SharpCraft.Engine.Physics.Sensors.Spatial;
 /// Resolves block-material properties (ground friction, current fluid) from the block registry,
 /// given the spatial blocks a <see cref="GeospatialSensor"/> already probed.
 /// </summary>
-public class MaterialSensor(IBlockRegistry blocks)
+public sealed class MaterialSensor(IBlockRegistry blocks)
 {
     /// <summary>
     /// Resolves material properties for the entity described by the spatial sensor data.

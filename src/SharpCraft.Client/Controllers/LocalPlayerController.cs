@@ -12,7 +12,7 @@ using System.Numerics;
 
 namespace SharpCraft.Client.Controllers;
 
-public class LocalPlayerController(PhysicsEntity entity, ICamera camera, World world, IInputProvider inputProvider, IBlockRegistry blocks) : IPlayer
+public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, World world, IInputProvider inputProvider, IBlockRegistry blocks) : IPlayer
 {
     private readonly GeospatialSensor _sensor = new();
     private readonly MaterialSensor _material = new(blocks);

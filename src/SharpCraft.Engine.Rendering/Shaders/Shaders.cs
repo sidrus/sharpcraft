@@ -15,7 +15,9 @@ public static class Shaders
         }
 
         var source = File.ReadAllText(fullPath);
-        var result = Preprocessor.Process(source, Path.GetDirectoryName(fullPath)!);
+        var directory = Path.GetDirectoryName(fullPath)
+            ?? throw new InvalidOperationException($"Cannot determine shader directory for: {fullPath}");
+        var result = Preprocessor.Process(source, directory);
 
         // Validate the processed shader
         if (string.IsNullOrWhiteSpace(result))

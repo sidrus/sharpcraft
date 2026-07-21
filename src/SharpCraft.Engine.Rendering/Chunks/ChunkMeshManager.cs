@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 
 namespace SharpCraft.Engine.Rendering.Chunks;
 
-public partial class ChunkMeshManager(IWorld world, IChunk.UvResolver uvResolver, ILogger<ChunkMeshManager> logger)
+public sealed partial class ChunkMeshManager(IWorld world, IChunk.UvResolver uvResolver, ILogger<ChunkMeshManager> logger)
 {
     private readonly ConcurrentQueue<IChunk> _dirtyChunks = new();
     private readonly ConcurrentDictionary<IChunk, bool> _processingChunks = new();

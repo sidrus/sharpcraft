@@ -9,7 +9,7 @@ namespace SharpCraft.Engine.Lifecycle;
 /// <summary>
 /// Loads and manages mods.
 /// </summary>
-public partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk sdk)
+public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk sdk)
 {
     private readonly List<IMod> _mods = [];
 
@@ -205,7 +205,7 @@ public partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk sdk)
     }
 }
 
-public class MissingModException(string message) : Exception(message)
+public sealed class MissingModException(string message) : Exception(message)
 {
     public void Deconstruct(out string message)
     {
@@ -213,7 +213,7 @@ public class MissingModException(string message) : Exception(message)
     }
 }
 
-public class CircularReferenceException(string message) : Exception(message)
+public sealed class CircularReferenceException(string message) : Exception(message)
 {
     public void Deconstruct(out string message)
     {

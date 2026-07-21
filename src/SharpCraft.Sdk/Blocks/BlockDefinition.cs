@@ -5,7 +5,7 @@ namespace SharpCraft.Sdk.Blocks;
 /// <summary>
 /// Defines the properties of a block. All traits are data, so mods add blocks without engine changes.
 /// </summary>
-public record BlockDefinition(
+public sealed record BlockDefinition(
     ResourceLocation Id,
     string Name,
     BlockFlags Flags = BlockFlags.Solid,

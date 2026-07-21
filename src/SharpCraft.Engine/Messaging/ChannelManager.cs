@@ -7,7 +7,7 @@ namespace SharpCraft.Engine.Messaging;
 /// <summary>
 /// Runtime implementation of the channel manager.
 /// </summary>
-public class ChannelManager(ILoggerFactory loggerFactory) : IChannelManager
+public sealed class ChannelManager(ILoggerFactory loggerFactory) : IChannelManager
 {
     private readonly ConcurrentDictionary<string, MessageChannel> _channels = new();
 

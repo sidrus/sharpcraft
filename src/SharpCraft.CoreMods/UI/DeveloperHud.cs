@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace SharpCraft.CoreMods.UI;
 
-public class DeveloperHud : InteractiveHud
+public sealed class DeveloperHud : InteractiveHud
 {
     public override string Name => "DeveloperHud";
 

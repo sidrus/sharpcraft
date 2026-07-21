@@ -12,7 +12,7 @@ namespace SharpCraft.Engine;
 /// <summary>
 /// Runtime implementation of the SharpCraft SDK.
 /// </summary>
-public class SharpCraftSdk : ISharpCraftSdk
+public sealed class SharpCraftSdk : ISharpCraftSdk
 {
     public required IRegistry<TextureData> Assets
     {

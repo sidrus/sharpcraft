@@ -6,7 +6,7 @@ namespace SharpCraft.Engine.Physics.Sensors.Spatial;
 /// Data captured by a geospatial sensor: the surrounding environment plus the entity's
 /// orientation (heading and pitch).
 /// </summary>
-public record GeospatialSensorData
+public sealed record GeospatialSensorData
 {
     /// <summary>
     /// Gets the block directly above the entity.

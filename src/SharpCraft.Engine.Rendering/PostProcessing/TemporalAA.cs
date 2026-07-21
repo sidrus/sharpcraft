@@ -62,8 +62,13 @@ public sealed class TemporalAa : IDisposable
     {
         EnsureTargets(width, height);
 
-        var target = _writeToA ? _historyA! : _historyB!;
-        var history = _writeToA ? _historyB! : _historyA!;
+        if (_historyA is null || _historyB is null)
+        {
+            throw new InvalidOperationException("History targets not initialized.");
+        }
+
+        var target = _writeToA ? _historyA : _historyB;
+        var history = _writeToA ? _historyB : _historyA;
 
         Matrix4x4.Invert(jitteredViewProj, out var invViewProj);
 
