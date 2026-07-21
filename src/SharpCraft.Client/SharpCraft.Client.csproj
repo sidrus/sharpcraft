@@ -2,11 +2,8 @@
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
-        <TargetFramework>net10.0</TargetFramework>
         <Platforms>x64</Platforms>
         <PlatformTarget>x64</PlatformTarget>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     </PropertyGroup>
@@ -39,16 +36,16 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Facepunch.Steamworks" Version="2.3.3" />
-        <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.10" />
-        <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.10" />
-        <PackageReference Include="Silk.NET.Core" Version="2.23.0" />
-        <PackageReference Include="Silk.NET.Input" Version="2.23.0" />
-        <PackageReference Include="Silk.NET.Maths" Version="2.23.0" />
-        <PackageReference Include="Silk.NET.OpenGL" Version="2.23.0" />
-        <PackageReference Include="Silk.NET.OpenGL.Extensions.ImGui" Version="2.23.0" />
-        <PackageReference Include="Silk.NET.Windowing.Common" Version="2.23.0" />
-        <PackageReference Include="StbImageSharp" Version="2.30.15" />
+        <PackageReference Include="Facepunch.Steamworks" />
+        <PackageReference Include="Microsoft.Extensions.Logging" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Console" />
+        <PackageReference Include="Silk.NET.Core" />
+        <PackageReference Include="Silk.NET.Input" />
+        <PackageReference Include="Silk.NET.Maths" />
+        <PackageReference Include="Silk.NET.OpenGL" />
+        <PackageReference Include="Silk.NET.OpenGL.Extensions.ImGui" />
+        <PackageReference Include="Silk.NET.Windowing.Common" />
+        <PackageReference Include="StbImageSharp" />
     </ItemGroup>
 
     <ItemGroup>

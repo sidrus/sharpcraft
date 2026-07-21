@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/build/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/SharpCraft.Client/SharpCraft.Client.csproj" />
     <Project Path="src/SharpCraft.CoreMods/SharpCraft.CoreMods.csproj" />

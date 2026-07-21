@@ -1,0 +1,33 @@
+<Project>
+
+    <PropertyGroup>
+        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+        <SilkVersion>2.23.0</SilkVersion>
+    </PropertyGroup>
+
+    <ItemGroup Label="App Dependencies">
+        <PackageVersion Include="Facepunch.Steamworks" Version="2.3.3" />
+        <PackageVersion Include="ImGui.NET" Version="1.91.6.1" />
+        <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.10" />
+        <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.10" />
+        <PackageVersion Include="Silk.NET.Core" Version="$(SilkVersion)" />
+        <PackageVersion Include="Silk.NET.Input" Version="$(SilkVersion)" />
+        <PackageVersion Include="Silk.NET.Maths" Version="$(SilkVersion)" />
+        <PackageVersion Include="Silk.NET.OpenGL" Version="$(SilkVersion)" />
+        <PackageVersion Include="Silk.NET.OpenGL.Extensions.ImGui" Version="$(SilkVersion)" />
+        <PackageVersion Include="Silk.NET.Windowing" Version="$(SilkVersion)" />
+        <PackageVersion Include="Silk.NET.Windowing.Common" Version="$(SilkVersion)" />
+        <PackageVersion Include="StbImageSharp" Version="2.30.15" />
+    </ItemGroup>
+
+    <ItemGroup Label="Test Dependencies">
+        <PackageVersion Include="AwesomeAssertions" Version="9.5.0" />
+        <PackageVersion Include="Bogus" Version="35.6.5" />
+        <PackageVersion Include="coverlet.collector" Version="10.0.1" />
+        <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.8.1" />
+        <PackageVersion Include="NSubstitute" Version="6.0.0" />
+        <PackageVersion Include="xunit" Version="2.9.3" />
+        <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    </ItemGroup>
+
+</Project>
