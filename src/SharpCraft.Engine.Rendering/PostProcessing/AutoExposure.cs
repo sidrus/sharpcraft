@@ -1,5 +1,4 @@
 using SharpCraft.Engine.Rendering.Shaders;
-using System.Diagnostics;
 using System.Numerics;
 
 namespace SharpCraft.Engine.Rendering.PostProcessing;
@@ -12,10 +11,13 @@ namespace SharpCraft.Engine.Rendering.PostProcessing;
 /// </summary>
 public sealed class AutoExposure : IDisposable
 {
-    // Log-luminance window the histogram spans (EV-ish). Scene radiance here sits around order 1.
-    private const float MinLogLum = -8.0f;
-    private const float MaxLogLum = 4.0f;
-    private const float LogLumRange = MaxLogLum - MinLogLum;
+    /// <summary>Darkest pre-exposed luminance the histogram can bin, as log2.</summary>
+    public const float MinLogLuminance = -8.0f;
+
+    /// <summary>Brightest pre-exposed luminance the histogram can bin, as log2.</summary>
+    public const float MaxLogLuminance = 4.0f;
+
+    private const float LogLumRange = MaxLogLuminance - MinLogLuminance;
 
     public const uint ExposureBinding = 5;
     private const uint HistogramBinding = 6;
@@ -25,8 +27,6 @@ public sealed class AutoExposure : IDisposable
     private readonly ComputeProgram _average;
     private readonly ShaderStorageBuffer _exposure;   // binding 5: single adapted float (persists)
     private readonly ShaderStorageBuffer _histogram;  // binding 6: 256 bins
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private double _lastSeconds;
     private bool _disposed;
 
     public AutoExposure(GL gl)
@@ -49,12 +49,9 @@ public sealed class AutoExposure : IDisposable
     /// main pass and before the output transform.
     /// </summary>
     public void Update(uint hdrTexture, int width, int height,
-        float keyValue, float minExposure, float maxExposure, float adaptationRate)
+        float minEv100, float maxEv100, float inversePreExposure, float adaptationRate, float deltaSeconds)
     {
-        double now = _clock.Elapsed.TotalSeconds;
-        float dt = (float)Math.Clamp(now - _lastSeconds, 0.0, 0.25);
-        _lastSeconds = now;
-        float timeCoeff = 1.0f - MathF.Exp(-dt * adaptationRate);
+        float timeCoeff = 1.0f - MathF.Exp(-deltaSeconds * adaptationRate);
 
         _histogram.BindBase();
         _exposure.BindBase();
@@ -64,25 +61,33 @@ public sealed class AutoExposure : IDisposable
         _gl.ActiveTexture(TextureUnit.Texture0);
         _gl.BindTexture(TextureTarget.Texture2D, hdrTexture);
         _build.SetUniform("hdrTexture", 0);
-        _build.SetUniform("minLogLum", MinLogLum);
+        _build.SetUniform("minLogLum", MinLogLuminance);
         _build.SetUniform("inverseLogLumRange", 1.0f / LogLumRange);
         _build.SetUniform("dimensions", new Vector2(width, height));
         _build.Dispatch((uint)((width + 15) / 16), (uint)((height + 15) / 16), 1);
 
         // Stage 2: reduce + adapt.
         _average.Use();
-        _average.SetUniform("minLogLum", MinLogLum);
+        _average.SetUniform("minLogLum", MinLogLuminance);
         _average.SetUniform("logLumRange", LogLumRange);
         _average.SetUniform("timeCoeff", timeCoeff);
         _average.SetUniform("pixelCount", (float)(width * height));
-        _average.SetUniform("keyValue", keyValue);
-        _average.SetUniform("minExposure", minExposure);
-        _average.SetUniform("maxExposure", maxExposure);
+        _average.SetUniform("inversePreExposure", inversePreExposure);
+        _average.SetUniform("minEv100", minEv100);
+        _average.SetUniform("maxEv100", maxEv100);
         _average.Dispatch(1, 1, 1);
     }
 
     /// <summary>Bind the exposure SSBO for the output pass to read.</summary>
     public void BindForOutput() => _exposure.BindBase();
+
+    /// <summary>The adapted gain the output pass applies to the pre-exposed frame.</summary>
+    public float ReadDisplayGain()
+    {
+        _gl.MemoryBarrier(MemoryBarrierMask.BufferUpdateBarrierBit);
+
+        return _exposure.ReadFloat();
+    }
 
     public void Dispose()
     {

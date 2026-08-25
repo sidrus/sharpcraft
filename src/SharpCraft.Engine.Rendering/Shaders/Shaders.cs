@@ -78,6 +78,9 @@ public static class Shaders
     // Screen-space ambient occlusion (research §7).
     public static readonly string GtaoFragment = LoadShader("Passes\\gtao.frag");
 
+    // Local tone mapping base layer (research §5.2): log-luminance pyramid for per-region exposure.
+    public static readonly string LogLuminanceFragment = LoadShader("Passes\\log_luminance.frag");
+
     // Dual-filter HDR bloom (research §5.6).
     public static readonly string BloomDownFragment = LoadShader("Passes\\bloom_down.frag");
     public static readonly string BloomUpFragment = LoadShader("Passes\\bloom_up.frag");

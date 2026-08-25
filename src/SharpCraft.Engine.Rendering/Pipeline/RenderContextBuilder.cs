@@ -36,18 +36,24 @@ public static class RenderContextBuilder
             ? pointLights[..settings.MaxPointLights]
             : pointLights;
 
+        var preExposure = DaylightModel.PreExposure(Sun.ElevationOf(sun.Direction));
+        var preExposedSun = sun with { IlluminanceLux = sun.IlluminanceLux * preExposure };
+        var preExposedLights = Array.ConvertAll(
+            cappedLights,
+            light => light with { Intensity = light.Intensity * preExposure });
+
         return new RenderContext(
             Camera: new CameraData(view, projection, cameraPosition, screenWidth, screenHeight),
-            Fog: new FogData(fogColor, fogNear, fogFar),
-            Lighting: new SceneLighting(sun, cappedLights),
+            Fog: new FogData(fogColor * preExposure, fogNear, fogFar),
+            Lighting: new SceneLighting(preExposedSun, preExposedLights, preExposure),
             Pbr: new PbrSettings(
                 settings.UseNormalMap, settings.NormalStrength,
                 settings.UseAoMap, settings.AoMapStrength,
                 settings.UseMetallicMap, settings.MetallicStrength,
                 settings.UseRoughnessMap, settings.RoughnessStrength),
             Exposure: new ExposureSettings(
-                settings.Exposure, settings.AutoExposureKey, settings.AutoExposureMin,
-                settings.AutoExposureMax, settings.AutoExposureSpeed, settings.Gamma),
+                settings.Exposure, PhysicalCamera.MinEv100, PhysicalCamera.MaxEv100,
+                settings.AutoExposureSpeed, settings.Gamma, settings.LocalExposureStrength),
             Atmosphere: new AtmosphereSettings(atmosphereRayleigh, atmosphereMie, atmosphereOzone, atmosphereMieG),
             Effects: new EffectSettings(
                 settings.UseIbl, settings.UseSsao, settings.SsaoRadius, settings.SsaoIntensity,

@@ -1,6 +1,7 @@
 ﻿using AwesomeAssertions;
 using NSubstitute;
 using SharpCraft.Client.Controllers;
+using SharpCraft.Client.Gameplay;
 using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Physics;
 using SharpCraft.Engine.Rendering.Cameras;
@@ -55,7 +56,7 @@ public class LocalPlayerControllerTests
         mockInput.GetMovementIntent(Arg.Any<Vector3>(), Arg.Any<Vector3>())
             .Returns(new MovementIntent(Vector3.Zero, true, false, false));
 
-        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks);
+        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks, new Hotbar([]));
 
         // Mock MoveAndResolve to just apply movement
         mockPhysicsSystem.MoveAndResolve(Arg.Any<Vector3>(), Arg.Any<Vector3>(), Arg.Any<Vector3>())
@@ -100,7 +101,7 @@ public class LocalPlayerControllerTests
         mockInput.GetMovementIntent(Arg.Any<Vector3>(), Arg.Any<Vector3>())
             .Returns(new MovementIntent(Vector3.Zero, true, false, false));
 
-        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks);
+        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks, new Hotbar([]));
 
         mockPhysicsSystem.MoveAndResolve(Arg.Any<Vector3>(), Arg.Any<Vector3>(), Arg.Any<Vector3>())
             .Returns(ci => ci.ArgAt<Vector3>(0) + ci.ArgAt<Vector3>(1));
@@ -137,7 +138,7 @@ public class LocalPlayerControllerTests
         mockInput.GetMovementIntent(Arg.Any<Vector3>(), Arg.Any<Vector3>())
             .Returns(new MovementIntent(Vector3.Zero, true, false, false));
 
-        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks);
+        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks, new Hotbar([]));
 
         mockPhysicsSystem.MoveAndResolve(Arg.Any<Vector3>(), Arg.Any<Vector3>(), Arg.Any<Vector3>())
             .Returns(ci => ci.ArgAt<Vector3>(0) + ci.ArgAt<Vector3>(1));
@@ -187,7 +188,7 @@ public class LocalPlayerControllerTests
         mockInput.GetMovementIntent(Arg.Any<Vector3>(), Arg.Any<Vector3>())
             .Returns(new MovementIntent(Vector3.Zero, true, false, false));
 
-        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks);
+        var controller = new LocalPlayerController(entity, mockCamera, world, mockInput, Blocks, new Hotbar([]));
 
         mockPhysicsSystem.MoveAndResolve(Arg.Any<Vector3>(), Arg.Any<Vector3>(), Arg.Any<Vector3>())
             .Returns(ci => ci.ArgAt<Vector3>(0) + ci.ArgAt<Vector3>(1));
@@ -216,7 +217,7 @@ public class LocalPlayerControllerTests
         var mockCamera = Substitute.For<ICamera>();
         var mockPhysicsSystem = Substitute.For<IPhysicsSystem>();
         var entity = new PhysicsEntity(new Transform(), mockPhysicsSystem);
-        var controller = new LocalPlayerController(entity, mockCamera, world, _inputProvider, Blocks);
+        var controller = new LocalPlayerController(entity, mockCamera, world, _inputProvider, Blocks, new Hotbar([]));
 
         // Access properties that use _sensor.LastSense
         var act = () =>

@@ -21,9 +21,9 @@ uniform float minLogLum;
 uniform float logLumRange;
 uniform float timeCoeff;   // 1 - exp(-dt * adaptationRate), clamped to [0,1]
 uniform float pixelCount;  // (unused; kept for binding compatibility)
-uniform float keyValue;    // target middle-grey (~0.18)
-uniform float minExposure;
-uniform float maxExposure;
+uniform float inversePreExposure;
+uniform float minEv100;
+uniform float maxEv100;
 
 // Keep the central [LO, HI] slice of the cumulative distribution; drop the tails.
 const float LO_PERCENTILE = 0.50; // drop the darkest 50% (night sky / shadowed foreground)
@@ -83,11 +83,13 @@ void main() {
         float weightedLogAverage = (weights[0] / max(prefix[0], 1.0)) - 1.0;
         float avgLum = exp2((weightedLogAverage / 254.0) * logLumRange + minLogLum);
 
-        float targetExposure = clamp(keyValue / max(avgLum, 1e-4), minExposure, maxExposure);
+        float absoluteLum = max(avgLum * inversePreExposure, 1e-9);
+        float ev100 = clamp(log2(absoluteLum * 100.0 / 12.5), minEv100, maxEv100);
+        float targetGain = (0.65 * 100.0) / (78.0 * exp2(ev100)) * inversePreExposure;
 
         // Exponential temporal adaptation toward the target.
         float prev = exposure;
-        if (prev <= 0.0) prev = targetExposure; // first frame
-        exposure = prev + (targetExposure - prev) * timeCoeff;
+        if (prev <= 0.0) prev = targetGain; // first frame
+        exposure = exp2(mix(log2(prev), log2(targetGain), timeCoeff));
     }
 }

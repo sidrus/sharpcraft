@@ -13,6 +13,11 @@ public sealed class TextureAtlas(GL gl, IRegistry<TextureData> assets) : IDispos
     private Texture2D? _metallicAtlas;
     private Texture2D? _roughnessAtlas;
 
+    /// <summary>
+    /// Gets the diffuse atlas texture id for GUI drawing, or zero before the atlas is built.
+    /// </summary>
+    public nint DiffuseTextureId => _diffuseAtlas is { } texture ? (nint)texture.Handle : 0;
+
     public void Build()
     {
         var textures = assets.All.ToList();
@@ -20,6 +25,8 @@ public sealed class TextureAtlas(GL gl, IRegistry<TextureData> assets) : IDispos
         {
             return;
         }
+
+        _uvs.Clear();
 
         var maxTileW = textures.Max(t => t.Value.Width);
         var maxTileH = textures.Max(t => t.Value.Height);

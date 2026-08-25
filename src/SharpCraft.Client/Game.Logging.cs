@@ -29,6 +29,12 @@ public partial class Game
     [LoggerMessage(LogLevel.Information, "Placed torch at ({x}, {y}, {z}); {count} torch(es) total")]
     partial void LogTorchPlaced(float x, float y, float z, int count);
 
+    [LoggerMessage(LogLevel.Information, "Reloaded content: {blockCount} block(s), {chunkCount} chunk(s) queued for re-mesh")]
+    partial void LogContentReloaded(int blockCount, int chunkCount);
+
+    [LoggerMessage(LogLevel.Error, "Content reload failed")]
+    partial void LogContentReloadFailed(Exception ex);
+
     [LoggerMessage(LogLevel.Debug, "MakeCurrent failed during disposal")]
     partial void LogMakeCurrentFailed(Exception ex);
 }

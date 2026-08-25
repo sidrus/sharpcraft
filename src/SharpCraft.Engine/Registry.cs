@@ -16,10 +16,7 @@ public class Registry<T> : IRegistry<T>
 
     public virtual void Register(ResourceLocation id, T item)
     {
-        if (!_items.TryAdd(id, item))
-        {
-            throw new ArgumentException($"Item with ID '{id}' is already registered.", nameof(id));
-        }
+        _items[id] = item;
     }
 
     public T Get(ResourceLocation id)

@@ -18,12 +18,19 @@ public sealed class HudRegistry : IHudRegistry
     /// <inheritdoc />
     public void RegisterHud(string name, Action<double> drawAction)
     {
-        _huds.Add(new CallbackHud(name, drawAction));
+        RegisterHud(new CallbackHud(name, drawAction));
     }
 
     /// <inheritdoc />
     public void RegisterHud(IHud hud)
     {
+        var registered = _huds.FindIndex(existing => existing.Name == hud.Name);
+        if (registered >= 0)
+        {
+            _huds[registered] = hud;
+            return;
+        }
+
         _huds.Add(hud);
     }
 

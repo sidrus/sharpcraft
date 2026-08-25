@@ -105,14 +105,14 @@ public class WorldGenerationTests
     }
 
     [Fact]
-    public void WorldGenerationRegistry_RegisterDuplicate_ShouldThrow()
+    public void WorldGenerationRegistry_RegisterDuplicate_ShouldReplaceTheExistingGenerator()
     {
         var registry = new Registry<IWorldGenerator>();
-        var generator = new FlatWorldGenerator();
-        registry.Register("test:flat", generator);
+        var replacement = new FlatWorldGenerator();
+        registry.Register("test:flat", new FlatWorldGenerator());
 
-        var act = () => registry.Register("test:flat", generator);
+        registry.Register("test:flat", replacement);
 
-        act.Should().Throw<ArgumentException>().WithMessage("*already registered*");
+        registry.Get("test:flat").Should().BeSameAs(replacement);
     }
 }

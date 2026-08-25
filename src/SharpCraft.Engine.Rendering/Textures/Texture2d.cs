@@ -7,6 +7,11 @@ public sealed class Texture2D : IDisposable
     private readonly GL _gl;
     private readonly uint _handle;
 
+    /// <summary>
+    /// Gets the OpenGL texture name, for APIs that take a raw texture id.
+    /// </summary>
+    public uint Handle => _handle;
+
     public unsafe Texture2D(GL gl, string path, InternalFormat format = InternalFormat.Rgba)
     {
         _gl = gl;

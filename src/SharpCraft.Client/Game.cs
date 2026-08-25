@@ -19,7 +19,6 @@ using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.UI;
 using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk;
-using SharpCraft.Sdk.Lifecycle;
 using SharpCraft.Sdk.Physics;
 using SharpCraft.Sdk.UI;
 using Silk.NET.Input;
@@ -41,7 +40,7 @@ public sealed partial class Game : IDisposable
     private readonly ILogger<Game> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ISharpCraftSdk _sdk;
-    private readonly IEnumerable<IMod> _mods;
+    private readonly ModLoader _modLoader;
     private InputManager? _input;
     private KeyboardMouseInputProvider? _inputProvider;
     private HudManager? _hudManager;
@@ -64,12 +63,12 @@ public sealed partial class Game : IDisposable
     private double _accumulator;
     private WorldStreamer? _worldStreamer;
 
-    public Game(IWindow window, World world, ILoggerFactory loggerFactory, ISharpCraftSdk sdk, IEnumerable<IMod> mods)
+    public Game(IWindow window, World world, ILoggerFactory loggerFactory, ISharpCraftSdk sdk, ModLoader modLoader)
     {
         _world = world;
         _loggerFactory = loggerFactory;
         _sdk = sdk;
-        _mods = mods;
+        _modLoader = modLoader;
         _logger = loggerFactory.CreateLogger<Game>();
         _lightSystem = (LightingSystem)sdk.Lighting;
         _lifecycleManager = new LifecycleManager();
@@ -190,19 +189,11 @@ public sealed partial class Game : IDisposable
 
         var fogColor = isUnderwater ? new Vector3(0.0f, 0.4f, 0.8f) : new Vector3(0.53f, 0.81f, 0.92f);
 
-        // Apply sun lighting to fog/clear color
-        if (!isUnderwater)
-        {
-            var sunColor = _lightSystem.Sun.Color * _lightSystem.Sun.Intensity;
-            var sunDir = Vector3.Normalize(-_lightSystem.Sun.Direction);
-            var dotL = Math.Clamp(Vector3.Dot(Vector3.UnitY, sunDir), 0.0f, 1.0f);
-
-            // Blend between a dark night color and the sun-lit color
-            var ambientLight = new Vector3(0.01f); // Darker constant ambient for night
-            fogColor *= Vector3.Lerp(ambientLight, sunColor, dotL);
-        }
-
-        _gl.ClearColor(fogColor.X, fogColor.Y, fogColor.Z, 1.0f);
+        var sunElevation = Sun.ElevationOf(_lightSystem.Sun.Direction);
+        fogColor *= Photometry.LambertianLuminance(
+            DaylightModel.HorizontalIlluminance(sunElevation),
+            cosIncidence: 1.0f,
+            albedo: 1.0f);
 
         var viewDistance = _world.Size * World.ChunkSize;
         var context = RenderContextBuilder.Build(
@@ -213,7 +204,7 @@ public sealed partial class Game : IDisposable
             viewDistance: viewDistance,
             screenWidth: _window.Size.X,
             screenHeight: _window.Size.Y,
-            sun: new DirectionalLightData(_lightSystem.Sun.Direction, _lightSystem.Sun.Color, _lightSystem.Sun.Intensity),
+            sun: new DirectionalLightData(_lightSystem.Sun.Direction, _lightSystem.Sun.Color, _lightSystem.Sun.IlluminanceLux),
             pointLights: lights,
             isUnderwater: isUnderwater,
             time: _worldTime?.Time ?? 0f,
@@ -223,9 +214,11 @@ public sealed partial class Game : IDisposable
             atmosphereOzone: _postProcessingRenderer?.OzoneScale ?? 1.0f,
             atmosphereMieG: _postProcessingRenderer?.ScatteringG ?? 0.8f);
 
+        _gl.ClearColor(context.Fog.FogColor.X, context.Fog.FogColor.Y, context.Fog.FogColor.Z, 1.0f);
+
         _renderPipeline.Execute(_world, context);
         _avatarLoader?.ProcessPending();
-        _hudManager?.Render((float)deltaTime, _world, _playerController, _renderPipeline.MeshManager, _lightSystem, _postProcessingRenderer, _sdk, _mods, _avatarLoader, _diagnosticsManager);
+        _hudManager?.Render((float)deltaTime, _world, _playerController, _renderPipeline.MeshManager, _lightSystem, _postProcessingRenderer, _sdk, _modLoader.LoadedMods, _avatarLoader, _diagnosticsManager);
     }
 
     private void InitializeGraphicsState()
@@ -358,8 +351,11 @@ public sealed partial class Game : IDisposable
         var physics = new PhysicsSystem(_world);
         var entity = new PhysicsEntity(new Transform { Position = new Vector3(1, 65, -6) }, physics);
 
+        var hotbar = new Hotbar([.. _sdk.Blocks.All.Select(entry => entry.Key)]);
+        hudRegistry.RegisterHud(new HotbarHud(hotbar, _atlas, _atlas.DiffuseTextureId, _sdk.Blocks));
+
         _camera = new FirstPersonCamera(entity, Vector3.UnitY * 1.6f);
-        _playerController = new LocalPlayerController(entity, _camera, _world, _inputProvider, _sdk.Blocks);
+        _playerController = new LocalPlayerController(entity, _camera, _world, _inputProvider, _sdk.Blocks, hotbar);
 
         var cache = new ChunkRenderCache(_gl);
         _mainShader = new ShaderProgram(_gl, Shaders.DefaultVertex, Shaders.DefaultFragment);
@@ -401,7 +397,11 @@ public sealed partial class Game : IDisposable
 
         _input.Mouse.Cursor.CursorMode = CursorMode.Raw;
         _input.Keyboard.KeyUp += (_, key, _) => HandleGlobalKeys(key);
+        _input.Mouse.MouseDown += (_, button) => HandleMouseDown(button);
+        _input.Mouse.Scroll += (_, wheel) => HandleScroll(wheel);
     }
+
+    private bool IsPlayingWithPointerLocked => _playerController != null && _input?.Mouse.Cursor.CursorMode == CursorMode.Raw;
 
     private void HandleGlobalKeys(Key key)
     {
@@ -419,6 +419,75 @@ public sealed partial class Game : IDisposable
         {
             PlaceTorch();
         }
+
+        if (key >= Key.Number1 && key <= Key.Number9)
+        {
+            _playerController?.Hotbar.Select(key - Key.Number1);
+        }
+
+        if (key == Key.F6)
+        {
+            ReloadContent();
+        }
+    }
+
+    /// <summary>
+    /// Re-runs mod registration so edited assets and block definitions are picked up, rebuilds the
+    /// texture atlas, and queues every loaded chunk for re-meshing against the new atlas.
+    /// </summary>
+    private void ReloadContent()
+    {
+        if (_atlas is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _modLoader.EnableMods();
+            _atlas.Build();
+
+            var chunkCount = 0;
+            foreach (var chunk in _world.GetLoadedChunks())
+            {
+                chunk.MarkDirty();
+                chunkCount++;
+            }
+
+            LogContentReloaded(_sdk.Blocks.Count, chunkCount);
+        }
+        catch (Exception ex)
+        {
+            LogContentReloadFailed(ex);
+        }
+    }
+
+    private void HandleMouseDown(MouseButton button)
+    {
+        if (!IsPlayingWithPointerLocked || _playerController is null)
+        {
+            return;
+        }
+
+        switch (button)
+        {
+            case MouseButton.Left:
+                _playerController.BreakBlock();
+                break;
+            case MouseButton.Right:
+                _playerController.PlaceBlock();
+                break;
+        }
+    }
+
+    private void HandleScroll(ScrollWheel wheel)
+    {
+        if (!IsPlayingWithPointerLocked || _playerController is null || wheel.Y == 0f)
+        {
+            return;
+        }
+
+        _playerController.Hotbar.Cycle(wheel.Y > 0f ? 1 : -1);
     }
 
     /// <summary>

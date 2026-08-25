@@ -11,6 +11,10 @@
 > intact but breaks a handful of load-bearing assumptions (HDR display output, depth-buffer
 > layout, async streaming, the cubemap coordinate convention). Where an assumption breaks
 > mid-section, a **▶ OpenGL** callout flags it and points at §12.
+>
+> **Units:** this document explains the architecture. [Physical Units
+> Specification](physical-units-spec.md) is normative for what the numbers mean, and owns the
+> light units of §4.1, the exposure chain of §5.2, and the conformance tests that verify both.
 
 ---
 

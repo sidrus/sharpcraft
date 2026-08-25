@@ -25,7 +25,10 @@ public sealed class OutputPass(PostProcessingRenderer postProcessing) : IDisposa
             context.Exposure.Exposure,
             useFxaa: !context.Effects.UseTaa,
             bloomTexture: targets.BloomTexture,
-            bloomStrength: bloomStrength);
+            bloomStrength: bloomStrength,
+            localExposureTexture: targets.LocalExposureTexture,
+            localExposureStrength: context.Exposure.LocalExposureStrength,
+            localExposureMipLevels: targets.LocalExposureMipLevels);
     }
 
     public void Dispose()

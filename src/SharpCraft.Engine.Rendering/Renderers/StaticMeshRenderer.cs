@@ -42,7 +42,7 @@ public sealed class StaticMeshRenderer : IDisposable
 
         var sun = context.Lighting.Sun;
         var sunDirection = sun?.Direction ?? Vector3.Normalize(new Vector3(0.8f, -0.5f, 0.1f));
-        var sunColor = sun.HasValue ? sun.Value.Color * sun.Value.Intensity : new Vector3(1.0f);
+        var sunColor = sun.HasValue ? sun.Value.Color * sun.Value.IlluminanceLux : Vector3.Zero;
 
         // Opaque, double-sided (models are tiny — cheaper to skip winding concerns than risk a
         // culled face). Depth test stays at the reversed-Z default.

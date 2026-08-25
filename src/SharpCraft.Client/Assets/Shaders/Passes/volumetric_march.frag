@@ -53,7 +53,7 @@ float phaseHG(float cosTheta, float g) {
 
 // Sun visibility at a world position via the cascaded shadow map (single hardware-PCF tap).
 float sunVisibility(vec3 worldPos) {
-    int cascadeCount = int(csmParams.x);
+    int cascadeCount = min(int(csmParams.x), 4);
     float viewDist = length(worldPos - cameraPos);
     int layer = cascadeCount - 1;
     for (int i = 0; i < cascadeCount; i++) {

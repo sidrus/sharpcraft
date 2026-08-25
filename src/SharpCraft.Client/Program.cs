@@ -103,7 +103,7 @@ var opts = WindowOptions.Default with
 
 ProgramLog.CreatingWindow(logger);
 using var window = Window.Create(opts);
-using var game = new Game(window, world, loggerFactory, sdk, modLoader.LoadedMods);
+using var game = new Game(window, world, loggerFactory, sdk, modLoader);
 
 // Game Loop
 ProgramLog.EnteringGameLoop(logger);

@@ -15,10 +15,8 @@ public sealed class GraphicsSettings : IGraphicsSettings
     public float Gamma { get; set; } = 2.2f;
     public float Exposure { get; set; } = 1.0f;
 
-    public float AutoExposureKey { get; set; } = 0.18f;
-    public float AutoExposureMin { get; set; } = 0.05f;
-    public float AutoExposureMax { get; set; } = 2.0f;
     public float AutoExposureSpeed { get; set; } = 2.5f;
+    public float LocalExposureStrength { get; set; } = 0.35f;
 
     public bool UseNormalMap { get; set; } = true;
     public float NormalStrength { get; set; } = 1.0f;

@@ -15,11 +15,7 @@ public sealed class CommandRegistry : ICommandRegistry
 
     public void RegisterCommand(string name, Action<CommandContext> handler)
     {
-        name = name.TrimStart('/').ToLower();
-        if (!_commands.TryAdd(name, handler))
-        {
-            throw new ArgumentException($"Command '{name}' is already registered.", nameof(name));
-        }
+        _commands[name.TrimStart('/').ToLower()] = handler;
     }
 
     public bool ExecuteCommand(string input, IPlayer? player = null)

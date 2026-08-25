@@ -19,12 +19,13 @@ uniform mat4 InvViewProj;
 // Sun parameters
 uniform vec3 sunDir;
 uniform vec3 sunColor;
-uniform float sunIntensity;
+uniform float sunIlluminance;
 
-// Moon parameters
+// Moon and night sky
 uniform vec3 moonDir;
 uniform vec3 moonColor;
-uniform float moonIntensity;
+uniform float moonLuminance;
+uniform float nightSkyLuminance;
 
 // Atmosphere parameters (controllable from UI)
 uniform float atmosphereMieG = 0.8;
@@ -117,7 +118,7 @@ vec3 computeSunDisk(vec3 viewDir, vec3 sunDirection, float sunElevation) {
 // ============================================================================
 
 vec3 computeMoon(vec3 viewDir, float nightFactor) {
-    if (moonIntensity <= 0.0 || nightFactor < 0.1) return vec3(0.0);
+    if (moonLuminance <= 0.0 || nightFactor < 0.1) return vec3(0.0);
     
     vec3 moonDirection = -normalize(moonDir);
     float cosMoon = dot(viewDir, moonDirection);
@@ -128,8 +129,8 @@ vec3 computeMoon(vec3 viewDir, float nightFactor) {
     // Subtle moon glow
     float glow = pow(max(cosMoon, 0.0), 32.0) * 0.15;
     
-    vec3 moon = moonColor * disk * moonIntensity * 5.0;
-    moon += moonColor * glow * moonIntensity * nightFactor;
+    vec3 moon = moonColor * disk * moonLuminance;
+    moon += moonColor * glow * moonLuminance * nightFactor;
     
     return moon;
 }
@@ -148,22 +149,20 @@ void main()
 
     // Physical single-scattering sky (warm horizon, blue zenith and blue-hour are intrinsic — no
     // magic boosts or twilight-phase branches). Dims naturally as the sun sets.
-    vec3 sky = skyRadiance(V, sunDirection, sunColor, atmosphereMieG, atmosphereSamples);
+    vec3 sky = skyRadiance(V, sunDirection, sunColor * sunIlluminance, atmosphereMieG, atmosphereSamples);
 
     // Night sky: fade in a dark gradient + stars + moon as the sun drops below the horizon.
     float nightFactor = 1.0 - smoothstep(-0.14, 0.0, sunElevation);
     if (nightFactor > 0.001) {
-        vec3 nightZenith = vec3(0.002, 0.004, 0.012);
-        vec3 nightHorizon = vec3(0.006, 0.008, 0.018);
+        vec3 nightZenith = nightSkyLuminance * vec3(0.45, 0.70, 1.40);
+        vec3 nightHorizon = nightSkyLuminance * vec3(1.00, 1.00, 1.10);
         vec3 nightSky = mix(nightHorizon, nightZenith, clamp(V.y, 0.0, 1.0));
-        nightSky += computeStars(V, nightFactor);
+        nightSky += computeStars(V, nightFactor) * nightSkyLuminance;
         nightSky += computeMoon(V, nightFactor);
         sky = mix(sky, nightSky, nightFactor);
     }
 
     // The sun disc itself is drawn by SunRenderer (with horizon clipping), so it isn't added here.
-    // Gentle floor so the sky is never pure black.
-    sky = max(sky, vec3(0.001, 0.0015, 0.003));
 
     // Output true HDR radiance — exposure + tonemap are applied in the post-process pass (fxaa.frag, §5.2)
     FragColor = vec4(sky, 1.0);

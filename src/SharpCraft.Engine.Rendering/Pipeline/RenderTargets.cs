@@ -53,6 +53,12 @@ public sealed class RenderTargets
     /// <summary>Bloom pyramid result, composited by the output transform (0 when bloom is off).</summary>
     public uint BloomTexture;
 
+    /// <summary>Log-luminance mip pyramid driving local tone mapping (0 when it is off).</summary>
+    public uint LocalExposureTexture;
+
+    /// <summary>Mip level count of <see cref="LocalExposureTexture"/>, for the output transform's LOD picks.</summary>
+    public int LocalExposureMipLevels;
+
     /// <summary>
     /// Clears every produced handle back to its empty state at the start of a frame.
     /// </summary>
@@ -73,5 +79,7 @@ public sealed class RenderTargets
         HdrSceneDepth = 0;
         ResolvedScene = 0;
         BloomTexture = 0;
+        LocalExposureTexture = 0;
+        LocalExposureMipLevels = 0;
     }
 }

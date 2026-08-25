@@ -145,7 +145,7 @@ void main() {
     if (length(dirLight.color.xyz) > 0.0) {
         vec3 L = normalize(-dirLight.direction.xyz);
 
-        int cascadeCount = int(csmParams.x);
+        int cascadeCount = min(int(csmParams.x), 4);
         float viewDist = length(FragPos - ViewPos.xyz);
         int layer = cascadeCount - 1;
         for (int i = 0; i < cascadeCount; i++) {
@@ -186,39 +186,15 @@ void main() {
     }
 
     // Ambient: image-based lighting when available, else a simple sky-driven fill.
-    vec3 nightAmbient = vec3(0.015, 0.02, 0.035) * albedo * ao;
     vec3 ambient;
     if (useIBL) {
-        float NoV = max(dot(norm, V), 1e-4);
-        vec3 F = fresnelSchlickRoughness(NoV, F0, roughness);
-        vec3 kD = (1.0 - F) * (1.0 - metallic);
-
-        // Diffuse irradiance.
-        vec3 diffuse = texture(irradianceMap, norm).rgb * albedo;
-
-        // Specular split-sum: prefiltered env * (F * scale + bias).
-        const float MAX_REFLECTION_LOD = 4.0; // PrefilterMips - 1
-        vec3 R = reflect(-V, norm);
-        vec3 prefiltered = textureLod(prefilterMap, R, roughness * MAX_REFLECTION_LOD).rgb;
-        vec2 dfg = texture(brdfLUT, vec2(NoV, roughness)).rg;
-        vec3 specular = prefiltered * (F * dfg.x + dfg.y);
-
-        // Multi-scatter energy compensation (§3.3) — keeps rough metals from going too dark.
-        specular *= 1.0 + F0 * (1.0 / max(dfg.y, 1e-3) - 1.0);
-
-        // Specular occlusion (§4.3) + horizon occlusion (§4.2): fade reflections that point
-        // into the geometric surface (strong normal maps otherwise leak light from behind).
-        float specOcc = computeSpecularAO(NoV, ao, roughness);
-        float horizon = clamp(1.0 + dot(R, normalize(Normal)), 0.0, 1.0);
-        horizon *= horizon;
-        specular *= specOcc * horizon;
-
-        ambient = max((kD * diffuse + specular) * ao, nightAmbient);
+        ambient = EvaluateIBL(norm, Normal, V, albedo, metallic, roughness, ao,
+                              irradianceMap, prefilterMap, brdfLUT);
     } else {
         vec3 skyDir = normalize(-dirLight.direction.xyz);
         float skyFactor = smoothstep(-0.15, 0.4, skyDir.y);
         vec3 twilight = mix(vec3(1.0, 0.5, 0.2), vec3(0.4, 0.6, 1.0), smoothstep(0.0, 0.3, skyDir.y));
-        ambient = max(twilight * skyFactor * 0.15 * albedo * ao, nightAmbient);
+        ambient = twilight * skyFactor * 0.15 * albedo * ao;
     }
 
     // Screen-space AO darkens ambient only (research §7), never the direct light.

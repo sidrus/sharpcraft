@@ -66,6 +66,15 @@ public sealed unsafe class ShaderStorageBuffer : IDisposable
         _gl.NamedBufferSubData(Handle, 0, sizeof(float), &value);
     }
 
+    /// <summary>Read the single float at offset 0 back to the CPU.</summary>
+    public float ReadFloat()
+    {
+        float value;
+        _gl.GetNamedBufferSubData(Handle, 0, sizeof(float), &value);
+
+        return value;
+    }
+
     public void BindBase()
     {
         _gl.BindBufferBase(BufferTargetARB.ShaderStorageBuffer, Binding, Handle);

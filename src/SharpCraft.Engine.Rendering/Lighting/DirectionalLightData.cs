@@ -2,8 +2,9 @@
 
 namespace SharpCraft.Engine.Rendering.Lighting;
 
+/// <summary>A directional light as the render pipeline consumes it, in lux.</summary>
 public record struct DirectionalLightData(
     Vector3 Direction,
     Vector3 Color,
-    float Intensity = 1.0f
+    float IlluminanceLux = 0.0f
 );

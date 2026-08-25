@@ -18,6 +18,16 @@ uniform bool useBloom;
 uniform sampler2D bloomTexture;
 uniform float bloomStrength;
 
+uniform bool useLocalExposure;
+uniform sampler2D localExposureTexture;
+uniform float localExposureStrength;
+uniform float localExposureLod;
+uniform float localExposureMaxLod;
+
+const float LOCAL_EXPOSURE_MIN_GAIN = 0.5;
+const float LOCAL_EXPOSURE_MAX_GAIN = 2.0;
+const float LOCAL_EXPOSURE_EDGE_STOP = 1.0;
+
 // Post-processing uniforms
 uniform float vignetteIntensity = 0.0;
 uniform float chromaticAberration = 0.0;
@@ -126,6 +136,32 @@ vec3 linearToSrgb(vec3 c) {
 // Composition / resolve
 // ============================================================================
 
+float sampleBaseLayer(vec2 uv, float lod) {
+    vec2 texSize = vec2(textureSize(localExposureTexture, int(lod)));
+    vec2 coord = uv * texSize - 0.5;
+    vec2 f = fract(coord);
+    vec2 base = coord - f;
+
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0;
+    vec2 w2 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0;
+    vec2 w3 = f3 / 6.0;
+
+    vec2 s0 = w0 + w1;
+    vec2 s1 = w2 + w3;
+    vec2 t0 = (base + w1 / s0 - 0.5) / texSize;
+    vec2 t1 = (base + 2.0 + w3 / s1 - 0.5) / texSize;
+
+    float c00 = textureLod(localExposureTexture, vec2(t0.x, t0.y), lod).r;
+    float c10 = textureLod(localExposureTexture, vec2(t1.x, t0.y), lod).r;
+    float c01 = textureLod(localExposureTexture, vec2(t0.x, t1.y), lod).r;
+    float c11 = textureLod(localExposureTexture, vec2(t1.x, t1.y), lod).r;
+
+    return mix(mix(c00, c10, s1.x), mix(c01, c11, s1.x), s1.y);
+}
+
 vec3 compositeSceneHDR(vec2 uv) {
     vec3 color = texture(screenTexture, uv).rgb;
     // Bloom is energy from the scene's bright sources — composited in HDR before exposure/tonemap
@@ -135,7 +171,18 @@ vec3 compositeSceneHDR(vec2 uv) {
         color = mix(color, bloom, bloomStrength);
     }
     // Single exposure multiply before tonemap (research §5.2/§5.4): auto-exposure × manual comp.
-    color *= autoExposure * manualExposure;
+    float exposure = autoExposure * manualExposure;
+    if (useLocalExposure) {
+        float regionLog = sampleBaseLayer(uv, localExposureLod);
+        float frameLog = textureLod(localExposureTexture, uv, localExposureMaxLod).r;
+        float gain = exp2((frameLog - regionLog) * localExposureStrength);
+        gain = clamp(gain, LOCAL_EXPOSURE_MIN_GAIN, LOCAL_EXPOSURE_MAX_GAIN);
+
+        float pixelLog = log2(max(dot(color, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+        float edge = (pixelLog - regionLog) / LOCAL_EXPOSURE_EDGE_STOP;
+        exposure *= mix(1.0, gain, exp(-edge * edge));
+    }
+    color *= exposure;
     if (isUnderwater) {
         color = mix(color, vec3(0.0, 0.4, 0.8), 0.4);
     }

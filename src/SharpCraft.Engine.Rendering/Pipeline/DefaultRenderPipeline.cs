@@ -1,4 +1,5 @@
 using SharpCraft.Engine.Rendering.Shaders;
+using System.Diagnostics;
 using System.Numerics;
 
 namespace SharpCraft.Engine.Rendering.Pipeline;
@@ -24,6 +25,8 @@ public sealed class DefaultRenderPipeline(
     private Framebuffer? _framebuffer;
     private ClusteredLighting? _clustered;
     private AutoExposure? _autoExposure;
+    private readonly Stopwatch _adaptationClock = Stopwatch.StartNew();
+    private double _lastAdaptationSeconds;
     private TemporalAa? _taa;
     private Matrix4x4 _mainViewProj;
     private Matrix4x4 _mainProjection;
@@ -38,6 +41,7 @@ public sealed class DefaultRenderPipeline(
     private readonly SunPass _sunPass = new(gl);
     private readonly SkyboxPass _skyboxPass = new(gl);
     private readonly BloomPass _bloomPass = new(gl, postProcessingRenderer);
+    private readonly LocalExposurePass _localExposurePass = new(gl);
     private readonly OutputPass _outputPass = new(postProcessingRenderer);
     private readonly VolumetricPass _volumetricPass = new(gl, postProcessingRenderer, ShadowDistance);
     private readonly IblPass _iblPass = new(gl);
@@ -49,7 +53,7 @@ public sealed class DefaultRenderPipeline(
     private readonly WaterPass _waterPass = new(gl, waterRenderer);
 
     // Cascaded shadow map config (research §8).
-    private const int CascadeCount = 8;
+    private const int CascadeCount = CsmData.MaxCascades;
     private const uint ShadowMapSize = 2048;
     private const float ShadowDistance = 300.0f;
 
@@ -180,8 +184,18 @@ public sealed class DefaultRenderPipeline(
         // === AUTO-EXPOSURE (research §5.2) ===
         // Histogram the resolved HDR radiance and adapt the exposure before the output transform.
         _autoExposure ??= new AutoExposure(gl);
+        var now = _adaptationClock.Elapsed.TotalSeconds;
+        var deltaSeconds = (float)Math.Clamp(now - _lastAdaptationSeconds, 0.0, 0.25);
+        _lastAdaptationSeconds = now;
         _autoExposure.Update(sceneTexture, context.Camera.ScreenWidth, context.Camera.ScreenHeight,
-            context.Exposure.AutoExposureKey, context.Exposure.AutoExposureMin, context.Exposure.AutoExposureMax, context.Exposure.AutoExposureSpeed);
+            context.Exposure.MinEv100, context.Exposure.MaxEv100,
+            1.0f / context.Lighting.PreExposure, context.Exposure.AutoExposureSpeed, deltaSeconds);
+
+        // === LOCAL TONE MAPPING BASE LAYER (research §5.2) ===
+        if (_localExposurePass.Enabled(context))
+        {
+            _localExposurePass.Execute(world, context, _targets);
+        }
 
         // === BLOOM (research §5.6) ===
         // Build the dual-filter pyramid from the resolved HDR scene; composited in the output pass.
@@ -200,7 +214,7 @@ public sealed class DefaultRenderPipeline(
     {
         var lightDirection = context.Lighting.Sun?.Direction ?? Vector3.Normalize(new Vector3(0.8f, -0.5f, 0.1f));
         var lightColor = context.Lighting.Sun?.Color ?? new Vector3(1.0f, 0.95f, 0.8f);
-        var lightIntensity = context.Lighting.Sun?.Intensity ?? 1.0f;
+        var lightIlluminance = context.Lighting.Sun?.IlluminanceLux ?? 0.0f;
 
         // Cascaded shadow matrices: split the view frustum, fit + texel-snap each slice (§8).
         _cascades = ShadowCascades.Compute(
@@ -245,7 +259,7 @@ public sealed class DefaultRenderPipeline(
             DirLight = new DirLightData
             {
                 Direction = new Vector4(lightDirection, 0.0f),
-                Color = new Vector4(lightColor * lightIntensity, 1.0f)
+                Color = new Vector4(lightColor * lightIlluminance, 1.0f)
             }
         };
 
@@ -270,6 +284,7 @@ public sealed class DefaultRenderPipeline(
         _waterPass.Dispose();
         _volumetricPass.Dispose();
         _bloomPass.Dispose();
+        _localExposurePass.Dispose();
         _outputPass.Dispose();
         _sceneUbo.Dispose();
         _lightingUbo.Dispose();

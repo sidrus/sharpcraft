@@ -21,6 +21,13 @@ Technical specifications and architectural documentation:
 | :--- | :--- |
 | [SDK Specifications](architecture/sdk-specs.md) | Comprehensive technical specification for the SharpCraft Modding SDK, including security model, mod lifecycle, and API design. |
 
+### Rendering
+
+| Document | Description |
+| :--- | :--- |
+| [Physical Units Specification](rendering/physical-units-spec.md) | Normative unit system for the renderer: light units, camera exposure, and the conformance tests that verify them. |
+| [AAA PBR Pipeline Research](rendering/aaa-pbr-pipeline-research.md) | Reference on pipeline architecture, the material model, and pass ordering. |
+
 ## Getting Started
 
 If you're new to SharpCraft modding, we recommend starting with:

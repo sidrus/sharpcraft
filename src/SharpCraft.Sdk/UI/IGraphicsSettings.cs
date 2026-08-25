@@ -20,22 +20,14 @@ public interface IGraphicsSettings
     }
 
     // Auto-exposure / eye adaptation (research §5.2).
-    float AutoExposureKey
-    {
-        get; set;
-    }      // target middle-gray (~0.18)
-    float AutoExposureMin
-    {
-        get; set;
-    }      // lowest exposure (bright-scene floor)
-    float AutoExposureMax
-    {
-        get; set;
-    }      // highest exposure (dark-scene cap; low keeps night dark)
     float AutoExposureSpeed
     {
         get; set;
     }    // adaptation rate (higher = snappier)
+    float LocalExposureStrength
+    {
+        get; set;
+    }  // local tone mapping amount (0 = single global exposure)
 
     bool UseNormalMap
     {

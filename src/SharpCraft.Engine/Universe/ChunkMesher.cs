@@ -248,29 +248,7 @@ public static class ChunkMesher
         Span<float> uvs = stackalloc float[8];
         uvResolver(blockId, dir, uvs);
 
-        // Normals
-        float nx = 0, ny = 0, nz = 0;
-        switch (dir)
-        {
-            case Direction.Up:
-                ny = 1f;
-                break;
-            case Direction.Down:
-                ny = -1f;
-                break;
-            case Direction.North:
-                nz = -1f;
-                break;
-            case Direction.South:
-                nz = 1f;
-                break;
-            case Direction.East:
-                nx = 1f;
-                break;
-            case Direction.West:
-                nx = -1f;
-                break;
-        }
+        var normal = dir.Normal();
 
         for (var i = 0; i < 4; i++)
         {
@@ -279,9 +257,9 @@ public static class ChunkMesher
             vertices.Add(faceVerts[i * 3 + 2]);
             vertices.Add(uvs[i * 2]);
             vertices.Add(uvs[i * 2 + 1]);
-            vertices.Add(nx);
-            vertices.Add(ny);
-            vertices.Add(nz);
+            vertices.Add(normal.X);
+            vertices.Add(normal.Y);
+            vertices.Add(normal.Z);
         }
     }
 }

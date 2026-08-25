@@ -1,4 +1,5 @@
-﻿using SharpCraft.Engine.Physics;
+﻿using SharpCraft.Client.Gameplay;
+using SharpCraft.Engine.Physics;
 using SharpCraft.Engine.Physics.Motors;
 using SharpCraft.Engine.Physics.Sensors.Spatial;
 using SharpCraft.Engine.Rendering.Cameras;
@@ -7,16 +8,26 @@ using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Input;
 using SharpCraft.Sdk.Numerics;
 using SharpCraft.Sdk.Physics;
+using SharpCraft.Sdk.Physics.Collision;
+using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.Universe;
 using System.Numerics;
 
 namespace SharpCraft.Client.Controllers;
 
-public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, World world, IInputProvider inputProvider, IBlockRegistry blocks) : IPlayer
+public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, World world, IInputProvider inputProvider, IBlockRegistry blocks, Hotbar hotbar) : IPlayer
 {
+    private static readonly ResourceLocation _air = new("sharpcraft", "air");
+    private const float ReachDistance = 6f;
+
     private readonly GeospatialSensor _sensor = new();
     private readonly MaterialSensor _material = new(blocks);
     private readonly DefaultPlayerMotor _motor = new();
+
+    /// <summary>
+    /// Gets the player's block palette.
+    /// </summary>
+    public Hotbar Hotbar => hotbar;
 
     public Transform Transform => entity.Transform;
     public string Name => nameof(LocalPlayerController);
@@ -96,6 +107,45 @@ public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, 
         _motor.ApplyForces(entity, LastIntent, deltaTime);
 
         entity.Update(deltaTime);
+    }
+
+    /// <summary>
+    /// Removes the block under the crosshair.
+    /// </summary>
+    public void BreakBlock()
+    {
+        if (!VoxelRaycast.TryHit(world, camera.Position, camera.Forward, ReachDistance, out var hit))
+        {
+            return;
+        }
+
+        world.SetBlock(hit.X, hit.Y, hit.Z, _air);
+    }
+
+    /// <summary>
+    /// Places the held block against the face under the crosshair.
+    /// </summary>
+    public void PlaceBlock()
+    {
+        if (hotbar.Selected is not { } held)
+        {
+            return;
+        }
+
+        if (!VoxelRaycast.TryHit(world, camera.Position, camera.Forward, ReachDistance, out var hit))
+        {
+            return;
+        }
+
+        var (x, y, z) = hit.Adjacent;
+        var bounds = Aabb.FromPositionSize(entity.Position, entity.Size);
+
+        if (!BlockPlacement.CanPlace(world.GetBlock(x, y, z), bounds, x, y, z))
+        {
+            return;
+        }
+
+        world.SetBlock(x, y, z, held);
     }
 
     private void SensorPass()

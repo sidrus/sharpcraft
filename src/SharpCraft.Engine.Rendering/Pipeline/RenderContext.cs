@@ -32,14 +32,14 @@ public readonly record struct PbrSettings(
     bool UseSpecularMap = true,
     float SpecularMapStrength = 1f);
 
-/// <summary>Tone-mapping exposure, eye-adaptation, and display gamma.</summary>
+/// <summary>Exposure bounds in EV100, adaptation rate, local tone mapping, and display gamma.</summary>
 public readonly record struct ExposureSettings(
     float Exposure,
-    float AutoExposureKey,
-    float AutoExposureMin,
-    float AutoExposureMax,
+    float MinEv100,
+    float MaxEv100,
     float AutoExposureSpeed,
-    float Gamma);
+    float Gamma,
+    float LocalExposureStrength = 0f);
 
 /// <summary>Atmospheric scattering scales for the sky/volumetrics.</summary>
 public readonly record struct AtmosphereSettings(
@@ -48,10 +48,15 @@ public readonly record struct AtmosphereSettings(
     float OzoneScale,
     float MieG);
 
-/// <summary>The scene's directional sun and point lights for a frame.</summary>
+/// <summary>
+/// The scene's directional sun and point lights for a frame, already scaled by
+/// <paramref name="PreExposure"/> so physical luminance fits a half-precision target. The output
+/// pass divides <paramref name="PreExposure"/> back out.
+/// </summary>
 public readonly record struct SceneLighting(
     DirectionalLightData? Sun,
-    PointLightData[]? PointLights);
+    PointLightData[]? PointLights,
+    float PreExposure = 1f);
 
 /// <summary>Screen-space and image-based effect toggles/parameters.</summary>
 public readonly record struct EffectSettings(

@@ -290,12 +290,12 @@ vec3 computeSkyColor(
 // path at low sun reddens the horizon and ozone gives the blue hour for free. Day→twilight→night
 // dimming is intrinsic (sun transmittance drops as the sun sets).
 // ============================================================================
-const float SKY_ILLUMINANCE = 38.0;
+const float SKY_RADIANCE_PER_LUX = 1.0846;
 
-vec3 skyRadiance(vec3 viewDir, vec3 sunDirection, vec3 sunColor, float mieG, int samples) {
+vec3 skyRadiance(vec3 viewDir, vec3 sunDirection, vec3 sunIlluminance, float mieG, int samples) {
     vec3 transmittance;
     vec3 sky = computeSkyColor(viewDir, sunDirection, mieG, samples, transmittance);
-    return max(sky, vec3(0.0)) * SKY_ILLUMINANCE * sunColor;
+    return max(sky, vec3(0.0)) * SKY_RADIANCE_PER_LUX * sunIlluminance;
 }
 
 // ============================================================================

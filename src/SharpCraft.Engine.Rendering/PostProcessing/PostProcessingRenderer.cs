@@ -11,6 +11,8 @@ namespace SharpCraft.Engine.Rendering.PostProcessing;
 /// </summary>
 public sealed class PostProcessingRenderer : IDisposable
 {
+    private const int LocalExposureLodOffset = 6;
+
     private readonly GL _gl;
     private readonly ShaderProgram _shader;
     private readonly FullscreenQuad _quad;
@@ -48,7 +50,8 @@ public sealed class PostProcessingRenderer : IDisposable
 
     /// <summary>Resolves the HDR scene texture to the SDR backbuffer.</summary>
     public void Render(uint sceneTexture, int width, int height, bool isUnderwater, float time, float manualExposure,
-        bool useFxaa = true, uint bloomTexture = 0, float bloomStrength = 0f)
+        bool useFxaa = true, uint bloomTexture = 0, float bloomStrength = 0f,
+        uint localExposureTexture = 0, float localExposureStrength = 0f, int localExposureMipLevels = 0)
     {
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         _gl.Viewport(0, 0, (uint)width, (uint)height);
@@ -70,6 +73,16 @@ public sealed class PostProcessingRenderer : IDisposable
         _shader.SetUniform("bloomTexture", 1);
         _gl.ActiveTexture(TextureUnit.Texture1);
         _gl.BindTexture(TextureTarget.Texture2D, bloomTexture);
+
+        var useLocalExposure = localExposureTexture > 0 && localExposureStrength > 0f && localExposureMipLevels > 0;
+        var maxLod = Math.Max(0, localExposureMipLevels - 1);
+        _shader.SetUniform("useLocalExposure", useLocalExposure ? 1 : 0);
+        _shader.SetUniform("localExposureStrength", localExposureStrength);
+        _shader.SetUniform("localExposureLod", (float)Math.Max(0, maxLod - LocalExposureLodOffset));
+        _shader.SetUniform("localExposureMaxLod", (float)maxLod);
+        _shader.SetUniform("localExposureTexture", 2);
+        _gl.ActiveTexture(TextureUnit.Texture2);
+        _gl.BindTexture(TextureTarget.Texture2D, localExposureTexture);
 
         _gl.ActiveTexture(TextureUnit.Texture0);
         _gl.BindTexture(TextureTarget.Texture2D, sceneTexture);

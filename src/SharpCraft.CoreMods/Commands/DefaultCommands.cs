@@ -34,10 +34,10 @@ internal static class DefaultCommands
                 SendChat(sdk, $"Sun color set to {r}, {g}, {b}", new Vector4(0.3f, 1, 0.3f, 1));
             }
         }
-        else if (float.TryParse(ctx.Args[0], out var intensity))
+        else if (float.TryParse(ctx.Args[0], out var illuminanceLux))
         {
-            sdk.Lighting.Sun.Intensity = intensity;
-            SendChat(sdk, $"Sun intensity set to {intensity}", new Vector4(0.3f, 1, 0.3f, 1));
+            sdk.Lighting.Sun.IlluminanceLux = illuminanceLux;
+            SendChat(sdk, $"Sun illuminance set to {illuminanceLux} lux", new Vector4(0.3f, 1, 0.3f, 1));
         }
     }
 

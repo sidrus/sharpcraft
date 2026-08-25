@@ -50,13 +50,13 @@ public sealed class SunRenderer : IDisposable
 
     public void Render(RenderContext context)
     {
-        if (context.Lighting.Sun == null || context.Lighting.Sun.Value.Intensity <= 0)
+        if (context.Lighting.Sun == null || context.Lighting.Sun.Value.IlluminanceLux <= 0)
         {
             return;
         }
 
         var sunDir = Vector3.Normalize(-context.Lighting.Sun.Value.Direction); // direction TO the sun
-        // Cull once the whole disc is below the horizon (the billboard's angular radius is ~0.02);
+        // Cull once the whole disc is below the horizon (the billboard's angular radius is ~0.02)
         // the fragment shader clips it at the horizon line so it rises/sets as a half-disc. Full
         // brightness by horizon level.
         if (sunDir.Y < -0.03f)
@@ -76,7 +76,7 @@ public sealed class SunRenderer : IDisposable
 
         _shader.SetUniform("sunDir", sunDir);
         _shader.SetUniform("sunColor", context.Lighting.Sun.Value.Color);
-        _shader.SetUniform("sunIntensity", context.Lighting.Sun.Value.Intensity);
+        _shader.SetUniform("sunLuminance", Photometry.SunDiskLuminance(context.Lighting.Sun.Value.IlluminanceLux));
         _shader.SetUniform("sunElevation", sunDir.Y);
         _shader.SetUniform("elevationFade", elevationFade);
         _shader.SetUniform("sunSize", 2.0f); // Reduced from 10.0f

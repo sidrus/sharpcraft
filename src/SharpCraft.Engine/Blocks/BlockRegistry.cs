@@ -16,6 +16,13 @@ public sealed class BlockRegistry : Registry<BlockDefinition>, IBlockRegistry
     public override void Register(ResourceLocation id, BlockDefinition item)
     {
         base.Register(id, item);
+
+        if (_ids.TryGetValue(id, out var assigned))
+        {
+            _byId[assigned] = item;
+            return;
+        }
+
         _ids[id] = (ushort)_byId.Count;
         _byId.Add(item);
     }

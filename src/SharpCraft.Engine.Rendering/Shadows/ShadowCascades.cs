@@ -10,7 +10,18 @@ namespace SharpCraft.Engine.Rendering.Shadows;
 /// </summary>
 public static class ShadowCascades
 {
-    public readonly record struct Result(Matrix4x4[] LightSpaceMatrices, float[] SplitDepths);
+    public readonly record struct Result(
+        Matrix4x4[] LightSpaceMatrices,
+        float[] SplitDepths,
+        float[] PenumbraScales,
+        float[] DepthRanges);
+
+    /// <summary>
+    /// Shadow-map UV the sun's penumbra widens by for each meter between blocker and receiver, for a
+    /// cascade whose ortho box spans twice the given radius.
+    /// </summary>
+    public static float PenumbraScale(float cascadeRadius) =>
+        MathF.Tan(Photometry.SunAngularRadiusRadians) / cascadeRadius;
 
     /// <param name="view">Main camera view matrix (reversed-Z agnostic).</param>
     /// <param name="projection">Main camera reversed-Z infinite projection (used to recover fov/aspect/near).</param>
@@ -55,6 +66,8 @@ public static class ShadowCascades
 
         var matrices = new Matrix4x4[cascadeCount];
         var splitDepths = new float[cascadeCount];
+        var penumbraScales = new float[cascadeCount];
+        var depthRanges = new float[cascadeCount];
         float lastSplit = near;
 
         // 8 world-space corners of the current frustum slice (reused each cascade).
@@ -117,9 +130,11 @@ public static class ShadowCascades
 
             matrices[c] = shadowMatrix * Matrix4x4.CreateTranslation(offset.X, offset.Y, offset.Z);
             splitDepths[c] = splitFar;
+            penumbraScales[c] = PenumbraScale(radius);
+            depthRanges[c] = radius * 4.0f;
             lastSplit = splitFar;
         }
 
-        return new Result(matrices, splitDepths);
+        return new Result(matrices, splitDepths, penumbraScales, depthRanges);
     }
 }

@@ -41,6 +41,8 @@ public struct LightingData
 [StructLayout(LayoutKind.Sequential)]
 public struct CsmData
 {
+    public const int MaxCascades = 4;
+
     public Matrix4x4 LightSpaceMatrix0;
     public Matrix4x4 LightSpaceMatrix1;
     public Matrix4x4 LightSpaceMatrix2;

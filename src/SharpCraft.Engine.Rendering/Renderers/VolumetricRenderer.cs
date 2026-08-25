@@ -46,7 +46,7 @@ public sealed class VolumetricRenderer : IDisposable
 
         var lightDir = context.Lighting.Sun?.Direction ?? Vector3.Normalize(new Vector3(0.8f, -0.5f, 0.1f));
         var toSun = Vector3.Normalize(-lightDir);
-        var sunColor = (context.Lighting.Sun?.Color ?? new Vector3(1f, 0.95f, 0.8f)) * (context.Lighting.Sun?.Intensity ?? 0f);
+        var sunColor = (context.Lighting.Sun?.Color ?? new Vector3(1f, 0.95f, 0.8f)) * (context.Lighting.Sun?.IlluminanceLux ?? 0f);
 
         _target.Bind();
         _gl.Viewport(0, 0, (uint)halfWidth, (uint)halfHeight);

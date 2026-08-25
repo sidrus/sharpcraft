@@ -17,7 +17,8 @@ public interface IRegistry<T>
     }
 
     /// <summary>
-    /// Registers an object with the given unique identifier.
+    /// Registers an object with the given unique identifier, replacing any object already
+    /// registered under it so that reloading a mod refreshes its entries in place.
     /// </summary>
     /// <param name="id">The unique identifier (e.g., "mod:my_block").</param>
     /// <param name="item">The object to register.</param>

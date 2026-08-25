@@ -58,20 +58,21 @@ public sealed class SkyboxRenderer : IDisposable
         // Pass Sun and Moon data
         var sunDir = context.Lighting.Sun?.Direction ?? new Vector3(0, -1, 0);
         var sunColor = context.Lighting.Sun?.Color ?? Vector3.One;
-        var sunIntensity = context.Lighting.Sun?.Intensity ?? 0f;
+        var sunIlluminance = context.Lighting.Sun?.IlluminanceLux ?? 0f;
+        var preExposure = context.Lighting.PreExposure;
 
         // Simple Moon (opposite to Sun)
         var moonDir = -sunDir;
         var moonColor = new Vector3(0.5f, 0.6f, 1.0f);
-        var moonIntensity = 1.0f - sunIntensity;
 
         _shader.SetUniform("sunDir", sunDir);
         _shader.SetUniform("sunColor", sunColor);
-        _shader.SetUniform("sunIntensity", sunIntensity);
+        _shader.SetUniform("sunIlluminance", sunIlluminance);
 
         _shader.SetUniform("moonDir", moonDir);
         _shader.SetUniform("moonColor", moonColor);
-        _shader.SetUniform("moonIntensity", moonIntensity);
+        _shader.SetUniform("moonLuminance", Photometry.FullMoonLuminance * preExposure);
+        _shader.SetUniform("nightSkyLuminance", Photometry.NightSkyLuminance * preExposure);
 
         // Atmosphere parameters from UI
         _shader.SetUniform("atmosphereRayleighScale", context.Atmosphere.RayleighScale);

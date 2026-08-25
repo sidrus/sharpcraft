@@ -42,10 +42,8 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             var vSync = settings.VSync;
             var gamma = settings.Gamma;
             var exposure = settings.Exposure;
-            var autoExposureKey = settings.AutoExposureKey;
-            var autoExposureMin = settings.AutoExposureMin;
-            var autoExposureMax = settings.AutoExposureMax;
             var autoExposureSpeed = settings.AutoExposureSpeed;
+            var localExposureStrength = settings.LocalExposureStrength;
             var renderDistance = settings.RenderDistance;
             var fogNearFactor = settings.FogNearFactor;
             var fogFarFactor = settings.FogFarFactor;
@@ -75,10 +73,8 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
 
             gui.Panel("Auto-Exposure (Eye Adaptation)", () =>
             {
-                gui.SliderFloat("Key (target gray)", ref autoExposureKey, 0.02f, 0.6f);
-                gui.SliderFloat("Min Exposure", ref autoExposureMin, 0.01f, 1.0f);
-                gui.SliderFloat("Max Exposure (dark cap)", ref autoExposureMax, 0.2f, 16.0f);
                 gui.SliderFloat("Adaptation Speed", ref autoExposureSpeed, 0.1f, 10.0f);
+                gui.SliderFloat("Local Tone Mapping", ref localExposureStrength, 0.0f, 1.0f);
             });
 
             gui.Panel("Atmospherics", () =>
@@ -105,10 +101,8 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             settings.VSync = vSync;
             settings.Gamma = gamma;
             settings.Exposure = exposure;
-            settings.AutoExposureKey = autoExposureKey;
-            settings.AutoExposureMin = autoExposureMin;
-            settings.AutoExposureMax = autoExposureMax;
             settings.AutoExposureSpeed = autoExposureSpeed;
+            settings.LocalExposureStrength = localExposureStrength;
             settings.RenderDistance = renderDistance;
             settings.FogNearFactor = fogNearFactor;
             settings.FogFarFactor = fogFarFactor;
