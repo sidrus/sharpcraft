@@ -16,7 +16,8 @@ public sealed class BloomPass(GL gl, PostProcessingRenderer postProcessing) : ID
     public void Execute(IWorld world, RenderContext context, RenderTargets targets)
     {
         targets.BloomTexture = _bloom.Render(
-            targets.ResolvedScene, context.Camera.ScreenWidth, context.Camera.ScreenHeight, postProcessing.BloomThreshold);
+            targets.ResolvedScene, context.Camera.ScreenWidth, context.Camera.ScreenHeight,
+            postProcessing.BloomThreshold, postProcessing.BloomMaxLuminance);
     }
 
     public void Dispose()

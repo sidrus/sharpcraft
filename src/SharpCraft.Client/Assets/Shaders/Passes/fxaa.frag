@@ -24,6 +24,7 @@ uniform float localExposureStrength;
 uniform float localExposureLod;
 uniform float localExposureMaxLod;
 
+const float HDR_MAX = 65504.0; // largest value a half-precision scene target can carry
 const float LOCAL_EXPOSURE_MIN_GAIN = 0.5;
 const float LOCAL_EXPOSURE_MAX_GAIN = 2.0;
 const float LOCAL_EXPOSURE_EDGE_STOP = 1.0;
@@ -189,9 +190,17 @@ vec3 compositeSceneHDR(vec2 uv) {
     return color;
 }
 
+// The transform must be total: the ACES fit evaluates a/b, so an infinity reaches the display as
+// Inf/Inf = NaN and encodes to black — the brightest pixel in the frame coming out darker than the
+// sky around it. Overflow is saturation, so it resolves to the largest representable value.
+vec3 sanitizeHDR(vec3 color) {
+    bvec3 isNumber = equal(color, color); // false only for NaN
+    return clamp(mix(vec3(HDR_MAX), color, isNumber), vec3(0.0), vec3(HDR_MAX));
+}
+
 // HDR linear -> display-encoded sRGB. FXAA samples this so it runs in display space.
 vec3 resolveLDR(vec2 uv) {
-    vec3 hdr = compositeSceneHDR(uv);
+    vec3 hdr = sanitizeHDR(compositeSceneHDR(uv));
     vec3 mapped = applyToneMapping(hdr);
     return linearToSrgb(mapped);
 }

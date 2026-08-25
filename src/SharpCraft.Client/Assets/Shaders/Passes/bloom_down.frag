@@ -11,6 +11,7 @@ uniform sampler2D srcTexture;
 uniform vec2 srcTexelSize;
 uniform int firstPass;     // 1 → Karis average + prefilter
 uniform float threshold;   // soft-knee bloom threshold (first pass only)
+uniform float maxLuminance;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -21,7 +22,7 @@ vec3 prefilter(vec3 c) {
     float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
     soft = soft * soft / (4.0 * knee);
     float contrib = max(soft, br - threshold) / max(br, 1e-4);
-    return c * max(contrib, 0.0);
+    return min(c * max(contrib, 0.0), vec3(maxLuminance));
 }
 
 void main() {

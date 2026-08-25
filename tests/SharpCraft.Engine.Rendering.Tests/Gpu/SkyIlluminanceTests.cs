@@ -48,6 +48,54 @@ public class SkyIlluminanceTests(GlContextFixture context)
         low.Should().BeLessThan(high);
     }
 
+    [Theory]
+    [InlineData(0.5f)]
+    [InlineData(5.0f)]
+    [InlineData(20.0f)]
+    [InlineData(45.0f)]
+    [InlineData(90.0f)]
+    public void SkyRadiance_LookingStraightAtTheSun_ShouldStayInsideHalfPrecision(float elevationDegrees)
+    {
+        var elevation = float.DegreesToRadians(elevationDegrees);
+        var toSun = Vector3.Normalize(new Vector3(MathF.Cos(elevation), MathF.Sin(elevation), 0.0f));
+        var preExposedIlluminance = DaylightModel.DirectNormalIlluminance(elevation) * DaylightModel.PreExposure(elevation);
+
+        using var probe = new ShaderProbe(context.Gl, Path.Combine("Tests", "sky_radiance.frag"));
+        var radiance = probe.Render(program =>
+        {
+            program.SetUniform("probeDirection", toSun);
+            program.SetUniform("sunDirection", toSun);
+            program.SetUniform("sunIlluminance", new Vector3(preExposedIlluminance));
+            program.SetUniform("mieG", 0.8f);
+        });
+
+        radiance.X.Should().BeInRange(0.0f, Photometry.HalfPrecisionMaxValue);
+    }
+
+    [Theory]
+    [InlineData(5.0f)]
+    [InlineData(20.0f)]
+    [InlineData(45.0f)]
+    [InlineData(90.0f)]
+    public void SkyRadiance_LookingStraightAtTheSun_ShouldBeDimmerThanTheSolarDisk(float elevationDegrees)
+    {
+        var elevation = float.DegreesToRadians(elevationDegrees);
+        var toSun = Vector3.Normalize(new Vector3(MathF.Cos(elevation), MathF.Sin(elevation), 0.0f));
+        var preExposure = DaylightModel.PreExposure(elevation);
+        var illuminance = DaylightModel.DirectNormalIlluminance(elevation);
+
+        using var probe = new ShaderProbe(context.Gl, Path.Combine("Tests", "sky_radiance.frag"));
+        var radiance = probe.Render(program =>
+        {
+            program.SetUniform("probeDirection", toSun);
+            program.SetUniform("sunDirection", toSun);
+            program.SetUniform("sunIlluminance", new Vector3(illuminance * preExposure));
+            program.SetUniform("mieG", 0.8f);
+        });
+
+        radiance.X.Should().BeLessThan(Photometry.SunDiskLuminance(illuminance) * preExposure);
+    }
+
     private float IntegrateSkyIlluminance(float elevationRadians)
     {
         using var probe = new ShaderProbe(context.Gl, Path.Combine("Tests", "sky_illuminance.frag"));

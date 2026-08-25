@@ -10,6 +10,8 @@ public sealed class SunRenderer : IDisposable
     private readonly uint _vao;
     private readonly uint _vbo;
 
+    private const float BillboardDistance = 100.0f;
+
     public SunRenderer(GL gl)
     {
         _gl = gl;
@@ -76,10 +78,12 @@ public sealed class SunRenderer : IDisposable
 
         _shader.SetUniform("sunDir", sunDir);
         _shader.SetUniform("sunColor", context.Lighting.Sun.Value.Color);
-        _shader.SetUniform("sunLuminance", Photometry.SunDiskLuminance(context.Lighting.Sun.Value.IlluminanceLux));
+        _shader.SetUniform("sunLuminance", MathF.Min(
+            Photometry.SunDiskLuminance(context.Lighting.Sun.Value.IlluminanceLux),
+            Photometry.HalfPrecisionSceneCeiling));
         _shader.SetUniform("sunElevation", sunDir.Y);
         _shader.SetUniform("elevationFade", elevationFade);
-        _shader.SetUniform("sunSize", 2.0f); // Reduced from 10.0f
+        _shader.SetUniform("sunSize", BillboardDistance * MathF.Tan(Photometry.SunAngularRadiusRadians));
 
         _gl.BindVertexArray(_vao);
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 6);

@@ -41,6 +41,9 @@ public sealed class PostProcessingRenderer : IDisposable
     public float BloomIntensity { get; set; } = 0.05f;
     public float BloomThreshold { get; set; } = 1.0f;
 
+    /// <summary>Ceiling on the luminance a source may contribute to bloom, so the sun disk cannot swamp the pyramid.</summary>
+    public float BloomMaxLuminance { get; set; } = 4.0f;
+
     public PostProcessingRenderer(GL gl)
     {
         _gl = gl;

@@ -36,7 +36,7 @@ public sealed class BloomRenderer : IDisposable
     }
 
     /// <summary>Build the bloom pyramid from the HDR scene; returns the bloom texture (mip 0).</summary>
-    public uint Render(uint srcHdr, int width, int height, float threshold)
+    public uint Render(uint srcHdr, int width, int height, float threshold, float maxLuminance)
     {
         EnsureMips(width, height);
         if (_mips.Count == 0)
@@ -65,6 +65,7 @@ public sealed class BloomRenderer : IDisposable
             _down.SetUniform("srcTexelSize", new Vector2(1.0f / srcW, 1.0f / srcH));
             _down.SetUniform("firstPass", i == 0 ? 1 : 0);
             _down.SetUniform("threshold", threshold);
+            _down.SetUniform("maxLuminance", maxLuminance);
             _quad.Draw();
         }
 

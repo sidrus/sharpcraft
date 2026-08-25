@@ -15,6 +15,12 @@ public static class Photometry
     /// <summary>Largest finite value a half-precision render target can hold.</summary>
     public const float HalfPrecisionMaxValue = 65504.0f;
 
+    /// <summary>
+    /// Brightest pre-exposed luminance a shading pass may write, holding a stop in reserve for the
+    /// passes that add in-scatter and bloom back into the same half-precision target.
+    /// </summary>
+    public const float HalfPrecisionSceneCeiling = HalfPrecisionMaxValue * 0.5f;
+
     /// <summary>Luminance of the full lunar disk seen from the ground.</summary>
     public const float FullMoonLuminance = 2500.0f;
 
