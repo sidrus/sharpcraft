@@ -11,6 +11,9 @@ public sealed class RenderTargets
     /// <summary>Cascaded shadow depth array.</summary>
     public uint ShadowMap;
 
+    /// <summary>Sampler that reads <see cref="ShadowMap"/> as raw depth, for the PCSS blocker search.</summary>
+    public uint ShadowDepthSampler;
+
     /// <summary>Per-cascade light-space matrices the shadow pass renders each cascade with.</summary>
     public Matrix4x4[] CascadeLightMatrices = [];
 
@@ -65,6 +68,7 @@ public sealed class RenderTargets
     public void Reset()
     {
         ShadowMap = 0;
+        ShadowDepthSampler = 0;
         CascadeLightMatrices = [];
         IrradianceMap = 0;
         PrefilterMap = 0;

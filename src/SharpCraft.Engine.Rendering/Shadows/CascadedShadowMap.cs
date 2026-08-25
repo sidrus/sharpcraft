@@ -17,6 +17,12 @@ public sealed class CascadedShadowMap : IDisposable
         get;
     }
 
+    /// <summary>Reads <see cref="DepthArray"/> as raw depth instead of a PCF comparison.</summary>
+    public uint DepthSampler
+    {
+        get;
+    }
+
     public uint Size
     {
         get;
@@ -54,6 +60,20 @@ public sealed class CascadedShadowMap : IDisposable
             }
         }
 
+        DepthSampler = _gl.CreateSampler();
+        _gl.SamplerParameter(DepthSampler, SamplerParameterI.MinFilter, (int)TextureMinFilter.Nearest);
+        _gl.SamplerParameter(DepthSampler, SamplerParameterI.MagFilter, (int)TextureMagFilter.Nearest);
+        _gl.SamplerParameter(DepthSampler, SamplerParameterI.CompareMode, (int)TextureCompareMode.None);
+        _gl.SamplerParameter(DepthSampler, SamplerParameterI.WrapS, (int)TextureWrapMode.ClampToBorder);
+        _gl.SamplerParameter(DepthSampler, SamplerParameterI.WrapT, (int)TextureWrapMode.ClampToBorder);
+        unsafe
+        {
+            fixed (float* p = border)
+            {
+                _gl.SamplerParameter(DepthSampler, SamplerParameterF.BorderColor, p);
+            }
+        }
+
         _fbo = _gl.CreateFramebuffer();
         _gl.NamedFramebufferDrawBuffer(_fbo, ColorBuffer.None);
         _gl.NamedFramebufferReadBuffer(_fbo, ColorBuffer.None);
@@ -83,6 +103,7 @@ public sealed class CascadedShadowMap : IDisposable
     public void Dispose()
     {
         _gl.DeleteFramebuffer(_fbo);
+        _gl.DeleteSampler(DepthSampler);
         _gl.DeleteTexture(DepthArray);
     }
 }

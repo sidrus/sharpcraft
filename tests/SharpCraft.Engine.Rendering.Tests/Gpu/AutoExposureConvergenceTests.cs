@@ -41,6 +41,18 @@ public class AutoExposureConvergenceTests(GlContextFixture context)
     }
 
     [Fact]
+    public void ReadDisplayGain_WhenTheFrameMixesBrightAndDarkRegions_ShouldExposeForTheSceneAverage()
+    {
+        var luminance = Photometry.LambertianLuminance(50000.0f, cosIncidence: 1.0f, albedo: Photometry.MiddleGrayReflectance);
+        var preExposure = PhysicalCamera.ExposureFromAverageLuminance(luminance);
+        var frame = luminance * preExposure;
+
+        var displayed = frame * Converge(frame / 8.0f, frame * 8.0f, preExposure);
+
+        displayed.Should().BeApproximately(MiddleGray, MiddleGray * BinTolerance);
+    }
+
+    [Fact]
     public void ReadDisplayGain_WhenSceneIsBrighterThanTheExposureCeiling_ShouldClampAtMaximumEv100()
     {
         var preExposure = 1e-5f;
@@ -60,12 +72,15 @@ public class AutoExposureConvergenceTests(GlContextFixture context)
         gain.Should().BeApproximately(PhysicalCamera.ExposureFromEv100(PhysicalCamera.MinEv100) / preExposure, 1e-3f);
     }
 
-    private float Converge(float frameLuminance, float preExposure)
+    private float Converge(float frameLuminance, float preExposure) =>
+        Converge(frameLuminance, frameLuminance, preExposure);
+
+    private float Converge(float lowerFrameLuminance, float upperFrameLuminance, float preExposure)
     {
         var gl = context.Gl;
         const int size = 64;
 
-        var hdr = UniformEnvironment.CreateTexture2D(gl, frameLuminance, size);
+        var hdr = UniformEnvironment.CreateSplitTexture2D(gl, lowerFrameLuminance, upperFrameLuminance, size);
         using var autoExposure = new AutoExposure(gl);
 
         autoExposure.Update(

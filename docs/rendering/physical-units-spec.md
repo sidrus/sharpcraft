@@ -287,8 +287,7 @@ Where the implementation stands against this spec, with evidence.
 
 | ID | Divergence | Location |
 |---|---|---|
-| D1 | PCSS light size is the constant 0.01 and the penumbra widens by a hand-picked factor with no blocker search. The physical width is the sun's angular radius over the blocker distance, which `ShadowCascades.PenumbraScale` already supplies per cascade. | `terrain.frag:162`, `water.frag:176`, `shadows.glsl:86` |
-| D2 | The bloom threshold is a constant 1.0 in pre-exposed luminance. Pre-exposure normalizes the frame, so this is close to a threshold in stops, but it still drifts by the residual display gain whenever metering disagrees with the daylight model. | `PostProcessingRenderer.cs:42`, `bloom_down.frag:13` |
+| D1 | The bloom threshold is a constant 1.0 in pre-exposed luminance. Pre-exposure normalizes the frame, so this is close to a threshold in stops, but it still drifts by the residual display gain whenever metering disagrees with the daylight model. | `PostProcessingRenderer.cs:42`, `bloom_down.frag:13` |
 
 ---
 
@@ -298,10 +297,7 @@ Each step ends with a test from §9 that passes, so progress is verifiable rathe
 
 1. **Bloom threshold in EV space.** Express the threshold as an offset in stops from the metered
    exposure rather than a constant in pre-exposed luminance, so the same sources bloom whatever the
-   residual display gain is. Closes D2.
-2. **Physical shadows.** Drive PCSS from the sun's angular radius, with a blocker search against a
-   non-comparison view of the shadow array so the penumbra widens with blocker distance rather than
-   with depth. Closes D1.
+   residual display gain is. Closes D1.
 
 ---
 

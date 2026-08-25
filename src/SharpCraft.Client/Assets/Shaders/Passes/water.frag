@@ -15,6 +15,7 @@ uniform float normalStrength;
 uniform float time;
 
 uniform sampler2DArrayShadow shadowMap;
+uniform sampler2DArray shadowDepth;
 
 uniform samplerCube irradianceMap;
 uniform samplerCube prefilterMap;
@@ -47,6 +48,14 @@ struct DirLight {
 layout (std140, binding = 1) uniform LightingData {
     mat4 LightSpaceMatrix;
     DirLight dirLight;
+};
+
+layout (std140, binding = 2) uniform CsmData {
+    mat4 lightSpaceMatrices[4];
+    vec4 cascadeSplits;
+    vec4 csmParams;
+    vec4 penumbraScales;   // x..w = shadow-map UV of penumbra per meter of blocker distance
+    vec4 depthRanges;      // x..w = meters spanned by each cascade's ortho depth
 };
 
 #include "../Common/math.glsl"
@@ -173,7 +182,8 @@ void main() {
     vec4 fragPosLightSpace = LightSpaceMatrix * vec4(FragPos, 1.0);
     float shadow = 0.0;
     if (length(dirLight.color.xyz) > 0.0) {
-        shadow = CalcShadowCSM(shadowMap, fragPosLightSpace, 0, N, L, 0.01);
+        shadow = CalcShadowCSM(shadowMap, shadowDepth, fragPosLightSpace, 0, N, L,
+                               penumbraScales[0], depthRanges[0]);
     }
     
     // Effective light (reduced by shadow)

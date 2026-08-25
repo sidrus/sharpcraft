@@ -37,6 +37,40 @@ internal static class UniformEnvironment
         return handle;
     }
 
+    public static uint CreateSplitTexture2D(GL gl, float lowerRadiance, float upperRadiance, int size)
+    {
+        var handle = gl.GenTexture();
+        gl.BindTexture(TextureTarget.Texture2D, handle);
+
+        var texels = new float[size * size * 4];
+        for (var row = 0; row < size; row++)
+        {
+            var radiance = row < size / 2 ? lowerRadiance : upperRadiance;
+            for (var column = 0; column < size; column++)
+            {
+                var i = ((row * size) + column) * 4;
+                texels[i] = radiance;
+                texels[i + 1] = radiance;
+                texels[i + 2] = radiance;
+                texels[i + 3] = 1.0f;
+            }
+        }
+
+        unsafe
+        {
+            fixed (float* source = texels)
+            {
+                gl.TexImage2D(TextureTarget.Texture2D, 0, (int)InternalFormat.Rgba32f, (uint)size, (uint)size, 0,
+                    PixelFormat.Rgba, PixelType.Float, source);
+            }
+        }
+
+        gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+        gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+
+        return handle;
+    }
+
     public static uint CreateCubemap(GL gl, float radiance, int size, int mipLevels)
     {
         var handle = gl.GenTexture();

@@ -44,6 +44,7 @@ public sealed class ShadowPass(GL gl, ChunkRenderCache cache, uint shadowMapSize
         gl.ClearDepth(0.0f);
 
         targets.ShadowMap = _csm.DepthArray;
+        targets.ShadowDepthSampler = _csm.DepthSampler;
     }
 
     public void Dispose()

@@ -80,11 +80,39 @@ float CalcShadowPCSS(sampler2DShadow shadowMap, vec4 fragPosLightSpace, vec3 nor
 }
 
 // ============================================================================
-// Cascaded shadow maps (research §8): PCSS-style soft PCF against one cascade
-// layer of a sampler2DArrayShadow. Cascade selection is done by the caller.
+// Cascaded shadow maps (research §8): PCSS against one cascade layer of a
+// sampler2DArrayShadow, with the blocker search reading the same array through a
+// plain sampler. Cascade selection is done by the caller.
 // ============================================================================
-float CalcShadowCSM(sampler2DArrayShadow shadowMap, vec4 fragPosLightSpace, int layer,
-                    vec3 normal, vec3 lightDir, float lightSize) {
+
+// Half the sun's penumbra, in shadow-map texels, for a blocker `depthDelta` ahead of the receiver.
+// penumbraScale is the cascade's UV width per meter of blocker distance (ShadowCascades.PenumbraScale)
+// and depthRange converts ortho depth to meters.
+float PenumbraRadiusTexels(float depthDelta, float depthRange, float penumbraScale, float texelSize) {
+    return 0.5 * penumbraScale * depthDelta * depthRange / texelSize;
+}
+
+// Mean depth of the occluders around the receiver, or -1.0 when nothing occludes it.
+float BlockerDepth(sampler2DArray shadowDepth, vec2 uv, int layer, float receiverDepth,
+                   float searchTexels, vec2 texelSize) {
+    const int SEARCH_SAMPLES = 16;
+    float sum = 0.0;
+    int found = 0;
+
+    for (int i = 0; i < SEARCH_SAMPLES; i++) {
+        vec2 offset = fibonacciDisk(i, SEARCH_SAMPLES) * texelSize * searchTexels;
+        float depth = texture(shadowDepth, vec3(uv + offset, float(layer))).r;
+        if (depth < receiverDepth) {
+            sum += depth;
+            found++;
+        }
+    }
+
+    return found == 0 ? -1.0 : sum / float(found);
+}
+
+float CalcShadowCSM(sampler2DArrayShadow shadowMap, sampler2DArray shadowDepth, vec4 fragPosLightSpace,
+                    int layer, vec3 normal, vec3 lightDir, float penumbraScale, float depthRange) {
     vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
     // Conventional ortho per cascade → NDC z already in [0,1]; only remap xy to UV.
     projCoords.xy = projCoords.xy * 0.5 + 0.5;
@@ -100,7 +128,15 @@ float CalcShadowCSM(sampler2DArrayShadow shadowMap, vec4 fragPosLightSpace, int 
     float cosTheta = clamp(dot(normal, lightDir), 0.0, 1.0);
     float bias = max(0.0006 * (1.0 - cosTheta), 0.0001);
 
-    float penumbraWidth = clamp(lightSize * projCoords.z * 80.0, 1.5, 10.0);
+    const float SEARCH_TEXELS = 8.0;
+    float blockerDepth = BlockerDepth(shadowDepth, projCoords.xy, layer, projCoords.z - bias,
+                                      SEARCH_TEXELS, texelSize);
+
+    if (blockerDepth < 0.0) return 0.0;
+
+    float penumbraWidth = clamp(
+        PenumbraRadiusTexels(projCoords.z - blockerDepth, depthRange, penumbraScale, texelSize.x),
+        1.0, SEARCH_TEXELS);
 
     float rotAngle = random(floor(projCoords.xyz * 1000.0), layer) * TWO_PI;
     float sinA = sin(rotAngle), cosA = cos(rotAngle);

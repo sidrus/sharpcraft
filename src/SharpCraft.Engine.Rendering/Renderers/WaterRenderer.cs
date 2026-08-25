@@ -11,6 +11,7 @@ public sealed class WaterRenderer : ChunkRendererBase
     {
         Shader.BindUniformBlock("SceneData", 0);
         Shader.BindUniformBlock("LightingData", 1);
+        Shader.BindUniformBlock("CsmData", 2);
     }
 
     public void Render(IWorld world, RenderContext context, RenderTargets targets)
@@ -30,6 +31,11 @@ public sealed class WaterRenderer : ChunkRendererBase
             Gl.ActiveTexture(TextureUnit.Texture3);
             Gl.BindTexture(TextureTarget.Texture2DArray, targets.ShadowMap);
             Shader.SetUniform("shadowMap", 3);
+
+            Gl.ActiveTexture(TextureUnit.Texture12);
+            Gl.BindTexture(TextureTarget.Texture2DArray, targets.ShadowMap);
+            Gl.BindSampler(12, targets.ShadowDepthSampler);
+            Shader.SetUniform("shadowDepth", 12);
         }
 
         // Only enable IBL when all maps are actually available — sampling an unbound

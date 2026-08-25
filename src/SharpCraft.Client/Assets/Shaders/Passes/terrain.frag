@@ -24,6 +24,7 @@ uniform bool useRoughness;
 uniform float roughnessStrength;
 
 uniform sampler2DArrayShadow shadowMap;
+uniform sampler2DArray shadowDepth;
 
 // Image-based lighting (research §4.2).
 uniform bool useIBL;
@@ -55,8 +56,10 @@ layout (std140, binding = 1) uniform LightingData {
 // Cascaded shadow maps (research §8).
 layout (std140, binding = 2) uniform CsmData {
     mat4 lightSpaceMatrices[4];
-    vec4 cascadeSplits; // x..w = far view-distance of each cascade
-    vec4 csmParams;     // x = cascadeCount, y = shadowMapSize
+    vec4 cascadeSplits;    // x..w = far view-distance of each cascade
+    vec4 csmParams;        // x = cascadeCount, y = shadowMapSize
+    vec4 penumbraScales;   // x..w = shadow-map UV of penumbra per meter of blocker distance
+    vec4 depthRanges;      // x..w = meters spanned by each cascade's ortho depth
 };
 
 #include "../Common/math.glsl"
@@ -159,7 +162,8 @@ void main() {
         float normalOffset = cascadeSplits[layer] * 0.0016;
         vec3 shadowPos = FragPos + norm * normalOffset;
         vec4 fragPosLightSpace = lightSpaceMatrices[layer] * vec4(shadowPos, 1.0);
-        float shadow = CalcShadowCSM(shadowMap, fragPosLightSpace, layer, norm, L, 0.01);
+        float shadow = CalcShadowCSM(shadowMap, shadowDepth, fragPosLightSpace, layer, norm, L,
+                                     penumbraScales[layer], depthRanges[layer]);
 
         // Contact shadow refines the cascade result at small-scale contact points.
         float contact = useContactShadows ? contactShadow(FragPos, L) : 1.0;

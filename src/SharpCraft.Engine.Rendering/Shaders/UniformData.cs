@@ -35,8 +35,9 @@ public struct LightingData
 
 /// <summary>
 /// Cascaded shadow map data (research §8), UBO binding 2. Up to 4 cascades; <see cref="SplitDepths"/>
-/// holds each cascade's far view-space distance (x..w) for cascade selection, and <see cref="Params"/>
-/// packs (cascadeCount, shadowMapSize, _, _).
+/// holds each cascade's far view-space distance (x..w) for cascade selection, <see cref="Params"/>
+/// packs (cascadeCount, shadowMapSize, _, _), and <see cref="PenumbraScales"/> with
+/// <see cref="DepthRanges"/> carry the per-cascade terms of the sun's penumbra width.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct CsmData
@@ -49,4 +50,6 @@ public struct CsmData
     public Matrix4x4 LightSpaceMatrix3;
     public Vector4 SplitDepths;
     public Vector4 Params;
+    public Vector4 PenumbraScales;
+    public Vector4 DepthRanges;
 }

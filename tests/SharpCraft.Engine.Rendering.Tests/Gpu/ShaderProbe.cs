@@ -12,15 +12,18 @@ internal sealed class ShaderProbe : IDisposable
 {
     private const string PassthroughVertex = """
         #version 460 core
+        uniform vec3 probeDirection = vec3(0.0, 1.0, 0.0);
         out vec2 TexCoords;
         out vec2 TexCoord;
         out vec3 WorldDir;
+        out vec3 LocalPos;
         void main()
         {
             vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
             TexCoords = corner;
             TexCoord = corner;
-            WorldDir = vec3(0.0, 1.0, 0.0);
+            WorldDir = probeDirection;
+            LocalPos = probeDirection;
             gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
         }
         """;

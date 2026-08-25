@@ -61,12 +61,25 @@ public static class DaylightModel
     /// Exposure applied at shading time so physical luminance fits a half-precision target. Consumers
     /// divide it back out wherever absolute luminance is needed.
     /// </summary>
-    public static float PreExposure(float sunElevationRadians) =>
-        PhysicalCamera.ExposureFromAverageLuminance(
+    public static float PreExposure(float sunElevationRadians)
+    {
+        var metered = PhysicalCamera.ExposureFromAverageLuminance(
             Photometry.LambertianLuminance(
                 HorizontalIlluminance(sunElevationRadians),
                 cosIncidence: 1.0f,
                 albedo: Photometry.MiddleGrayReflectance));
+
+        var directNormal = DirectNormalIlluminance(sunElevationRadians);
+
+        if (directNormal <= 0.0f)
+        {
+            return metered;
+        }
+
+        var diskCeiling = Photometry.HalfPrecisionMaxValue * Photometry.SunSolidAngleSteradians / directNormal;
+
+        return MathF.Min(metered, diskCeiling);
+    }
 
     private static float AirMass(float sunElevationRadians)
     {

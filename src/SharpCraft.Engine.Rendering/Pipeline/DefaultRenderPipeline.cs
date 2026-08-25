@@ -224,6 +224,8 @@ public sealed class DefaultRenderPipeline(
 
         var m = _cascades.LightSpaceMatrices;
         var s = _cascades.SplitDepths;
+        var p = _cascades.PenumbraScales;
+        var d = _cascades.DepthRanges;
         var csmData = new CsmData
         {
             LightSpaceMatrix0 = m[0],
@@ -235,7 +237,17 @@ public sealed class DefaultRenderPipeline(
                 s.Length > 1 ? s[1] : s[0],
                 s.Length > 2 ? s[2] : s[0],
                 s.Length > 3 ? s[3] : s[0]),
-            Params = new Vector4(CascadeCount, ShadowMapSize, 0f, 0f)
+            Params = new Vector4(CascadeCount, ShadowMapSize, 0f, 0f),
+            PenumbraScales = new Vector4(
+                p[0],
+                p.Length > 1 ? p[1] : p[0],
+                p.Length > 2 ? p[2] : p[0],
+                p.Length > 3 ? p[3] : p[0]),
+            DepthRanges = new Vector4(
+                d[0],
+                d.Length > 1 ? d[1] : d[0],
+                d.Length > 2 ? d[2] : d[0],
+                d.Length > 3 ? d[3] : d[0])
         };
         _csmUbo.Update(csmData);
 

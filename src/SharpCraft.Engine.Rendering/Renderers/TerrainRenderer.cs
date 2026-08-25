@@ -57,6 +57,11 @@ public sealed class TerrainRenderer : ChunkRendererBase
         Gl.BindTexture(TextureTarget.Texture2DArray, targets.ShadowMap);
         Shader.SetUniform("shadowMap", 9);
 
+        Gl.ActiveTexture(TextureUnit.Texture12);
+        Gl.BindTexture(TextureTarget.Texture2DArray, targets.ShadowMap);
+        Gl.BindSampler(12, targets.ShadowDepthSampler);
+        Shader.SetUniform("shadowDepth", 12);
+
         // Screen-space AO (research §7): multiplied into ambient in the shader.
         Shader.SetUniform("useGtao", context.Effects.UseSsao && targets.GtaoTexture > 0 ? 1 : 0);
         Gl.ActiveTexture(TextureUnit.Texture10);

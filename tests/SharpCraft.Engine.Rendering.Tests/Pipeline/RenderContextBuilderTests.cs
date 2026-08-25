@@ -61,6 +61,24 @@ public class RenderContextBuilderTests
         diskLuminance.Should().BeInRange(1.0f, Photometry.HalfPrecisionMaxValue);
     }
 
+    [Theory]
+    [InlineData(0.5f)]
+    [InlineData(2.0f)]
+    [InlineData(5.0f)]
+    [InlineData(7.5f)]
+    [InlineData(15.0f)]
+    [InlineData(30.0f)]
+    [InlineData(60.0f)]
+    [InlineData(90.0f)]
+    public void Build_AtAnySunElevation_ShouldKeepThePreExposedSunDiskInsideHalfPrecision(float elevationDegrees)
+    {
+        var context = Build(SunAtElevation(elevationDegrees));
+
+        var diskLuminance = Photometry.SunDiskLuminance(context.Lighting.Sun?.IlluminanceLux ?? 0.0f);
+
+        diskLuminance.Should().BeLessThanOrEqualTo(Photometry.HalfPrecisionMaxValue);
+    }
+
     [Fact]
     public void Build_WhenPointLightsArePresent_ShouldPreExposeTheirIntensity()
     {
@@ -107,6 +125,14 @@ public class RenderContextBuilderTests
 
     private static DirectionalLightData NoonSun() =>
         new(_noonSunDirection, Vector3.One, NoonIlluminanceLux);
+
+    private static DirectionalLightData SunAtElevation(float elevationDegrees)
+    {
+        var elevation = float.DegreesToRadians(elevationDegrees);
+        var direction = new Vector3(-MathF.Cos(elevation), -MathF.Sin(elevation), 0.0f);
+
+        return new DirectionalLightData(direction, Vector3.One, DaylightModel.DirectNormalIlluminance(elevation));
+    }
 
     private static RenderContext Build(
         DirectionalLightData sun,
