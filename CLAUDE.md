@@ -41,6 +41,7 @@ A mod is a directory with `mod.json` (`ModManifest`: id, name, author, version, 
 
 ## Rendering notes
 
+- The RHI architecture (Direct3D 12 primary, Vulkan fallback, one HLSL source, render graph, phases P1 to P12) is specified in `docs/rendering/rendering-architecture.md`; read it before any RHI, shader toolchain, or backend work.
 - Physically-based deferred-ish forward pipeline in `DefaultRenderPipeline.Execute` — comments reference sections of `docs/rendering/aaa-pbr-pipeline-research.md`; read it before touching pipeline order.
 - **Reversed-Z** depth throughout (`ClipControl(LowerLeft, ZeroToOne)`, `GL_GREATER`, clear depth 0.0). Don't "fix" the flipped depth conventions.
 - GLSL lives in `SharpCraft.Client/Assets/Shaders/` (`Common/` shared includes, `Passes/` entry shaders), copied to output on build. A custom `ShaderPreprocessor` resolves `#include`/`#define`/`#ifdef` — GLSL has no native includes, so paths are relative to the shader file.
