@@ -71,11 +71,12 @@ public class ModReloadTests
             Assets = new Registry<TextureData>(),
             Blocks = blocks,
             Channels = new ChannelManager(NullLoggerFactory.Instance),
-            Commands = new CommandRegistry(),
+            Commands = new CommandRegistry(NullLogger.Instance),
             World = new Registry<IWorldGenerator>(),
             Huds = huds,
             Lighting = Substitute.For<ILightingSystem>(),
             GraphicsSettings = new GraphicsSettings(),
+            LoggerFactory = NullLoggerFactory.Instance,
         };
 
         return (sdk, blocks, huds);

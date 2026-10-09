@@ -147,23 +147,12 @@ void main()
     vec3 sunDirection = -normalize(sunDir);
     float sunElevation = sunDirection.y;
 
-    // Physical single-scattering sky (warm horizon, blue zenith and blue-hour are intrinsic — no
-    // magic boosts or twilight-phase branches). Dims naturally as the sun sets.
     vec3 sky = skyRadiance(V, sunDirection, sunColor * sunIlluminance, atmosphereMieG, atmosphereSamples);
 
-    // Night sky: fade in a dark gradient + stars + moon as the sun drops below the horizon.
     float nightFactor = 1.0 - smoothstep(-0.14, 0.0, sunElevation);
-    if (nightFactor > 0.001) {
-        vec3 nightZenith = nightSkyLuminance * vec3(0.45, 0.70, 1.40);
-        vec3 nightHorizon = nightSkyLuminance * vec3(1.00, 1.00, 1.10);
-        vec3 nightSky = mix(nightHorizon, nightZenith, clamp(V.y, 0.0, 1.0));
-        nightSky += computeStars(V, nightFactor) * nightSkyLuminance;
-        nightSky += computeMoon(V, nightFactor);
-        sky = mix(sky, nightSky, nightFactor);
-    }
+    sky += nightSkyRadiance(V, nightSkyLuminance);
+    sky += computeStars(V, nightFactor) * nightSkyLuminance;
+    sky += computeMoon(V, nightFactor);
 
-    // The sun disc itself is drawn by SunRenderer (with horizon clipping), so it isn't added here.
-
-    // Output true HDR radiance — exposure + tonemap are applied in the post-process pass (fxaa.frag, §5.2)
     FragColor = vec4(sky, 1.0);
 }

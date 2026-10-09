@@ -5,6 +5,7 @@ using SharpCraft.Engine.Rendering.PostProcessing;
 namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class AutoExposureConvergenceTests(GlContextFixture context)
 {
     private const float MiddleGray = 0.1041667f;

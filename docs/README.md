@@ -25,6 +25,7 @@ Technical specifications and architectural documentation:
 
 | Document | Description |
 | :--- | :--- |
+| [Rendering Architecture](rendering/rendering-architecture.md) | The RHI with its Direct3D 12 and Vulkan backends, the single-source HLSL toolchain, the render graph, GPU testing, and the phase plan. |
 | [Physical Units Specification](rendering/physical-units-spec.md) | Normative unit system for the renderer: light units, camera exposure, and the conformance tests that verify them. |
 | [AAA PBR Pipeline Research](rendering/aaa-pbr-pipeline-research.md) | Reference on pipeline architecture, the material model, and pass ordering. |
 

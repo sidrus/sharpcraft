@@ -531,41 +531,32 @@ public sealed partial class Game : IDisposable
 
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    private void Dispose(bool disposing)
-    {
-        if (!_disposed)
+        if (_disposed)
         {
-            if (disposing)
-            {
-                // Ensure OpenGL context is current during disposal
-                // but only if the window still has a valid context
-                if (_window?.GLContext != null)
-                {
-                    try
-                    {
-                        _window.MakeCurrent();
-                    }
-                    catch (Exception e)
-                    {
-                        LogMakeCurrentFailed(e);
-                    }
-                }
-
-                _renderPipeline?.Dispose();
-                _mainShader?.Dispose();
-                _hudManager?.Dispose();
-                _input?.Dispose();
-
-                // We do NOT dispose _window here because it's owned by Program.cs
-                // and managed via a using block there.
-            }
-
-            _disposed = true;
+            return;
         }
+
+        if (_window?.GLContext != null)
+        {
+            try
+            {
+                _window.MakeCurrent();
+            }
+            catch (Exception e)
+            {
+                LogMakeCurrentFailed(e);
+            }
+        }
+
+        _renderPipeline?.Dispose();
+        _mainShader?.Dispose();
+        _atlas?.Dispose();
+        _avatarLoader?.Dispose();
+        _hudManager?.Dispose();
+        _input?.Dispose();
+        _gl?.Dispose();
+
+        _disposed = true;
     }
 
     private bool _disposed;

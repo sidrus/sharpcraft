@@ -11,6 +11,7 @@ namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 /// converges to rather than on the shader read in isolation.
 /// </summary>
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class TemporalAaTests(GlContextFixture context)
 {
     private const int Size = 16;

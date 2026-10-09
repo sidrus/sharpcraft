@@ -1,4 +1,5 @@
-﻿using SharpCraft.Sdk;
+﻿using Microsoft.Extensions.Logging;
+using SharpCraft.Sdk;
 using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Commands;
 using SharpCraft.Sdk.Messaging;
@@ -43,6 +44,10 @@ public sealed class SharpCraftSdk : ISharpCraftSdk
         get; init;
     }
     public required IGraphicsSettings GraphicsSettings
+    {
+        get; init;
+    }
+    public required ILoggerFactory LoggerFactory
     {
         get; init;
     }

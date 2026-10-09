@@ -5,6 +5,7 @@ using SharpCraft.Engine.Rendering.Lighting;
 namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class SunDiskTests(GlContextFixture context)
 {
     [Fact]

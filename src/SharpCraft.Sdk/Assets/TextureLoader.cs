@@ -1,4 +1,5 @@
-﻿using SharpCraft.Sdk.Rendering;
+﻿using Microsoft.Extensions.Logging;
+using SharpCraft.Sdk.Rendering;
 using SharpCraft.Sdk.Resources;
 using StbImageSharp;
 
@@ -7,70 +8,71 @@ namespace SharpCraft.Sdk.Assets;
 /// <summary>
 /// Utility class for loading texture data from image files.
 /// </summary>
-public static class TextureLoader
+public static partial class TextureLoader
 {
     /// <summary>
     /// Loads textures from an atlas image based on a mapping of names to tile indices.
     /// </summary>
     /// <param name="material">The material containing texture paths.</param>
     /// <param name="textureMapping">A dictionary mapping texture names to their index in the atlas.</param>
+    /// <param name="logger">The logger that reports a missing required texture.</param>
     /// <param name="atlasSize">The number of tiles along one side of the atlas (defaults to 16).</param>
     /// <returns>An enumerable of texture names and their corresponding data.</returns>
+    /// <exception cref="TextureNotFoundException">Thrown when the albedo atlas does not exist.</exception>
     public static IEnumerable<(string name, TextureData data)> LoadTexturesFromAtlas(
         Material material,
         IReadOnlyDictionary<string, int> textureMapping,
+        ILogger logger,
         int atlasSize = 16)
     {
-        var (albedoPath, normalPath, aoPath, metallicPath, roughnessPath) = material;
-        if (File.Exists(albedoPath))
+        if (!File.Exists(material.AlbedoPath))
         {
-            var terrainImg = LoadImage(albedoPath);
-            var normalImg = !string.IsNullOrEmpty(normalPath) && File.Exists(normalPath) ? LoadImage(normalPath) : null;
-            var aoImg = !string.IsNullOrEmpty(aoPath) && File.Exists(aoPath) ? LoadImage(aoPath) : null;
-            var metallicImg = !string.IsNullOrEmpty(metallicPath) && File.Exists(metallicPath) ? LoadImage(metallicPath) : null;
-            var roughnessImg = !string.IsNullOrEmpty(roughnessPath) && File.Exists(roughnessPath) ? LoadImage(roughnessPath) : null;
-
-            var tileW = terrainImg.Width / atlasSize;
-            var tileH = terrainImg.Height / atlasSize;
-
-            foreach (var (name, tileIndex) in textureMapping)
-            {
-                var tx = tileIndex % atlasSize;
-                var ty = tileIndex / atlasSize;
-
-                var tileData = ExtractTile(terrainImg, tx, ty, tileW, tileH);
-                var normalData = normalImg != null ? ExtractTile(normalImg, tx, ty, tileW, tileH) : null;
-                var aoData = aoImg != null ? ExtractTile(aoImg, tx, ty, tileW, tileH) : null;
-                var metallicData = metallicImg != null ? ExtractTile(metallicImg, tx, ty, tileW, tileH) : null;
-                var roughnessData = roughnessImg != null ? ExtractTile(roughnessImg, tx, ty, tileW, tileH) : null;
-
-                yield return (name, new TextureData(
-                    Width: tileW,
-                    Height: tileH,
-                    Data: tileData,
-                    NormalData: normalData,
-                    AoData: aoData,
-                    MetallicData: metallicData,
-                    RoughnessData: roughnessData));
-            }
+            RequiredTextureMissing(logger, material.AlbedoPath);
+            throw new TextureNotFoundException(material.AlbedoPath);
         }
-        else
-        {
-            foreach (var name in textureMapping.Keys)
-            {
-                var data = new byte[16 * 16 * 4];
-                for (var i = 0; i < data.Length; i += 4)
-                {
-                    data[i] = 255;
-                    data[i + 1] = 0;
-                    data[i + 2] = 255;
-                    data[i + 3] = 255;
-                }
 
-                yield return (name, new TextureData(16, 16, data));
-            }
+        return ExtractTiles(material, textureMapping, atlasSize);
+    }
+
+    private static IEnumerable<(string name, TextureData data)> ExtractTiles(
+        Material material,
+        IReadOnlyDictionary<string, int> textureMapping,
+        int atlasSize)
+    {
+        var (albedoPath, normalPath, aoPath, metallicPath, roughnessPath) = material;
+        var terrainImg = LoadImage(albedoPath);
+        var normalImg = LoadOptionalImage(normalPath);
+        var aoImg = LoadOptionalImage(aoPath);
+        var metallicImg = LoadOptionalImage(metallicPath);
+        var roughnessImg = LoadOptionalImage(roughnessPath);
+
+        var tileW = terrainImg.Width / atlasSize;
+        var tileH = terrainImg.Height / atlasSize;
+
+        foreach (var (name, tileIndex) in textureMapping)
+        {
+            var tx = tileIndex % atlasSize;
+            var ty = tileIndex / atlasSize;
+
+            var tileData = ExtractTile(terrainImg, tx, ty, tileW, tileH);
+            var normalData = normalImg is not null ? ExtractTile(normalImg, tx, ty, tileW, tileH) : null;
+            var aoData = aoImg is not null ? ExtractTile(aoImg, tx, ty, tileW, tileH) : null;
+            var metallicData = metallicImg is not null ? ExtractTile(metallicImg, tx, ty, tileW, tileH) : null;
+            var roughnessData = roughnessImg is not null ? ExtractTile(roughnessImg, tx, ty, tileW, tileH) : null;
+
+            yield return (name, new TextureData(
+                Width: tileW,
+                Height: tileH,
+                Data: tileData,
+                NormalData: normalData,
+                AoData: aoData,
+                MetallicData: metallicData,
+                RoughnessData: roughnessData));
         }
     }
+
+    private static ImageResult? LoadOptionalImage(string? path) =>
+        !string.IsNullOrEmpty(path) && File.Exists(path) ? LoadImage(path) : null;
 
     private static ImageResult LoadImage(string path)
     {

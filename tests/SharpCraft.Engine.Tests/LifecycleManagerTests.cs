@@ -33,27 +33,27 @@ public class LifecycleManagerTests
             get; private set;
         }
 
-        public Action<LifecycleManager>? OnAwakeAction
+        public Action? OnAwakeAction
         {
             get;
         }
-        public Action<LifecycleManager>? OnStartAction
+        public Action? OnStartAction
         {
             get; set;
         }
-        public Action<LifecycleManager>? OnUpdateAction
+        public Action? OnUpdateAction
         {
             get; set;
         }
-        public Action<LifecycleManager>? OnFixedUpdateAction
+        public Action? OnFixedUpdateAction
         {
             get; set;
         }
-        public Action<LifecycleManager>? OnRenderAction
+        public Action? OnRenderAction
         {
             get; set;
         }
-        public Action<LifecycleManager>? OnDestroyAction
+        public Action? OnDestroyAction
         {
             get; set;
         }
@@ -61,37 +61,37 @@ public class LifecycleManagerTests
         public void OnAwake()
         {
             AwakeCount++;
-            OnAwakeAction?.Invoke(null!);
+            OnAwakeAction?.Invoke();
         }
 
         public void OnStart()
         {
             StartCount++;
-            OnStartAction?.Invoke(null!);
+            OnStartAction?.Invoke();
         }
 
         public void OnUpdate(double deltaTime)
         {
             UpdateCount++;
-            OnUpdateAction?.Invoke(null!);
+            OnUpdateAction?.Invoke();
         }
 
         public void OnFixedUpdate(double fixedDeltaTime)
         {
             FixedUpdateCount++;
-            OnFixedUpdateAction?.Invoke(null!);
+            OnFixedUpdateAction?.Invoke();
         }
 
         public void OnRender(double deltaTime)
         {
             RenderCount++;
-            OnRenderAction?.Invoke(null!);
+            OnRenderAction?.Invoke();
         }
 
         public void OnDestroy()
         {
             DestroyCount++;
-            OnDestroyAction?.Invoke(null!);
+            OnDestroyAction?.Invoke();
         }
     }
 
@@ -125,7 +125,7 @@ public class LifecycleManagerTests
         var obj1 = new FakeLifecycle();
         var obj2 = new FakeLifecycle();
         manager.Register(obj1);
-        obj1.OnUpdateAction = _ => manager.Register(obj2);
+        obj1.OnUpdateAction = () => manager.Register(obj2);
 
         manager.Update(0.16);
 
@@ -202,7 +202,7 @@ public class LifecycleManagerTests
         var manager = new LifecycleManager();
         var obj = new FakeLifecycle();
         manager.Register(obj);
-        obj.OnUpdateAction = _ => manager.Unregister(obj);
+        obj.OnUpdateAction = () => manager.Unregister(obj);
 
         manager.Update(0.16);
 
@@ -231,7 +231,7 @@ public class LifecycleManagerTests
         var obj1 = new FakeLifecycle();
         var obj2 = new FakeLifecycle();
         manager.Register(obj1);
-        obj1.OnStartAction = _ => manager.Register(obj2);
+        obj1.OnStartAction = () => manager.Register(obj2);
 
         manager.Start();
 
@@ -246,7 +246,7 @@ public class LifecycleManagerTests
         var obj1 = new FakeLifecycle();
         var obj2 = new FakeLifecycle();
         manager.Register(obj1);
-        obj1.OnFixedUpdateAction = _ => manager.Register(obj2);
+        obj1.OnFixedUpdateAction = () => manager.Register(obj2);
 
         manager.FixedUpdate(0.02);
 
@@ -261,7 +261,7 @@ public class LifecycleManagerTests
         var obj1 = new FakeLifecycle();
         var obj2 = new FakeLifecycle();
         manager.Register(obj1);
-        obj1.OnRenderAction = _ => manager.Register(obj2);
+        obj1.OnRenderAction = () => manager.Register(obj2);
 
         manager.Render(0.16);
 
@@ -278,7 +278,7 @@ public class LifecycleManagerTests
         manager.Register(obj1);
         manager.Register(obj2);
 
-        obj1.OnDestroyAction = _ => manager.Unregister(obj2);
+        obj1.OnDestroyAction = () => manager.Unregister(obj2);
 
         manager.Destroy();
 
@@ -293,7 +293,7 @@ public class LifecycleManagerTests
         var obj2 = new FakeLifecycle();
         manager.Register(obj1);
 
-        obj1.OnUpdateAction = _ =>
+        obj1.OnUpdateAction = () =>
         {
             manager.Register(obj2);
             manager.Unregister(obj2);
@@ -317,7 +317,7 @@ public class LifecycleManagerTests
         manager.Register(obj1);
         manager.Register(obj2);
 
-        obj1.OnUpdateAction = _ =>
+        obj1.OnUpdateAction = () =>
         {
             manager.Unregister(obj2);
             manager.Unregister(obj2);
@@ -335,7 +335,7 @@ public class LifecycleManagerTests
         var obj2 = new FakeLifecycle();
         manager.Register(obj1);
 
-        obj1.OnDestroyAction = _ => manager.Register(obj2);
+        obj1.OnDestroyAction = () => manager.Register(obj2);
 
         manager.Destroy();
 

@@ -83,27 +83,13 @@ public sealed class ShaderProgram : IDisposable
 
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    private void Dispose(bool disposing)
-    {
-        if (!_disposed)
+        if (_disposed)
         {
-            if (disposing)
-            {
-                // Dispose managed state (none)
-            }
-
-            _gl.DeleteProgram(_handle);
-            _disposed = true;
+            return;
         }
-    }
 
-    ~ShaderProgram()
-    {
-        Dispose(false);
+        _gl.DeleteProgram(_handle);
+        _disposed = true;
     }
 
     private bool _disposed;

@@ -15,9 +15,11 @@ namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 /// value the pipeline actually writes rather than on the shader in isolation.
 /// </summary>
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class SunPassTests(GlContextFixture context)
 {
     private const int Size = 64;
+    private const float DiskCenterFieldOfViewDegrees = 5.0f;
 
     [Theory]
     [InlineData(45.0f)]
@@ -80,7 +82,7 @@ public class SunPassTests(GlContextFixture context)
 
     private Vector3 RenderDiskCenter(float elevationDegrees)
     {
-        var pixels = Render(elevationDegrees, Size, 60.0f);
+        var pixels = Render(elevationDegrees, Size, DiskCenterFieldOfViewDegrees);
         var index = (((Size / 2) * Size) + (Size / 2)) * 4;
 
         return new Vector3(pixels[index], pixels[index + 1], pixels[index + 2]);

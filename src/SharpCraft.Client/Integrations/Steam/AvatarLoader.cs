@@ -100,12 +100,6 @@ public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : 
 
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    private void Dispose(bool _)
-    {
         if (_disposed)
         {
             return;
@@ -118,11 +112,6 @@ public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : 
         }
 
         _disposed = true;
-    }
-
-    ~AvatarLoader()
-    {
-        Dispose(false);
     }
 
     private bool _disposed;

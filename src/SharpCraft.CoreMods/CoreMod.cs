@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SharpCraft.CoreMods.Blocks;
 using SharpCraft.CoreMods.Commands;
 using SharpCraft.CoreMods.UI;
@@ -83,7 +84,10 @@ public sealed class CoreMod(ISharpCraftSdk sdk) : IMod
             { "water", 19 }
         };
 
-        var textureData = TextureLoader.LoadTexturesFromAtlas(material, textureMapping);
+        var textureData = TextureLoader.LoadTexturesFromAtlas(
+            material,
+            textureMapping,
+            sdk.LoggerFactory.CreateLogger<CoreMod>());
 
         foreach (var (name, data) in textureData)
         {

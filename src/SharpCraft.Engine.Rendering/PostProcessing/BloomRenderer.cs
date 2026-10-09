@@ -6,8 +6,9 @@ namespace SharpCraft.Engine.Rendering.PostProcessing;
 /// <summary>
 /// Dual-filter HDR bloom (research §5.6): the Call of Duty / Jimenez progressive downsample +
 /// upsample pyramid. Downsamples the resolved HDR scene through a mip chain (13-tap, Karis average +
-/// soft-knee on the first pass), then upsamples back additively with a 3x3 tent. The result (mip 0)
-/// is composited into the scene before tonemapping.
+/// soft-knee on the first pass), then upsamples back with a 3x3 tent, averaging every level equally so
+/// the result never exceeds the clamped ceiling. The result (mip 0) is composited into the scene before
+/// tonemapping.
 /// </summary>
 public sealed class BloomRenderer : IDisposable
 {
@@ -35,13 +36,13 @@ public sealed class BloomRenderer : IDisposable
         gl.NamedFramebufferDrawBuffer(_fbo, ColorBuffer.ColorAttachment0);
     }
 
-    /// <summary>Build the bloom pyramid from the HDR scene; returns the bloom texture (mip 0).</summary>
+    /// <summary>Build the bloom pyramid from the HDR scene; returns the bloom texture (mip 0), or 0 when the source is too small for any mip.</summary>
     public uint Render(uint srcHdr, int width, int height, float threshold, float maxLuminance)
     {
         EnsureMips(width, height);
         if (_mips.Count == 0)
         {
-            return srcHdr;
+            return 0;
         }
 
         _gl.Disable(EnableCap.DepthTest);
@@ -69,14 +70,15 @@ public sealed class BloomRenderer : IDisposable
             _quad.Draw();
         }
 
-        // === Upsample chain (additive accumulation) ===
         _up.Use();
         _gl.Enable(EnableCap.Blend);
-        _gl.BlendFunc(BlendingFactor.One, BlendingFactor.One); // additive; default FuncAdd equation
+        _gl.BlendFunc(BlendingFactor.ConstantAlpha, BlendingFactor.OneMinusConstantAlpha);
         for (int i = _mips.Count - 1; i > 0; i--)
         {
             var (srcTex, srcW, srcH) = _mips[i];
             var (dstTex, dstW, dstH) = _mips[i - 1];
+            var accumulatedLevels = _mips.Count - i;
+            _gl.BlendColor(0.0f, 0.0f, 0.0f, accumulatedLevels / (accumulatedLevels + 1.0f));
             _gl.NamedFramebufferTexture(_fbo, FramebufferAttachment.ColorAttachment0, dstTex, 0);
             _gl.Viewport(0, 0, (uint)dstW, (uint)dstH);
             _gl.ActiveTexture(TextureUnit.Texture0);

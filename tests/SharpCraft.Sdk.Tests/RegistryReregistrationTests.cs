@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using SharpCraft.Engine;
 using SharpCraft.Engine.Commands;
 
@@ -36,7 +37,7 @@ public class RegistryReregistrationTests
     [Fact]
     public void RegisterCommand_NameAlreadyRegistered_ShouldReplaceTheExistingHandler()
     {
-        var registry = new CommandRegistry();
+        var registry = new CommandRegistry(NullLogger.Instance);
         var handled = string.Empty;
         registry.RegisterCommand("greet", _ => handled = "first");
 

@@ -65,7 +65,7 @@ public sealed class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IC
     /// <summary>
     /// Gets a value indicating whether the chunk needs to be re-meshed.
     /// </summary>
-    public bool IsDirty => Volatile.Read(ref _isDirtyBacking) == 1;
+    public bool IsDirty => Interlocked.Read(ref _meshedVersion) != Interlocked.Read(ref _version);
 
     /// <summary>
     /// Flags the chunk for re-meshing. Needed when a neighboring chunk is loaded or unloaded: this
@@ -73,9 +73,10 @@ public sealed class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IC
     /// path), so a neighbor appearing/disappearing must trigger a re-mesh or the border faces go
     /// stale (culled against blocks that no longer exist → see-through holes, or vice-versa).
     /// </summary>
-    public void MarkDirty() => Volatile.Write(ref _isDirtyBacking, 1);
+    public void MarkDirty() => Interlocked.Increment(ref _version);
 
-    private int _isDirtyBacking = 1; // 1 = true, 0 = false
+    private long _version = 1;
+    private long _meshedVersion;
     private readonly Block[,,] _blocks = new Block[Size, Height, Size];
     private readonly ReaderWriterLockSlim _blockLock = new(LockRecursionPolicy.NoRecursion);
     private readonly Lock _meshLock = new();
@@ -130,7 +131,7 @@ public sealed class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IC
         try
         {
             _blocks[x, y, z] = block;
-            Volatile.Write(ref _isDirtyBacking, 1);
+            Interlocked.Increment(ref _version);
         }
         finally
         {
@@ -163,9 +164,11 @@ public sealed class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IC
 
         // Create snapshot of block data with read lock
         Block[,,] blockSnapshot = new Block[Size, Height, Size];
+        long snapshotVersion;
         _blockLock.EnterReadLock();
         try
         {
+            snapshotVersion = Interlocked.Read(ref _version);
             Array.Copy(_blocks, blockSnapshot, _blocks.Length);
         }
         finally
@@ -177,9 +180,14 @@ public sealed class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IC
 
         lock (_meshLock)
         {
+            if (snapshotVersion <= Interlocked.Read(ref _meshedVersion))
+            {
+                return;
+            }
+
             OpaqueMesh = newOpaqueMesh;
             TransparentMesh = newTransparentMesh;
-            Volatile.Write(ref _isDirtyBacking, 0);
+            Interlocked.Exchange(ref _meshedVersion, snapshotVersion);
         }
     }
 

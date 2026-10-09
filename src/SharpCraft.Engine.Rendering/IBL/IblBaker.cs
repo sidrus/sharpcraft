@@ -81,8 +81,9 @@ public sealed class IblBaker : IDisposable
     /// <param name="sunDirection">Direction TO the sun (normalized).</param>
     /// <param name="sunColor"></param>
     /// <param name="mieG"></param>
-    /// <param name="sunIlluminance">Pre-exposed direct normal illuminance driving the sky radiance.</param>
-    public void Update(Vector3 sunDirection, Vector3 sunColor, float mieG, float sunIlluminance)
+    /// <param name="sunIlluminance">Pre-exposed top-of-atmosphere solar illuminance driving the sky radiance.</param>
+    /// <param name="nightSkyLuminance">Pre-exposed luminance of the moonless night sky.</param>
+    public void Update(Vector3 sunDirection, Vector3 sunColor, float mieG, float sunIlluminance, float nightSkyLuminance)
     {
         if (!_brdfBaked)
         {
@@ -104,7 +105,7 @@ public sealed class IblBaker : IDisposable
         _gl.Disable(EnableCap.Blend);
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo);
 
-        CaptureSky(toSun, sunColor, mieG, sunIlluminance);
+        CaptureSky(toSun, sunColor, mieG, sunIlluminance, nightSkyLuminance);
         _gl.GenerateTextureMipmap(_envCube);
         ConvolveIrradiance();
         Prefilter();
@@ -114,13 +115,14 @@ public sealed class IblBaker : IDisposable
         IsReady = true;
     }
 
-    private void CaptureSky(Vector3 toSun, Vector3 sunColor, float mieG, float sunIlluminance)
+    private void CaptureSky(Vector3 toSun, Vector3 sunColor, float mieG, float sunIlluminance, float nightSkyLuminance)
     {
         _skyCapture.Use();
         _skyCapture.SetUniform("sunDir", toSun);
         _skyCapture.SetUniform("sunColor", sunColor);
         _skyCapture.SetUniform("mieG", mieG);
         _skyCapture.SetUniform("sunIlluminance", sunIlluminance);
+        _skyCapture.SetUniform("nightSkyLuminance", nightSkyLuminance);
         RenderCubeFaces(_skyCapture, _envCube, EnvSize, 0);
     }
 

@@ -16,6 +16,7 @@
     <Project Path="tests/SharpCraft.Engine.Tests/SharpCraft.Engine.Tests.csproj" />
     <Project Path="tests/SharpCraft.Sdk.Tests/SharpCraft.Sdk.Tests.csproj" />
     <Project Path="tests/SharpCraft.Client.Tests/SharpCraft.Client.Tests.csproj" />
+    <Project Path="tests/SharpCraft.CoreMods.Tests/SharpCraft.CoreMods.Tests.csproj" />
   </Folder>
   <Folder Name="/docs/">
     <File Path="docs/README.md" />
@@ -24,5 +25,6 @@
     <File Path="docs/architecture/sdk-specs.md" />
     <File Path="docs/rendering/physical-units-spec.md" />
     <File Path="docs/rendering/aaa-pbr-pipeline-research.md" />
+    <File Path="docs/rendering/rendering-architecture.md" />
   </Folder>
 </Solution>

@@ -1,6 +1,6 @@
 ﻿namespace SharpCraft.Engine.Rendering.Shaders;
 
-public unsafe class UniformBufferObject<T> : IDisposable where T : unmanaged
+public sealed unsafe class UniformBufferObject<T> : IDisposable where T : unmanaged
 {
     private readonly GL _gl;
     private readonly uint _handle;
@@ -25,17 +25,14 @@ public unsafe class UniformBufferObject<T> : IDisposable where T : unmanaged
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         _gl.DeleteBuffer(_handle);
-        GC.SuppressFinalize(this);
+        _disposed = true;
     }
 
-    ~UniformBufferObject()
-    {
-        // OpenGL resources should be deleted on the main thread or via a queue.
-        // For simplicity in this task, we'll assume Dispose is called correctly.
-        // But the guidelines say: Use finalizers in classes managing raw OpenGL handles to ensure cleanup.
-        // However, GL instance might be disposed already or we are on wrong thread.
-        // Given the constraints, I will follow the guideline.
-        _gl.DeleteBuffer(_handle);
-    }
+    private bool _disposed;
 }

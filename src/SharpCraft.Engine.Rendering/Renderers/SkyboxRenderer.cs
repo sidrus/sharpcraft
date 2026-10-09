@@ -58,8 +58,8 @@ public sealed class SkyboxRenderer : IDisposable
         // Pass Sun and Moon data
         var sunDir = context.Lighting.Sun?.Direction ?? new Vector3(0, -1, 0);
         var sunColor = context.Lighting.Sun?.Color ?? Vector3.One;
-        var sunIlluminance = context.Lighting.Sun?.IlluminanceLux ?? 0f;
         var preExposure = context.Lighting.PreExposure;
+        var sunIlluminance = context.Lighting.Sun is null ? 0f : DaylightModel.ExtraterrestrialIlluminanceLux * preExposure;
 
         // Simple Moon (opposite to Sun)
         var moonDir = -sunDir;

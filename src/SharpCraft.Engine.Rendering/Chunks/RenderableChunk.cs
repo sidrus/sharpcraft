@@ -89,34 +89,20 @@ public sealed class RenderableChunk(GL gl, IChunk chunk) : IDisposable
 
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    private void Dispose(bool disposing)
-    {
-        if (!_disposed)
+        if (_disposed)
         {
-            if (disposing)
-            {
-                // Dispose managed state (none)
-            }
-
-            if (_isInitialized)
-            {
-                gl.DeleteBuffer(_opaqueVbo);
-                gl.DeleteBuffer(_opaqueEbo);
-                gl.DeleteBuffer(_transparentVbo);
-                gl.DeleteBuffer(_transparentEbo);
-            }
-
-            _disposed = true;
+            return;
         }
-    }
 
-    ~RenderableChunk()
-    {
-        Dispose(false);
+        if (_isInitialized)
+        {
+            gl.DeleteBuffer(_opaqueVbo);
+            gl.DeleteBuffer(_opaqueEbo);
+            gl.DeleteBuffer(_transparentVbo);
+            gl.DeleteBuffer(_transparentEbo);
+        }
+
+        _disposed = true;
     }
 
     private bool _disposed;

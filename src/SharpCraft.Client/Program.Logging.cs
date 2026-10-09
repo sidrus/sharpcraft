@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using SharpCraft.Sdk.Resources;
 using System.Runtime.InteropServices;
 
 namespace SharpCraft.Client;
@@ -19,6 +20,9 @@ internal static partial class ProgramLog
 
     [LoggerMessage(LogLevel.Critical, "No mods found. Ensure SharpCraft is installed correctly")]
     public static partial void NoModsFound(ILogger logger);
+
+    [LoggerMessage(LogLevel.Critical, "Default world generator {generator} is not registered. Check the mod enable errors above")]
+    public static partial void DefaultWorldGeneratorMissing(ILogger logger, ResourceLocation generator);
 
     [LoggerMessage(LogLevel.Debug, "Initializing Steam...")]
     public static partial void InitializingSteam(ILogger logger);

@@ -22,8 +22,11 @@ public sealed class IblPass(GL gl) : IDisposable
         var lightDir = context.Lighting.Sun?.Direction ?? Vector3.Normalize(new Vector3(0.8f, -0.5f, 0.1f));
         var toSun = Vector3.Normalize(-lightDir);
         var sunColor = context.Lighting.Sun?.Color ?? new Vector3(1.0f, 0.95f, 0.8f);
-        var sunIlluminance = context.Lighting.Sun?.IlluminanceLux ?? 0.0f;
-        _baker.Update(toSun, sunColor, context.Atmosphere.MieG, sunIlluminance);
+        var sunIlluminance = context.Lighting.Sun is null
+            ? 0.0f
+            : DaylightModel.ExtraterrestrialIlluminanceLux * context.Lighting.PreExposure;
+        var nightSkyLuminance = Photometry.NightSkyLuminance * context.Lighting.PreExposure;
+        _baker.Update(toSun, sunColor, context.Atmosphere.MieG, sunIlluminance, nightSkyLuminance);
 
         if (_baker.IsReady)
         {

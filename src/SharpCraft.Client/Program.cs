@@ -35,7 +35,7 @@ var logger = loggerFactory.CreateLogger<Program>();
 var assets = new Registry<TextureData>();
 var blocks = new BlockRegistry();
 var channels = new ChannelManager(loggerFactory);
-var commands = new CommandRegistry();
+var commands = new CommandRegistry(loggerFactory.CreateLogger<CommandRegistry>());
 var worldGen = new Registry<IWorldGenerator>();
 var huds = new HudRegistry();
 var lighting = new LightingSystem();
@@ -50,6 +50,7 @@ var sdk = new SharpCraftSdk
     Huds = huds,
     Lighting = lighting,
     GraphicsSettings = graphicsSettings,
+    LoggerFactory = loggerFactory,
 };
 
 ProgramLog.Starting(logger);
@@ -70,6 +71,13 @@ if (modLoader.LoadedMods.All(m => m.Manifest.Id != "sharpcraft"))
 
 modLoader.EnableMods();
 
+var defaultGeneratorId = new ResourceLocation("sharpcraft", "default");
+if (!worldGen.TryGet(defaultGeneratorId, out var generator) || generator is null)
+{
+    ProgramLog.DefaultWorldGeneratorMissing(logger, defaultGeneratorId);
+    return;
+}
+
 // Steam Integration
 try
 {
@@ -86,14 +94,19 @@ catch (Exception e)
 // World Generation
 ProgramLog.GeneratingWorld(logger);
 const int seed = 42;
-var generator = worldGen.Get(new ResourceLocation("sharpcraft", "default"));
 var world = new World(generator, seed, blocks);
 await world.GenerateAsync(32, Vector3.Zero);
 ProgramLog.WorldGenerationComplete(logger);
 
 // Window & Game Initialization
+var contextFlags = ContextFlags.ForwardCompatible;
+#if DEBUG
+contextFlags |= ContextFlags.Debug;
+#endif
+
 var opts = WindowOptions.Default with
 {
+    API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, contextFlags, new APIVersion(4, 6)),
     Size = new Vector2D<int>(1920, 1080),
     Title = "SharpCraft",
     VSync = false,

@@ -12,7 +12,7 @@
 
   <Target Name="CopyToClientMods" AfterTargets="Build">
     <PropertyGroup>
-      <ModsDestination>$(MSBuildProjectDirectory)\..\SharpCraft.Client\bin\Debug\net10.0\mods\coremods\</ModsDestination>
+      <ModsDestination>$(MSBuildProjectDirectory)\..\SharpCraft.Client\bin\$(Configuration)\$(TargetFramework)\mods\coremods\</ModsDestination>
     </PropertyGroup>
 
     <ItemGroup>

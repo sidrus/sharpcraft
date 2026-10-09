@@ -1,4 +1,6 @@
 ﻿using AwesomeAssertions;
+using Bogus;
+using Microsoft.Extensions.Logging;
 using SharpCraft.Sdk.Assets;
 using SharpCraft.Sdk.Rendering;
 using SharpCraft.Sdk.Resources;
@@ -7,55 +9,38 @@ namespace SharpCraft.Sdk.Tests.Assets;
 
 public class TextureLoaderTests
 {
-    [Fact]
-    public void LoadTexturesFromAtlas_WhenFileDoesNotExist_ShouldReturnFallbackTextures()
-    {
-        // Arrange
-        var mapping = new Dictionary<string, int>
+    private readonly Faker _faker = new();
+
+    private string CreateMissingPath() =>
+        Path.Combine(Path.GetTempPath(), _faker.Random.Guid().ToString("N"), _faker.System.FileName("png"));
+
+    private Dictionary<string, int> CreateMapping() =>
+        new()
         {
-            { "test1", 0 },
-            { "test2", 1 }
+            { _faker.Random.AlphaNumeric(8), _faker.Random.Int(0, 255) }
         };
-        var material = new Material("non_existent.png");
 
-        // Act
-        var result = TextureLoader.LoadTexturesFromAtlas(material, mapping).ToList();
+    [Fact]
+    public void LoadTexturesFromAtlas_WhenAlbedoIsMissing_ShouldThrowTextureNotFoundForTheAlbedoPath()
+    {
+        var albedoPath = CreateMissingPath();
+        var material = new Material(albedoPath);
 
-        // Assert
-        result.Count.Should().Be(2);
-        result[0].name.Should().Be("test1");
-        result[0].data.Width.Should().Be(16);
-        result[0].data.Height.Should().Be(16);
-        result[0].data.Data.Length.Should().Be(16 * 16 * 4);
+        var act = () => TextureLoader.LoadTexturesFromAtlas(material, CreateMapping(), new CapturingLogger());
 
-        // Check for purple fallback (255, 0, 255, 255)
-        result[0].data.Data[0].Should().Be(255);
-        result[0].data.Data[1].Should().Be(0);
-        result[0].data.Data[2].Should().Be(255);
-        result[0].data.Data[3].Should().Be(255);
-
-        result[1].name.Should().Be("test2");
+        act.Should().Throw<TextureNotFoundException>().Which.FileName.Should().Be(albedoPath);
     }
 
     [Fact]
-    public void LoadTexturesFromAtlas_WithMetallicAndRoughness_ShouldHandleThem()
+    public void LoadTexturesFromAtlas_WhenAlbedoIsMissing_ShouldLogOneWarning()
     {
-        // Arrange
-        var mapping = new Dictionary<string, int> { { "test", 0 } };
-        var material = new Material("non_existent.png")
-        {
-            MetallicPath = "non_existent_metallic.png",
-            RoughnessPath = "non_existent_roughness.png"
-        };
+        var material = new Material(CreateMissingPath());
+        var logger = new CapturingLogger();
+        var act = () => TextureLoader.LoadTexturesFromAtlas(material, CreateMapping(), logger);
 
-        // Act
-        var result = TextureLoader.LoadTexturesFromAtlas(material, mapping).ToList();
+        act.Should().Throw<TextureNotFoundException>();
 
-        // Assert
-        result.Should().ContainSingle();
-        result[0].data.MetallicData.Should().BeNull();
-        result[0].data.RoughnessData.Should().BeNull();
-        result[0].data.SpecularData.Should().BeNull();
+        logger.Levels.Should().Equal(LogLevel.Warning);
     }
 
     [Fact]

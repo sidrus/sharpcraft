@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Bogus;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.PostProcessing;
 using Silk.NET.OpenGL;
@@ -10,6 +11,7 @@ namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 /// actually receives rather than on a downsample shader read in isolation.
 /// </summary>
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class BloomPyramidTests(GlContextFixture context)
 {
     private const int Size = 64;
@@ -35,6 +37,27 @@ public class BloomPyramidTests(GlContextFixture context)
         var brightest = RenderPyramid(source, maxLuminance: 4.0f);
 
         brightest.Should().BeGreaterThan(0.0f);
+    }
+
+    [Fact]
+    public void Render_WhenTheSourceIsTooSmallForAnyMip_ShouldReturnNoTexture()
+    {
+        const int tooSmall = 4;
+        var gl = context.Gl;
+        var sourceLuminance = new Faker().Random.Float(1.0f, Photometry.HalfPrecisionSceneCeiling);
+        using var bloom = new BloomRenderer(gl);
+        var source = UniformEnvironment.CreateTexture2D(gl, sourceLuminance, tooSmall);
+
+        try
+        {
+            var result = bloom.Render(source, tooSmall, tooSmall, threshold: 1.0f, maxLuminance: 4.0f);
+
+            result.Should().Be(0u);
+        }
+        finally
+        {
+            gl.DeleteTexture(source);
+        }
     }
 
     private float RenderPyramid(float sourceLuminance, float maxLuminance)

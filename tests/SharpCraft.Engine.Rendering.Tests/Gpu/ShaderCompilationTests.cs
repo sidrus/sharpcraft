@@ -5,6 +5,7 @@ using Silk.NET.OpenGL;
 namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class ShaderCompilationTests(GlContextFixture context)
 {
     public static TheoryData<string> PassShaders()

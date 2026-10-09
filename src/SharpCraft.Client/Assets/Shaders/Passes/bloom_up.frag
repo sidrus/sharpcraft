@@ -1,9 +1,5 @@
 #version 450 core
 
-// Bloom upsample (research §5.6): 3x3 tent filter on the lower mip, additively accumulated into the
-// next-larger mip (the pipeline enables additive blending for this pass). Progressive upsampling up
-// the pyramid yields a wide, resolution-independent, energy-preserving bloom.
-
 out vec3 FragColor;
 in vec2 TexCoords;
 

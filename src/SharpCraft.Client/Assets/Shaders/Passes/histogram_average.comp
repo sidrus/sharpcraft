@@ -1,7 +1,7 @@
 #version 450 core
 
 // Auto-exposure stage 2 (research §5.2): reduce the histogram to a log-average luminance, pick the
-// exposure that maps the scene's average to middle grey, and adapt toward it over time (eye/camera
+// exposure that maps the scene's average to middle gray, and adapt toward it over time (eye/camera
 // adaptation). One workgroup of 256 threads — one per histogram bin. Also clears the histogram for
 // the next frame.
 

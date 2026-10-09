@@ -97,27 +97,13 @@ public sealed class PostProcessingRenderer : IDisposable
 
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    private void Dispose(bool disposing)
-    {
         if (_disposed)
         {
             return;
         }
 
-        if (disposing)
-        {
-            _shader.Dispose();
-        }
+        _shader.Dispose();
         _quad.Dispose();
         _disposed = true;
-    }
-
-    ~PostProcessingRenderer()
-    {
-        Dispose(false);
     }
 }

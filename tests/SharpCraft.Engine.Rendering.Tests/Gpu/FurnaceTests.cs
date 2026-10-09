@@ -5,6 +5,7 @@ using Silk.NET.OpenGL;
 namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class FurnaceTests(GlContextFixture context)
 {
     private const float FurnaceRadiance = 4.0f;

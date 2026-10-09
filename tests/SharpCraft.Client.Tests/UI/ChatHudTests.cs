@@ -111,7 +111,7 @@ public class ChatHudTests
         var mockSdk = Substitute.For<ISharpCraftSdk>();
         var mockChannels = Substitute.For<IChannelManager>();
         var mockChatChannel = Substitute.For<IMessageChannel>();
-        Action<ChatMessage> messageHandler = null!;
+        Action<ChatMessage>? messageHandler = null;
 
         mockContext.Sdk.Returns(mockSdk);
         mockSdk.Channels.Returns(mockChannels);
@@ -128,7 +128,7 @@ public class ChatHudTests
 
         // Act
         messageHandler.Should().NotBeNull();
-        messageHandler(new ChatMessage("Hello from channel!", Vector4.One));
+        messageHandler?.Invoke(new ChatMessage("Hello from channel!", Vector4.One));
 
         // Second Draw to render messages
         chatHud.Draw(0, mockGui, mockContext);

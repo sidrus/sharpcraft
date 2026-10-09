@@ -1,4 +1,5 @@
-﻿using SharpCraft.Sdk.Commands;
+using Microsoft.Extensions.Logging;
+using SharpCraft.Sdk.Commands;
 using SharpCraft.Sdk.Universe;
 using System.Collections.Concurrent;
 
@@ -7,7 +8,7 @@ namespace SharpCraft.Engine.Commands;
 /// <summary>
 /// Runtime implementation of the command registry.
 /// </summary>
-public sealed class CommandRegistry : ICommandRegistry
+public sealed partial class CommandRegistry(ILogger logger) : ICommandRegistry
 {
     private readonly ConcurrentDictionary<string, Action<CommandContext>> _commands = new();
 
@@ -42,9 +43,9 @@ public sealed class CommandRegistry : ICommandRegistry
                 handler(new CommandContext(player != null ? "Player" : "System", args, player));
                 return true;
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                // Isolated exception as per specs 3.3
+                LogCommandFailed(commandName, e);
                 return false;
             }
         }

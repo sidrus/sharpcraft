@@ -6,6 +6,7 @@ using Silk.NET.OpenGL;
 namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class OutputTransformTests(GlContextFixture context)
 {
     [Theory]

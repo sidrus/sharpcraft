@@ -59,27 +59,13 @@ public sealed class Texture2D : IDisposable
 
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    private void Dispose(bool disposing)
-    {
-        if (!_disposed)
+        if (_disposed)
         {
-            if (disposing)
-            {
-                // Dispose managed state (none)
-            }
-
-            _gl.DeleteTexture(_handle);
-            _disposed = true;
+            return;
         }
-    }
 
-    ~Texture2D()
-    {
-        Dispose(false);
+        _gl.DeleteTexture(_handle);
+        _disposed = true;
     }
 
     private bool _disposed;

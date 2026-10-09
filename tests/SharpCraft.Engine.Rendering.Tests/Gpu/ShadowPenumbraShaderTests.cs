@@ -5,6 +5,7 @@ using SharpCraft.Engine.Rendering.Shadows;
 namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class ShadowPenumbraShaderTests(GlContextFixture context)
 {
     private const float CascadeRadius = 50.0f;

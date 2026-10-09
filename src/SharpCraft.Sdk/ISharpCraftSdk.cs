@@ -1,4 +1,5 @@
-﻿using SharpCraft.Sdk.Blocks;
+﻿using Microsoft.Extensions.Logging;
+using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Commands;
 using SharpCraft.Sdk.Messaging;
 using SharpCraft.Sdk.Rendering;
@@ -73,6 +74,14 @@ public interface ISharpCraftSdk
     /// Gets the shared graphics settings state, edited by the settings panel and read by the pipeline.
     /// </summary>
     IGraphicsSettings GraphicsSettings
+    {
+        get;
+    }
+
+    /// <summary>
+    /// Gets the factory mods use to create loggers.
+    /// </summary>
+    ILoggerFactory LoggerFactory
     {
         get;
     }

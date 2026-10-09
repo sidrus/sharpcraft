@@ -5,6 +5,7 @@ using SharpCraft.Engine.Rendering.Lighting;
 namespace SharpCraft.Engine.Rendering.Tests.Gpu;
 
 [Collection("gpu")]
+[Trait("Category", "Gpu")]
 public class SkyIlluminanceTests(GlContextFixture context)
 {
     [Fact]
@@ -58,7 +59,7 @@ public class SkyIlluminanceTests(GlContextFixture context)
     {
         var elevation = float.DegreesToRadians(elevationDegrees);
         var toSun = Vector3.Normalize(new Vector3(MathF.Cos(elevation), MathF.Sin(elevation), 0.0f));
-        var preExposedIlluminance = DaylightModel.DirectNormalIlluminance(elevation) * DaylightModel.PreExposure(elevation);
+        var preExposedIlluminance = DaylightModel.ExtraterrestrialIlluminanceLux * DaylightModel.PreExposure(elevation);
 
         using var probe = new ShaderProbe(context.Gl, Path.Combine("Tests", "sky_radiance.frag"));
         var radiance = probe.Render(program =>
@@ -89,7 +90,7 @@ public class SkyIlluminanceTests(GlContextFixture context)
         {
             program.SetUniform("probeDirection", toSun);
             program.SetUniform("sunDirection", toSun);
-            program.SetUniform("sunIlluminance", new Vector3(illuminance * preExposure));
+            program.SetUniform("sunIlluminance", new Vector3(DaylightModel.ExtraterrestrialIlluminanceLux * preExposure));
             program.SetUniform("mieG", 0.8f);
         });
 
@@ -101,12 +102,11 @@ public class SkyIlluminanceTests(GlContextFixture context)
         using var probe = new ShaderProbe(context.Gl, Path.Combine("Tests", "sky_illuminance.frag"));
 
         var toSun = new Vector3(MathF.Cos(elevationRadians), MathF.Sin(elevationRadians), 0.0f);
-        var illuminance = DaylightModel.DirectNormalIlluminance(elevationRadians);
 
         var result = probe.Render(program =>
         {
             program.SetUniform("sunDirection", Vector3.Normalize(toSun));
-            program.SetUniform("sunIlluminance", new Vector3(illuminance));
+            program.SetUniform("sunIlluminance", new Vector3(DaylightModel.ExtraterrestrialIlluminanceLux));
             program.SetUniform("mieG", 0.8f);
         });
 
