@@ -83,7 +83,7 @@ References point downward only.
 
 | Project | References | Packages | Holds |
 |---|---|---|---|
-| `SharpCraft.Sdk` | none | StbImageSharp until P5 | The modding contract. |
+| `SharpCraft.Sdk` | none | none | The modding contract. |
 | `SharpCraft.Engine` | Sdk | ImGui.NET, Microsoft.Extensions.Logging | World, physics, mods. |
 | `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
 | `SharpCraft.Engine.Rhi.D3D12` | Rhi | Vortice.Direct3D12, Vortice.DXGI, Microsoft.Direct3D.D3D12, Microsoft.Extensions.Logging.Abstractions | The Direct3D 12 device, swapchain, and command list. The Agility runtime is copied to `D3D12\` beside the executable. |
@@ -2606,9 +2606,28 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 
 **Visual.** The five presets on both backends.
 
+### P5: PBR materials and physical lights
+
+**Scope**
+
+- SDK. `ISharpCraftSdk.Materials` registers `BlockMaterial` LabPBR 1.3 sets, and `BlockDefinition.MaterialTop`, `MaterialBottom`, and `MaterialSides` name a material per face. The SDK carries no image decoding and no package.
+- Block texture arrays. `BlockMaterialLoader`, `BlockMaterialImages`, `BlockTextureArrayBuilder`, and `BlockTextureLayers` turn the registered materials into albedo, normal, and specular arrays with one layer per material, and `GpuBlockTextures` uploads them through `TextureArrayUploader`. Terrain and the depth prepass sample them through `SamplerAnisotropicWrap`, full linear with 16x anisotropic filtering.
+- Mips. `BlockMipChain` builds every mip from its full footprint in mip 0, with the Toksvig-adjusted smoothness, the metal-code and emission rules of the Material mips decision, and sRGB-correct albedo averaging.
+- Shading. `Common/LabPbr.hlsli` decodes the `_n` and `_s` maps, and `terrain_ps` passes the decoded `F0` to the direct and image-based lighting.
+- Parallax. `Common/Parallax.hlsli` traces parallax occlusion from the normal map's height through the derivative tangent frame of `CalculateCotangentFrame`, with a `ParallaxDepth` of 0.25 and 8 to 32 steps.
+- Lights. Point lights are authored in lumens and fall off with the windowed inverse-square of the Point lights decision. Blocks emit `albedo * emission * 1000` cd/m², as the Block emission decision states.
+- Content. The core mod ships its LabPBR sets under `Assets/Textures/Blocks/`, glowstone among them, and the hotbar shows each block's material albedo.
+
+**Exit.** Every block face draws from its material on both backends, emissive blocks and point lights light the scene in physical units, and validation stays clean.
+
+**TDD.** `BlockMipChainTests` and `ToksvigTests` cover the mip sizes, the footprint averages, the Toksvig adjustment, and the metal and emission codes. `BlockMaterialImagesTests`, `BlockTextureArrayBuilderTests`, and `BlockTextureLayersTests` cover the map fills and rejections, the layer order and sizing, and the face selection with its fallbacks. `PhotometryTests` and `PointLightFalloffTests` cover the lumen to candela conversion and the windowed falloff. `CoreModTests` checks that every block face resolves to a registered material whose files exist.
+
+**GPU tests, both backends.** `LabPbrDecodeTests`, `ParallaxTests`, and `TextureArrayUploaderTests`, and the emission, parallax, and flat parallax cases of `SceneMaterialTests` together with the point light case of `SceneLightingTests` through the whole scene.
+
+**Visual.** Block materials, parallax occlusion, and glowstone and torch light on both backends.
+
 ### Later phases
 
-- **P5: PBR materials and physical lights.** The `BlockMaterial` SDK break, LabPBR texture arrays with full linear plus 16x anisotropic filtering, Toksvig-adjusted mips, POM, lumen-based point lights, and emissives.
 - **P6: Atmosphere LUTs and exposure.** Hillaire sky and aerial-perspective LUTs, percentile metering, and previous-frame pre-exposure.
 - **P7: Sky visibility.** The occupancy clipmap and traced sky visibility that darkens caves and interiors.
 - **P8: Temporal and screen-space.** Velocity and normal-roughness targets, TAAU with render scale, full GTAO, Hi-Z SSR, contact shadows, and physical water.
@@ -2633,6 +2652,7 @@ All versions are pinned in `Directory.Packages.props`. The Vortice packages that
 | Vortice.SPIRV.Reflect | 1.1.0 | ShaderCompiler | P1 |
 | Microsoft.Direct3D.WARP | 1.0.21 | Rendering.TestSupport | P1 |
 | Stride.Dependencies.Lavapipe | 2026.5.30 | Rendering.TestSupport | P1 |
+| StbImageSharp | 2.30.15 | Rendering | P5 |
 | Silk.NET.Windowing, Silk.NET.Input, Silk.NET.Core, Silk.NET.Maths | 2.23.0 | Client | kept |
 | ImGui.NET | 1.91.6.1 | Engine, Rendering, Client | kept |
 | Microsoft.Extensions.Logging, .Abstractions, .Console | 10.0.10 | all | kept |

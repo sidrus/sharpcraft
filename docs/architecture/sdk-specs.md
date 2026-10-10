@@ -112,7 +112,7 @@ To ensure decoupling, direct mod-to-mod referencing is prohibited.
 ### 5.3 Blocks & Items
 - Data-driven definition of block states and item properties.
 - **Block Materials**: `ISharpCraftSdk.Materials` is an `IRegistry<BlockMaterial>`. A `BlockMaterial` is a LabPBR 1.3 texture set of absolute PNG paths: an sRGB albedo `{name}.png`, a normal map `{name}_n.png` (RG normal in DirectX convention, B ambient occlusion, A height), and a specular map `{name}_s.png` (R smoothness, G F0 or 255 for metal, B porosity, A emission with 255 as none). All files in a set are square, power-of-two, and one size. `docs/adding-a-block.md` gives the full channel layout.
-- **Face Materials**: `BlockDefinition.MaterialTop`, `MaterialBottom`, and `MaterialSides` name registered materials. Top and bottom fall back to sides. The renderer draws every face from its material. The `Texture*` properties name textures in `ISharpCraftSdk.Assets`, which the renderer does not read.
+- **Face Materials**: `BlockDefinition.MaterialTop`, `MaterialBottom`, and `MaterialSides` name registered materials. Top and bottom fall back to sides. The renderer draws every face from its material.
 - Hooks for interaction, placement, and destruction.
 - Immutable item instances for thread-safe handling.
 
