@@ -16,6 +16,7 @@ public sealed partial class D3D12Device : IGpuDevice
 {
     private const int ResourceHeapSize = 262_144;
     private const int RenderTargetHeapSize = 1_024;
+    private const int DepthStencilHeapSize = 1_024;
     private const int FramesInFlight = 2;
     private const long UploadSliceSize = 64L * 1024 * 1024;
     private const int MaxAnisotropy = 16;
@@ -25,7 +26,7 @@ public sealed partial class D3D12Device : IGpuDevice
     private static readonly RasterizerDescription _cullBack = RasterizerDescription.CullNone with { CullMode = NativeCullMode.Back };
     private static readonly InfoQueueFilter _ignoredMessages = new()
     {
-        DenyList = new InfoQueueFilterDescription { Ids = [MessageId.ClearRenderTargetViewMismatchingClearValue] }
+        DenyList = new InfoQueueFilterDescription { Ids = [MessageId.ClearRenderTargetViewMismatchingClearValue, MessageId.ClearDepthStencilViewMismatchingClearValue] }
     };
 
     private readonly D3D12NativeDevice _native;
@@ -38,6 +39,7 @@ public sealed partial class D3D12Device : IGpuDevice
     private readonly ID3D12RootSignature _rootSignature;
     private readonly D3D12DescriptorHeap _resourceHeap;
     private readonly D3D12DescriptorHeap _renderTargetHeap;
+    private readonly D3D12DescriptorHeap _depthStencilHeap;
     private readonly ID3D12DescriptorHeap _samplerHeap;
     private readonly D3D12ResourceTable _resources;
     private readonly ReleaseQueue<Action> _releases = new();
@@ -79,10 +81,12 @@ public sealed partial class D3D12Device : IGpuDevice
         _resourceHeap.Heap.Name = "Resource heap";
         _renderTargetHeap = new D3D12DescriptorHeap(device, new DescriptorHeapDescription(DescriptorHeapType.RenderTargetView, RenderTargetHeapSize, DescriptorHeapFlags.None, 0));
         _renderTargetHeap.Heap.Name = "Render target heap";
+        _depthStencilHeap = new D3D12DescriptorHeap(device, new DescriptorHeapDescription(DescriptorHeapType.DepthStencilView, DepthStencilHeapSize, DescriptorHeapFlags.None, 0));
+        _depthStencilHeap.Heap.Name = "Depth stencil heap";
         _samplerHeap = CreateSamplerHeap(device);
         _rootSignature = D3D12RootSignature.Create(device);
         _rootSignature.Name = "Global root signature";
-        _resources = new D3D12ResourceTable(_renderTargetHeap);
+        _resources = new D3D12ResourceTable(_renderTargetHeap, _depthStencilHeap);
         _commands = new D3D12CommandList(list, _resources);
 
         var ringSize = UploadSliceSize * FramesInFlight;
@@ -125,6 +129,7 @@ public sealed partial class D3D12Device : IGpuDevice
     /// <inheritdoc />
     public TextureHandle CreateTexture(TextureDesc desc, string debugName)
     {
+        TextureDescValidator.Validate(desc);
         var flags = ResourceFlags.None;
         if (desc.Usage.HasFlag(TextureUsage.RenderTarget))
         {
@@ -136,7 +141,12 @@ public sealed partial class D3D12Device : IGpuDevice
             flags |= ResourceFlags.AllowUnorderedAccess;
         }
 
-        var description = ResourceDescription1.Texture2D(D3D12Formats.ToDxgi(desc.Format), (ulong)desc.Width, (uint)desc.Height, 1, (ushort)desc.MipLevels, flags: flags);
+        if (desc.Usage.HasFlag(TextureUsage.DepthStencil))
+        {
+            flags |= ResourceFlags.AllowDepthStencil;
+        }
+
+        var description = ResourceDescription1.Texture2D(D3D12Formats.ToResource(desc),(ulong)desc.Width, (uint)desc.Height, 1, (ushort)desc.MipLevels, flags: flags);
         var resource = _native.Device.CreateCommittedResource3<ID3D12Resource>(HeapProperties.DefaultHeapProperties, HeapFlags.None, description, BarrierLayout.Common, null, null, null);
         resource.Name = debugName;
         return RegisterTexture(resource, desc);
@@ -170,10 +180,10 @@ public sealed partial class D3D12Device : IGpuDevice
             BlendState = desc.Blend == BlendMode.AlphaBlend ? _alphaBlend : BlendDescription.Opaque,
             SampleMask = uint.MaxValue,
             RasterizerState = desc.Cull == CullMode.Back ? _cullBack : RasterizerDescription.CullNone,
-            DepthStencilState = DepthStencilDescription.None,
+            DepthStencilState = DescribeDepthStencil(desc.Depth),
             PrimitiveTopologyType = PrimitiveTopologyType.Triangle,
             RenderTargetFormats = desc.ColorFormats.Select(format => D3D12Formats.ToDxgi(format)).ToArray(),
-            DepthStencilFormat = DxgiFormat.Unknown,
+            DepthStencilFormat = desc.Depth is null ? DxgiFormat.Unknown : D3D12Formats.ToDepthStencilView(desc.Depth.Format),
             SampleDescription = SampleDescription.Default
         };
         var state = _native.Device.CreateGraphicsPipelineState<ID3D12PipelineState>(description);
@@ -263,6 +273,13 @@ public sealed partial class D3D12Device : IGpuDevice
 
     /// <inheritdoc />
     public void Release(BindlessIndex view) => _releases.Enqueue(() => _resourceHeap.Free(view), PendingFenceValue);
+
+    /// <inheritdoc />
+    public void Release(PipelineHandle pipeline)
+    {
+        var released = _resources.Remove(pipeline);
+        _releases.Enqueue(() => _resources.Destroy(released.State), PendingFenceValue);
+    }
 
     /// <inheritdoc />
     public unsafe Span<byte> MapBuffer(BufferHandle buffer)
@@ -376,6 +393,7 @@ public sealed partial class D3D12Device : IGpuDevice
 
         _rootSignature.Dispose();
         _samplerHeap.Dispose();
+        _depthStencilHeap.Dispose();
         _renderTargetHeap.Dispose();
         _resourceHeap.Dispose();
         _fence.Dispose();
@@ -385,7 +403,7 @@ public sealed partial class D3D12Device : IGpuDevice
     }
 
     /// <summary>
-    /// Stores a texture created elsewhere, such as a swapchain buffer, with a render target view when its usage asks for one.
+    /// Stores a texture created elsewhere, such as a swapchain buffer, with the render target or depth stencil view its usage asks for.
     /// </summary>
     internal TextureHandle RegisterTexture(ID3D12Resource resource, TextureDesc desc)
     {
@@ -397,7 +415,21 @@ public sealed partial class D3D12Device : IGpuDevice
             renderTargetView = index;
         }
 
-        return _resources.Add(new D3D12Texture(resource, desc, renderTargetView));
+        BindlessIndex? depthStencilView = null;
+        if (desc.Usage.HasFlag(TextureUsage.DepthStencil))
+        {
+            var index = _depthStencilHeap.Allocate();
+            var view = new DepthStencilViewDescription
+            {
+                Format = D3D12Formats.ToDepthStencilView(desc.Format),
+                ViewDimension = DepthStencilViewDimension.Texture2D,
+                Texture2D = new Texture2DDepthStencilView { MipSlice = 0 }
+            };
+            _native.Device.CreateDepthStencilView(resource, view, _depthStencilHeap.GetCpuHandle(index));
+            depthStencilView = index;
+        }
+
+        return _resources.Add(new D3D12Texture(resource, desc, renderTargetView, depthStencilView));
     }
 
     /// <summary>
@@ -425,6 +457,22 @@ public sealed partial class D3D12Device : IGpuDevice
 
     private static bool IsDeviceLoss(Result result) =>
         result == DxgiResultCode.DeviceRemoved || result == DxgiResultCode.DeviceReset || result == DxgiResultCode.DeviceHung;
+
+    private static DepthStencilDescription DescribeDepthStencil(DepthTest? depth)
+    {
+        if (depth is null)
+        {
+            return DepthStencilDescription.None;
+        }
+
+        var compare = depth.Compare switch
+        {
+            DepthCompare.Greater => ComparisonFunction.Greater,
+            DepthCompare.GreaterEqual => ComparisonFunction.GreaterEqual,
+            _ => throw new ArgumentOutOfRangeException(nameof(depth), depth.Compare, null)
+        };
+        return new DepthStencilDescription(true, depth.Write ? DepthWriteMask.All : DepthWriteMask.Zero, compare);
+    }
 
     private static ID3D12DescriptorHeap CreateSamplerHeap(ID3D12Device device)
     {
@@ -486,6 +534,11 @@ public sealed partial class D3D12Device : IGpuDevice
         if (texture.RenderTargetView is { } view)
         {
             _renderTargetHeap.Free(view);
+        }
+
+        if (texture.DepthStencilView is { } depthView)
+        {
+            _depthStencilHeap.Free(depthView);
         }
 
         _resources.Destroy(texture.Resource);

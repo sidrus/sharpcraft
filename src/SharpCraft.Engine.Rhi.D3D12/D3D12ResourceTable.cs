@@ -6,7 +6,8 @@ namespace SharpCraft.Engine.Rhi.D3D12;
 /// The device's handle pools and every native object they own.
 /// </summary>
 /// <param name="renderTargetViews">The heap holding render target views.</param>
-internal sealed class D3D12ResourceTable(D3D12DescriptorHeap renderTargetViews)
+/// <param name="depthStencilViews">The heap holding depth stencil views.</param>
+internal sealed class D3D12ResourceTable(D3D12DescriptorHeap renderTargetViews, D3D12DescriptorHeap depthStencilViews)
 {
     private readonly HandlePool<D3D12Texture> _textures = new();
     private readonly HandlePool<D3D12Buffer> _buffers = new();
@@ -17,6 +18,11 @@ internal sealed class D3D12ResourceTable(D3D12DescriptorHeap renderTargetViews)
     /// The heap holding render target views.
     /// </summary>
     public D3D12DescriptorHeap RenderTargetViews { get; } = renderTargetViews;
+
+    /// <summary>
+    /// The heap holding depth stencil views.
+    /// </summary>
+    public D3D12DescriptorHeap DepthStencilViews { get; } = depthStencilViews;
 
     /// <summary>
     /// Stores a texture and returns its handle.
@@ -72,6 +78,11 @@ internal sealed class D3D12ResourceTable(D3D12DescriptorHeap renderTargetViews)
     /// Invalidates a buffer handle and returns the buffer, which stays alive until <see cref="Destroy"/>.
     /// </summary>
     public D3D12Buffer Remove(BufferHandle buffer) => _buffers.Remove(new PoolSlot(buffer.Index, buffer.Generation));
+
+    /// <summary>
+    /// Invalidates a pipeline handle and returns the pipeline, which stays alive until <see cref="Destroy"/>.
+    /// </summary>
+    public D3D12Pipeline Remove(PipelineHandle pipeline) => _pipelines.Remove(new PoolSlot(pipeline.Index, pipeline.Generation));
 
     /// <summary>
     /// Releases a native object taken out of a pool.
