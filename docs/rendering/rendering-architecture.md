@@ -2663,6 +2663,7 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `LocalExposureGain.hlsl`, `BaseLayerSample.hlsl` | `CSMain` | `LocalExposureGainConstants`, `BaseLayerSampleConstants` | Described in Local exposure tests. |
 | `AtmosphereLutProbe.hlsl` | `CSTransmittance`, `CSSkyView`, `CSIntegration`, `CSIlluminance`, `CSCapture` | `AtmosphereLutProbeConstants` | Described in Atmosphere tests. |
 | `AerialPerspectiveProbe.hlsl` | `CSSample`, `CSIntegration` | `AerialPerspectiveProbeConstants` | Described in Aerial perspective. |
+| `SkyVisibilityProbe.hlsl` | `CSTrace`, `CSVisibility` | `SkyVisibilityProbeConstants` | Described in Sky visibility. |
 
 `AtmosphereLutProbe.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits`. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
 
@@ -2707,6 +2708,7 @@ The feature GPU test classes are described with their features.
 | `AutoExposureConvergenceTests` | Auto-exposure tests |
 | `LocalExposureTests` | Local exposure tests |
 | `BloomPyramidTests` | Bloom tests |
+| `SkyVisibilityTraceTests` | Sky visibility |
 
 `output_ps` adds a TPDF dither of at most 1.5/255, and the `Rgba8Unorm` write rounds to the nearest of 255 steps, so a clipped channel lands at most 2/255 from 0 or 1. `OutputTransformTests` therefore takes white as at least 1 - 2/255 and black as at most 2/255. Its middle-gray case asserts the range between those bounds, so it fails when the metered middle gray clips to either end. Its bloom case compares two bloom strengths with the scene and bloom textures uniform, so the comparison depends on the composite alone.
 
