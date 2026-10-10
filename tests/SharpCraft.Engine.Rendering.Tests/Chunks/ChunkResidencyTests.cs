@@ -1,20 +1,23 @@
 using AwesomeAssertions;
 using Bogus;
-using NSubstitute;
+using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Rendering.Chunks;
-using SharpCraft.Sdk.Universe;
+using SharpCraft.Engine.Universe;
+using SharpCraft.Sdk.Numerics;
 
 namespace SharpCraft.Engine.Rendering.Tests.Chunks;
 
-public class ChunkResidencyTests
+public sealed class ChunkResidencyTests : IDisposable
 {
     private readonly Faker _faker = new();
     private readonly ChunkResidency<string> _residency = new();
+    private readonly BlockRegistry _blocks = new();
+    private readonly List<Chunk> _chunks = [];
 
     [Fact]
     public void Set_WhenChunkHasNoValue_ShouldReturnNull()
     {
-        var replaced = _residency.Set(Substitute.For<IChunk>(), _faker.Random.Uuid().ToString());
+        var replaced = _residency.Set(CreateChunk(), _faker.Random.Uuid().ToString());
 
         replaced.Should().BeNull();
     }
@@ -22,7 +25,7 @@ public class ChunkResidencyTests
     [Fact]
     public void Set_WhenChunkHasValue_ShouldReturnTheReplacedValue()
     {
-        var chunk = Substitute.For<IChunk>();
+        var chunk = CreateChunk();
         var first = _faker.Random.Uuid().ToString();
         var second = _faker.Random.Uuid().ToString();
         _residency.Set(chunk, first);
@@ -42,7 +45,7 @@ public class ChunkResidencyTests
 
         foreach (var value in values)
         {
-            _residency.Set(Substitute.For<IChunk>(), value);
+            _residency.Set(CreateChunk(), value);
         }
 
         _residency.Values.Should().BeEquivalentTo(values);
@@ -51,10 +54,10 @@ public class ChunkResidencyTests
     [Fact]
     public void Remove_WhenChunkHasValue_ShouldReturnAndForgetTheValue()
     {
-        var chunk = Substitute.For<IChunk>();
+        var chunk = CreateChunk();
         var kept = _faker.Random.Uuid().ToString();
         var value = _faker.Random.Uuid().ToString();
-        _residency.Set(Substitute.For<IChunk>(), kept);
+        _residency.Set(CreateChunk(), kept);
         _residency.Set(chunk, value);
 
         var removed = _residency.Remove(chunk);
@@ -66,9 +69,9 @@ public class ChunkResidencyTests
     [Fact]
     public void Remove_WhenChunkHasNoValue_ShouldReturnNull()
     {
-        _residency.Set(Substitute.For<IChunk>(), _faker.Random.Uuid().ToString());
+        _residency.Set(CreateChunk(), _faker.Random.Uuid().ToString());
 
-        var removed = _residency.Remove(Substitute.For<IChunk>());
+        var removed = _residency.Remove(CreateChunk());
 
         removed.Should().BeNull();
     }
@@ -76,7 +79,7 @@ public class ChunkResidencyTests
     [Fact]
     public void Retain_WhenChunksAreNoLongerLoaded_ShouldRemoveAndReturnTheirValues()
     {
-        var loaded = Substitute.For<IChunk>();
+        var loaded = CreateChunk();
         var loadedValue = _faker.Random.Uuid().ToString();
         var unloadedValues = Enumerable.Range(0, _faker.Random.Int(1, 5))
             .Select(_ => _faker.Random.Uuid().ToString())
@@ -84,10 +87,10 @@ public class ChunkResidencyTests
         _residency.Set(loaded, loadedValue);
         foreach (var value in unloadedValues)
         {
-            _residency.Set(Substitute.For<IChunk>(), value);
+            _residency.Set(CreateChunk(), value);
         }
 
-        var removed = _residency.Retain([loaded, Substitute.For<IChunk>()]);
+        var removed = _residency.Retain([loaded, CreateChunk()]);
 
         removed.Should().BeEquivalentTo(unloadedValues);
         _residency.Values.Should().Equal(loadedValue);
@@ -96,7 +99,7 @@ public class ChunkResidencyTests
     [Fact]
     public void Retain_WhenEveryChunkIsLoaded_ShouldRemoveNothing()
     {
-        var chunk = Substitute.For<IChunk>();
+        var chunk = CreateChunk();
         var value = _faker.Random.Uuid().ToString();
         _residency.Set(chunk, value);
 
@@ -104,5 +107,20 @@ public class ChunkResidencyTests
 
         removed.Should().BeEmpty();
         _residency.Values.Should().Equal(value);
+    }
+
+    public void Dispose()
+    {
+        foreach (var chunk in _chunks)
+        {
+            chunk.Dispose();
+        }
+    }
+
+    private Chunk CreateChunk()
+    {
+        var chunk = new Chunk(new Vector2<int>(_faker.Random.Int(-1000, 1000), _faker.Random.Int(-1000, 1000)), _blocks);
+        _chunks.Add(chunk);
+        return chunk;
     }
 }
