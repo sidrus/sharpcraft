@@ -32,10 +32,9 @@ apply: always
 - Prefer asynchronous methods for long-running operations (e.g., world generation, resource loading)
 
 ## Memory Management & Resource Lifecycle
-- Implement `IDisposable` for classes holding unmanaged resources (e.g., OpenGL textures)
+- Implement `IDisposable` for classes holding unmanaged resources (e.g., RHI textures and buffers)
 - Use the `Dispose(bool)` pattern when necessary
-- Explicitly delete OpenGL resources (e.g., `gl.DeleteTexture`) during disposal
-- Use finalizers (`~ClassName()`) in classes managing raw OpenGL handles to ensure cleanup
+- Release RHI resources through `IGpuDevice.Release` during disposal, so the device's release queue keeps them alive until the frames using them complete
 
 ## Testing
 - Critical: Use TDD for new features and bug fixes
@@ -51,7 +50,7 @@ apply: always
 - Prefer composition over inheritance
 - Handle errors and edge cases gracefully
 - Use SOLID principles
-- Limit `unsafe` blocks to direct API interactions (e.g., passing pointers to Silk.NET/OpenGL)
+- Limit `unsafe` blocks to direct API interactions (e.g., passing pointers to the Direct3D 12 and Vulkan bindings)
 
 ## Logging
 - Use high-performance logging (the `[LoggerMessage]` attribute) for log events to improve performance
