@@ -18,4 +18,4 @@ public sealed record WaterDraw(
     IReadOnlyList<ChunkUploadBuffers> Uploads,
     ClusterLightViews Clusters,
     TextureRef? ShadowMap,
-    TextureRef? AerialPerspective = null);
+    TextureRef? AerialPerspective);
