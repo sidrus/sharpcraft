@@ -5,6 +5,7 @@ using SharpCraft.Client.Input;
 using SharpCraft.Client.Integrations.Steam;
 using SharpCraft.Client.UI;
 using SharpCraft.Engine.Rendering.Chunks;
+using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
@@ -13,6 +14,7 @@ using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Shadows;
+using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Sdk;
@@ -50,6 +52,8 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     private LightClusters? _clusters;
     private EnvironmentLighting? _environment;
     private ShadowMap? _shadowMap;
+    private TemporalHistory? _history;
+    private HistogramExposure? _exposure;
     private GpuStaticMesh? _torch;
     private IReadOnlyList<GpuStaticMesh> _staticMeshes = [];
     private SceneRenderer? _scene;
@@ -108,7 +112,11 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _environment = environment;
         var shadowMap = new ShadowMap(device);
         _shadowMap = shadowMap;
-        _scene = new SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap);
+        var history = new TemporalHistory(device);
+        _history = history;
+        var exposure = new HistogramExposure(device, pipelines);
+        _exposure = exposure;
+        _scene = new SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap, history, exposure);
         var executor = new RenderGraphExecutor(device);
         _executor = executor;
         sdk.Huds.RegisterHud(new GpuTimingsHud(() => executor.LastTimings));
@@ -162,7 +170,8 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         {
             Atmosphere = _postProcessSettings.Atmosphere
         };
-        _scene.AddPasses(graph, new SceneFrame(context, _content.Atlas.Materials, loadedChunks, _staticMeshes), output, _swapchain.Format);
+        var sceneFrame = new SceneFrame(context, _content.Atlas.Materials, loadedChunks, _staticMeshes, (float)frame.DeltaTime, _postProcessSettings);
+        _scene.AddPasses(graph, sceneFrame, output, _swapchain.Format);
 
         ImGuiInputBridge.PrepareFrame(window, (float)frame.DeltaTime);
         ImGui.NewFrame();
@@ -223,6 +232,8 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _clusters?.Dispose();
         _environment?.Dispose();
         _shadowMap?.Dispose();
+        _history?.Dispose();
+        _exposure?.Dispose();
         _torch?.Release();
         _torch = null;
         _staticMeshes = [];

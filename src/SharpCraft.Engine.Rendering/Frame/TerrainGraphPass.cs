@@ -5,7 +5,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
 /// Draws every frustum-visible chunk's opaque mesh lit by the shadowed sun, the clustered point lights, and the image-based
-/// or fallback ambient, followed by the static meshes.
+/// or fallback ambient darkened by the screen-space ambient occlusion, followed by the static meshes.
 /// </summary>
 public static class TerrainGraphPass
 {
@@ -13,6 +13,7 @@ public static class TerrainGraphPass
     private const uint AmbientOcclusionMapFlag = 2;
     private const uint MetallicMapFlag = 4;
     private const uint RoughnessMapFlag = 8;
+    private const uint ScreenOcclusionFlag = 16;
 
     private static readonly GraphicsPipelineKey _pipeline = new(
         "terrain_vs",
@@ -36,6 +37,11 @@ public static class TerrainGraphPass
     {
         var visible = ChunkVisibility.SelectVisible(draw.Meshes, scene.Context.Camera.ViewProjection);
         var material = CreateMaterialConstants(scene.Context.Pbr, draw.Materials);
+        if (draw.AmbientOcclusion is not null)
+        {
+            material.MaterialFlags |= ScreenOcclusionFlag;
+        }
+
         scene.Graph.AddPass(
             "Terrain",
             pass =>
@@ -53,17 +59,25 @@ public static class TerrainGraphPass
                     pass.ReadTexture(shadowMap, BarrierSync.PixelShading);
                 }
 
+                if (draw.AmbientOcclusion is { } ambientOcclusion)
+                {
+                    pass.ReadTexture(ambientOcclusion, BarrierSync.PixelShading);
+                }
+
                 pass.WriteColor(draw.Targets.Color, LoadOp.Load);
                 pass.WriteDepth(draw.Targets.Depth, LoadOp.Load);
             },
             context =>
             {
                 var commands = context.Commands;
+                var frameMaterial = draw.AmbientOcclusion is { } ambientOcclusion
+                    ? material with { ScreenOcclusionIndex = context.ResolveBindless(ambientOcclusion).Value }
+                    : material;
                 commands.SetPipeline(scene.Pipelines.Get(_pipeline));
                 commands.SetConstantBuffer(scene.FrameConstants);
                 foreach (var mesh in visible)
                 {
-                    commands.PushConstants(material with { ChunkOrigin = mesh.Origin, VertexBufferIndex = mesh.VertexView.Value });
+                    commands.PushConstants(frameMaterial with { ChunkOrigin = mesh.Origin, VertexBufferIndex = mesh.VertexView.Value });
                     commands.SetIndexBuffer(mesh.Indices, IndexFormat.UInt32, 0);
                     commands.DrawIndexed(mesh.IndexCount, 1, 0, 0, 0);
                 }

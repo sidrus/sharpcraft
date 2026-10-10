@@ -14,4 +14,5 @@ struct TerrainConstants
     float AmbientOcclusionStrength;
     float MetallicStrength;
     float RoughnessStrength;
+    uint ScreenOcclusionIndex;
 };

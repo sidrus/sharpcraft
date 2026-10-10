@@ -10,12 +10,12 @@ namespace SharpCraft.Engine.Rendering.Gpu;
 public struct OutputConstants
 {
     /// <summary>
-    /// The heap index of the HDR scene texture.
+    /// The heap index of the resolved HDR scene texture.
     /// </summary>
     public uint SceneTextureIndex;
 
     /// <summary>
-    /// The exposure multiplied into the scene before tone mapping.
+    /// The exposure compensation multiplied into the adapted exposure.
     /// </summary>
     public float Exposure;
 
@@ -33,4 +33,39 @@ public struct OutputConstants
     /// The reciprocal of the render target size in pixels.
     /// </summary>
     public Vector2 InverseScreenSize;
+
+    /// <summary>
+    /// The heap index of the raw view over the adapted exposure.
+    /// </summary>
+    public uint ExposureIndex;
+
+    /// <summary>
+    /// The heap index of the bloom pyramid's result, read when <see cref="Flags"/> sets bit 0.
+    /// </summary>
+    public uint BloomIndex;
+
+    /// <summary>
+    /// How far the scene is lerped toward the bloom.
+    /// </summary>
+    public float BloomStrength;
+
+    /// <summary>
+    /// The heap index of the local exposure region level, read when <see cref="Flags"/> sets bit 1.
+    /// </summary>
+    public uint LocalRegionIndex;
+
+    /// <summary>
+    /// The heap index of the local exposure frame level, read when <see cref="Flags"/> sets bit 1.
+    /// </summary>
+    public uint LocalFrameIndex;
+
+    /// <summary>
+    /// How strongly each pixel's exposure moves toward the frame average.
+    /// </summary>
+    public float LocalStrength;
+
+    /// <summary>
+    /// Enables the bloom composite (bit 0) and local exposure (bit 1).
+    /// </summary>
+    public uint Flags;
 }

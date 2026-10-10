@@ -28,6 +28,7 @@ public class SceneWaterTests(GpuDeviceFixture fixture, ITestOutputHelper output)
     {
         var device = fixture.GetDevice(backend);
         using var scene = new SyntheticScene(device);
+        scene.MakeFramesRepeatable();
         scene.RenderUntilMeshed();
         var dry = scene.CaptureFrame();
         FillPool(scene);

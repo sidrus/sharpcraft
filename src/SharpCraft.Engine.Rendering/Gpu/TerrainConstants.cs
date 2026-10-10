@@ -45,7 +45,8 @@ public struct TerrainConstants
     public uint RoughnessIndex;
 
     /// <summary>
-    /// Enables the normal (bit 0), ambient occlusion (bit 1), metallic (bit 2), and roughness (bit 3) maps.
+    /// Enables the normal (bit 0), ambient occlusion (bit 1), metallic (bit 2), and roughness (bit 3) maps, and the screen-space
+    /// ambient occlusion (bit 4).
     /// </summary>
     public uint MaterialFlags;
 
@@ -68,4 +69,9 @@ public struct TerrainConstants
     /// Scales the roughness map.
     /// </summary>
     public float RoughnessStrength;
+
+    /// <summary>
+    /// The heap index of the screen-space ambient occlusion, which multiplies the ambient term.
+    /// </summary>
+    public uint ScreenOcclusionIndex;
 }

@@ -1,15 +1,18 @@
+using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Shadows;
+using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rhi;
 
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Adds the image-based lighting bake, chunk uploads, light clusters, shadow cascades, sky, terrain with the static meshes,
-/// sun, water, and output transform to a frame's render graph.
+/// Adds the image-based lighting bake, chunk uploads, light clusters, shadow cascades, ambient occlusion, sky, terrain with the
+/// static meshes, sun, water, volumetrics, temporal antialiasing, auto-exposure, local exposure, bloom, and output transform to a
+/// frame's render graph.
 /// </summary>
 /// <param name="device">The device the frame constants are allocated on.</param>
 /// <param name="pipelines">The pipeline cache the passes draw with.</param>
@@ -17,15 +20,20 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="clusters">The per-cluster light lists, culled every frame.</param>
 /// <param name="environment">The image-based lighting maps, rebaked whenever the sun moves.</param>
 /// <param name="shadowMap">The sun's cascade array, redrawn every frame the sun gives light.</param>
+/// <param name="history">The temporal antialiasing history, resolved into every frame temporal antialiasing is on.</param>
+/// <param name="exposure">The histogram auto-exposure, which meters every frame.</param>
 public sealed class SceneRenderer(
     IGpuDevice device,
     PipelineLibrary pipelines,
     GpuChunkMeshStore chunks,
     LightClusters clusters,
     EnvironmentLighting environment,
-    ShadowMap shadowMap)
+    ShadowMap shadowMap,
+    TemporalHistory history,
+    HistogramExposure exposure)
 {
     private readonly IblMaps _ibl = new(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount);
+    private int _frameIndex;
 
     /// <summary>
     /// Updates the chunk meshes and adds the scene passes, which leave the tone-mapped scene in <paramref name="output"/>.
@@ -35,24 +43,71 @@ public sealed class SceneRenderer(
     /// <param name="frame">What the frame draws.</param>
     /// <param name="output">The display target, imported by the caller, with the camera's screen size.</param>
     /// <param name="outputFormat">The display target's format.</param>
-    /// <returns>The scene color and depth, which passes the caller adds afterward can read.</returns>
+    /// <returns>The scene color before temporal antialiasing and the depth, which passes the caller adds afterward can read.</returns>
     public SceneTargets AddPasses(RenderGraph graph, SceneFrame frame, TextureRef output, Format outputFormat)
     {
         var context = frame.Context;
+        var camera = context.Camera;
+        var effects = context.Effects;
+        var postProcessing = frame.PostProcessing;
+        var frameIndex = _frameIndex;
+        _frameIndex = (_frameIndex + 1) & int.MaxValue;
+
+        var projection = effects.UseTaa
+            ? TemporalJitter.Apply(camera.Projection, TemporalJitter.CalculateOffset(frameIndex, camera.ScreenWidth, camera.ScreenHeight))
+            : camera.Projection;
+        var viewProjection = camera.View * projection;
+
         AddIblBake(graph, IblBakeInputs.FromContext(context));
         chunks.Update(frame.LoadedChunks);
         var uploaded = ChunkUploadGraphPass.Add(graph, chunks.PrepareUploads());
         GpuChunkMesh[] meshes = [.. chunks.Meshes];
-        var clusterViews = clusters.AddPass(graph, new LightClusterFrame(context.Camera.View, context.Camera.Projection, context.Lighting.PointLights ?? []));
+        var clusterViews = clusters.AddPass(graph, new LightClusterFrame(camera.View, camera.Projection, context.Lighting.PointLights ?? []));
         var shadows = SunShadowCascades.Compute(context) is { } cascades ? new ShadowLighting(cascades, shadowMap.View) : null;
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(shadows, _ibl, clusterViews), context.Camera.ViewProjection));
+        var constants = FrameConstantsUpload.Create(context, new FrameLighting(shadows, _ibl, clusterViews), viewProjection);
+        var frameConstants = FrameConstantsUpload.Write(device, constants);
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         TextureRef? shadowRef = shadows is null ? null : ShadowGraphPass.Add(scene, new ShadowDraw(shadowMap, shadows.Cascades, meshes, uploaded));
+        TextureRef? ambientOcclusion = null;
+        if (effects.UseSsao)
+        {
+            var prepassDepth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw(meshes, uploaded, shadowMap.WriteViewConstants(viewProjection)));
+            ambientOcclusion = GtaoGraphPass.Add(scene, new GtaoDraw(prepassDepth, frameIndex));
+        }
+
         var targets = SkyGraphPass.Add(scene);
-        TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes));
+        TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion));
         SunGraphPass.Add(scene, targets);
         WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef));
-        OutputGraphPass.Add(scene, new OutputDraw(targets.Color, output, outputFormat));
+        if (postProcessing.VolumetricEnabled && postProcessing.VolumetricIntensity > 0.0f)
+        {
+            VolumetricGraphPass.Add(
+                scene,
+                new VolumetricDraw(
+                    targets,
+                    shadowRef,
+                    postProcessing.VolumetricDensity,
+                    postProcessing.VolumetricExtinction,
+                    postProcessing.VolumetricIntensity,
+                    postProcessing.VolumetricSamples,
+                    frameIndex));
+        }
+
+        var resolved = effects.UseTaa ? TaaGraphPass.Add(scene, new TaaDraw(targets.Color, targets.Depth, history, viewProjection)) : targets.Color;
+        var exposureViews = exposure.AddPasses(
+            graph,
+            new ExposureFrame(
+                resolved,
+                camera.ScreenWidth,
+                camera.ScreenHeight,
+                context.Exposure.MinEv100,
+                context.Exposure.MaxEv100,
+                1.0f / context.Lighting.PreExposure,
+                ExposureAdaptation.CalculateTimeCoefficient(frame.DeltaSeconds, context.Exposure.AutoExposureSpeed)));
+        var localExposure = context.Exposure.LocalExposureStrength > 0.0f ? LocalExposureGraphPass.Add(scene, resolved) : null;
+        var bloomDraw = new BloomDraw(resolved, camera.ScreenWidth, camera.ScreenHeight, postProcessing.BloomThreshold, postProcessing.BloomMaxLuminance);
+        var bloom = effects.UseBloom && postProcessing.BloomIntensity > 0.0f ? BloomGraphPass.Add(scene, bloomDraw) : null;
+        OutputGraphPass.Add(scene, new OutputDraw(resolved, output, outputFormat, exposureViews, bloom, postProcessing.BloomIntensity, localExposure));
         return targets;
     }
 

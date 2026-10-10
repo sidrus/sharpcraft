@@ -5,10 +5,14 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Resolves the HDR scene color into the display target with the manual physical-camera exposure and the ACES Hill tone map.
+/// Composites the bloom into the resolved HDR scene, applies the adapted and local exposure, and resolves it into the display
+/// target with the ACES Hill tone map.
 /// </summary>
 public static class OutputGraphPass
 {
+    private const uint BloomFlag = 1;
+    private const uint LocalExposureFlag = 2;
+
     /// <summary>
     /// Adds the output pass, which overwrites every texel of the display target.
     /// </summary>
@@ -16,30 +20,48 @@ public static class OutputGraphPass
     {
         var context = scene.Context;
         var pipeline = new GraphicsPipelineKey("fullscreen_vs", "output_ps", draw.TargetFormat, CullMode.None, BlendMode.Opaque, null);
-        var exposure = ManualExposure.Compute(
-            Sun.ElevationOf(FrameConstantsUpload.ResolveSunDirection(context)),
-            context.Lighting.PreExposure,
-            context.Exposure.Exposure);
-        var inverseScreenSize = Vector2.One / new Vector2(context.Camera.ScreenWidth, context.Camera.ScreenHeight);
+        var constants = new OutputConstants
+        {
+            Exposure = context.Exposure.Exposure,
+            Underwater = context.IsUnderwater ? 1u : 0u,
+            Time = context.Time,
+            InverseScreenSize = Vector2.One / new Vector2(context.Camera.ScreenWidth, context.Camera.ScreenHeight),
+            ExposureIndex = draw.Exposure.View.Value,
+            BloomStrength = draw.BloomStrength,
+            LocalStrength = context.Exposure.LocalExposureStrength,
+            Flags = (draw.Bloom is null ? 0 : BloomFlag) | (draw.LocalExposure is null ? 0 : LocalExposureFlag)
+        };
         scene.Graph.AddPass(
             "Output",
             pass =>
             {
                 pass.ReadTexture(draw.SceneColor);
+                pass.ReadBuffer(draw.Exposure.Buffer, BarrierSync.PixelShading);
+                if (draw.Bloom is { } bloom)
+                {
+                    pass.ReadTexture(bloom);
+                }
+
+                if (draw.LocalExposure is { } levels)
+                {
+                    pass.ReadTexture(levels.Region);
+                    pass.ReadTexture(levels.Frame);
+                }
+
                 pass.WriteColor(draw.Target, LoadOp.DontCare);
             },
             passContext =>
             {
-                passContext.Commands.SetPipeline(scene.Pipelines.Get(pipeline));
-                passContext.Commands.SetConstantBuffer(scene.FrameConstants);
-                passContext.Commands.PushConstants(new OutputConstants
+                var frameConstants = constants with
                 {
                     SceneTextureIndex = passContext.ResolveBindless(draw.SceneColor).Value,
-                    Exposure = exposure,
-                    Underwater = context.IsUnderwater ? 1u : 0u,
-                    Time = context.Time,
-                    InverseScreenSize = inverseScreenSize
-                });
+                    BloomIndex = draw.Bloom is { } bloom ? passContext.ResolveBindless(bloom).Value : 0,
+                    LocalRegionIndex = draw.LocalExposure is { } regionLevels ? passContext.ResolveBindless(regionLevels.Region).Value : 0,
+                    LocalFrameIndex = draw.LocalExposure is { } frameLevels ? passContext.ResolveBindless(frameLevels.Frame).Value : 0
+                };
+                passContext.Commands.SetPipeline(scene.Pipelines.Get(pipeline));
+                passContext.Commands.SetConstantBuffer(scene.FrameConstants);
+                passContext.Commands.PushConstants(frameConstants);
                 passContext.Commands.Draw(3, 1, 0, 0);
             });
     }
