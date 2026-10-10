@@ -4,7 +4,7 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Chunks;
 
 /// <summary>
-/// A chunk's opaque mesh in GPU buffers.
+/// A chunk's opaque or water mesh in GPU buffers.
 /// </summary>
 /// <param name="Vertices">The device-local vertex buffer of 32-byte pos(3)/uv(2)/normal(3) vertices.</param>
 /// <param name="VertexView">The raw (<c>ByteAddressBuffer</c>) view of <paramref name="Vertices"/>.</param>
