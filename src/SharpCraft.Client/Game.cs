@@ -14,6 +14,7 @@ using SharpCraft.Engine.UI;
 using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Physics;
+using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -45,11 +46,18 @@ public sealed partial class Game : IDisposable
     private int _torchCount;
 
     private const double FixedDeltaTime = 1.0 / 60.0;
+    private static readonly Vector3 _defaultSpawn = new(1, 65, -6);
+    private static readonly ResourceLocation _air = new("sharpcraft", "air");
     private double _accumulator;
     private WorldStreamer? _worldStreamer;
+    private readonly ScenePreset? _scene;
 
-    public Game(GameSession session, IGameRenderer renderer)
+    /// <summary>
+    /// Creates the game over a session and its renderer, fixed to <paramref name="scene"/> when one is given.
+    /// </summary>
+    public Game(GameSession session, IGameRenderer renderer, ScenePreset? scene)
     {
+        _scene = scene;
         _world = session.World;
         _sdk = session.Sdk;
         _modLoader = session.ModLoader;
@@ -96,9 +104,10 @@ public sealed partial class Game : IDisposable
 
         _lifecycleManager.Update(deltaTime);
 
+        var player = _scene is null ? _playerController : null;
         if (_input?.Mouse.Cursor.CursorMode == CursorMode.Raw)
         {
-            _playerController?.OnUpdate(deltaTime);
+            player?.OnUpdate(deltaTime);
         }
 
         _accumulator += deltaTime;
@@ -106,7 +115,7 @@ public sealed partial class Game : IDisposable
         while (_accumulator >= FixedDeltaTime)
         {
             _lifecycleManager.FixedUpdate(FixedDeltaTime);
-            _playerController?.OnFixedUpdate(FixedDeltaTime);
+            player?.OnFixedUpdate(FixedDeltaTime);
 
             _accumulator -= FixedDeltaTime;
         }
@@ -197,15 +206,25 @@ public sealed partial class Game : IDisposable
         }
 
         var physics = new PhysicsSystem(_world);
-        var entity = new PhysicsEntity(new Transform { Position = new Vector3(1, 65, -6) }, physics);
+        var spawn = new Transform
+        {
+            Position = _scene?.Position ?? _defaultSpawn,
+            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -(_scene?.Yaw ?? 0f) * MathF.PI / 180f)
+        };
+        var entity = new PhysicsEntity(spawn, physics);
         var hotbar = new Hotbar([.. _sdk.Blocks.All.Select(entry => entry.Key)]);
 
         _renderer.Load(new GameRendererSetup(inputContext, _hudManager, hotbar));
 
-        _camera = new FirstPersonCamera(entity, Vector3.UnitY * 1.6f);
+        _camera = new FirstPersonCamera(entity, Vector3.UnitY * 1.6f) { Pitch = _scene?.Pitch ?? 0f };
         _playerController = new LocalPlayerController(entity, _camera, _world, _inputProvider, _sdk.Blocks, hotbar);
 
         _worldTime = new WorldTime { DayDurationInMinutes = 5f };
+        if (_scene is not null)
+        {
+            ApplyScene(_scene, _worldTime);
+        }
+
         _lightSystem.WorldTime = _worldTime;
         _sun = new Sun(_worldTime, _lightSystem);
 
@@ -215,6 +234,28 @@ public sealed partial class Game : IDisposable
         _lifecycleManager.Register(_sun);
 
         _lifecycleManager.Start();
+    }
+
+    private void ApplyScene(ScenePreset scene, WorldTime worldTime)
+    {
+        worldTime.SetHour(scene.Hour);
+        worldTime.IsPaused = true;
+
+        if (scene.ClearedRegion is { } region)
+        {
+            for (var x = (int)region.Min.X; x < (int)region.Max.X; x++)
+            {
+                for (var y = (int)region.Min.Y; y < (int)region.Max.Y; y++)
+                {
+                    for (var z = (int)region.Min.Z; z < (int)region.Max.Z; z++)
+                    {
+                        _world.SetBlock(x, y, z, _air);
+                    }
+                }
+            }
+        }
+
+        LogSceneApplied(scene.Name);
     }
 
     private void RegisterInputHandlers()

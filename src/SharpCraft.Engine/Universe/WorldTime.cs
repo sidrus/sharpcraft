@@ -92,6 +92,17 @@ public sealed class WorldTime : IWorldTime, ILifecycle
         }
     }
 
+    /// <summary>
+    /// Sets <see cref="Time"/> so the clock reads the given hour of the day, from 0 to 24.
+    /// </summary>
+    public void SetHour(float hour)
+    {
+        var normalizedTime = (hour + 18f) % 24f / 24f;
+        var angle = (normalizedTime * MathF.PI * 2f + MathF.PI) % (MathF.PI * 2f);
+        var timeScale = (MathF.PI * 2f) / (DayDurationInMinutes * 60f);
+        Time = angle / timeScale;
+    }
+
     public void OnUpdate(double deltaTime)
     {
         if (!IsPaused)

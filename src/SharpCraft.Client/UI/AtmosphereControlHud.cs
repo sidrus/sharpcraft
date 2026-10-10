@@ -1,5 +1,5 @@
-﻿using SharpCraft.Sdk.UI;
-using SharpCraft.Sdk.Universe;
+﻿using SharpCraft.Engine.Universe;
+using SharpCraft.Sdk.UI;
 using System.Numerics;
 
 namespace SharpCraft.Client.UI;
@@ -26,9 +26,7 @@ public sealed class AtmosphereControlHud : InteractiveHud
         }
 
         var post = clientContext.PostProcessing;
-        var worldTime = clientContext.Lighting?.WorldTime;
-
-        if (worldTime is null || post is null)
+        if (clientContext.Lighting?.WorldTime is not WorldTime worldTime || post is null)
         {
             return;
         }
@@ -89,48 +87,48 @@ public sealed class AtmosphereControlHud : InteractiveHud
                 gui.Text("Quick Presets:");
                 if (gui.Button("Dawn"))
                 {
-                    SetTimeToHour(worldTime, 5.5f);
+                    worldTime.SetHour(5.5f);
                 }
 
                 gui.SameLine();
                 if (gui.Button("Sunrise"))
                 {
-                    SetTimeToHour(worldTime, 6.0f);
+                    worldTime.SetHour(6.0f);
                 }
 
                 gui.SameLine();
                 if (gui.Button("Morning"))
                 {
-                    SetTimeToHour(worldTime, 9.0f);
+                    worldTime.SetHour(9.0f);
                 }
 
                 gui.SameLine();
                 if (gui.Button("Noon"))
                 {
-                    SetTimeToHour(worldTime, 12.0f);
+                    worldTime.SetHour(12.0f);
                 }
 
                 if (gui.Button("Afternoon"))
                 {
-                    SetTimeToHour(worldTime, 15.0f);
+                    worldTime.SetHour(15.0f);
                 }
 
                 gui.SameLine();
                 if (gui.Button("Sunset"))
                 {
-                    SetTimeToHour(worldTime, 18.0f);
+                    worldTime.SetHour(18.0f);
                 }
 
                 gui.SameLine();
                 if (gui.Button("Dusk"))
                 {
-                    SetTimeToHour(worldTime, 19.0f);
+                    worldTime.SetHour(19.0f);
                 }
 
                 gui.SameLine();
                 if (gui.Button("Night"))
                 {
-                    SetTimeToHour(worldTime, 22.0f);
+                    worldTime.SetHour(22.0f);
                 }
             }
 
@@ -233,22 +231,6 @@ public sealed class AtmosphereControlHud : InteractiveHud
 
             gui.End();
         }
-    }
-
-    private static void SetTimeToHour(IWorldTime worldTime, float hour)
-    {
-        // Convert hour (0-24) to the correct angle-based time
-        // The sun angle system uses: 6 AM = π, 12 PM = 1.5π, 6 PM = 2π/0, 12 AM = 0.5π
-        // NormalizedTime maps: 6 AM → 0, 12 PM → 0.25, 6 PM → 0.5, 12 AM → 0.75
-        var normalizedTime = ((hour - 6f + 24f) % 24f) / 24f;
-        var angle = normalizedTime * MathF.PI * 2f + MathF.PI;
-        if (angle >= MathF.PI * 2f)
-        {
-            angle -= MathF.PI * 2f;
-        }
-
-        var timeScale = (MathF.PI * 2f) / (worldTime.DayDurationInMinutes * 60f);
-        worldTime.Time = angle / timeScale;
     }
 
     private static string GetTwilightPhase(float sunElevation)

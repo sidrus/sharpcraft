@@ -46,6 +46,17 @@ catch (ArgumentException e)
     return;
 }
 
+ScenePreset? scene;
+try
+{
+    scene = SceneArguments.Parse(args);
+}
+catch (ArgumentException e)
+{
+    ProgramLog.InvalidSceneArgument(logger, e);
+    return;
+}
+
 // SDK Initialization
 var assets = new Registry<TextureData>();
 var blocks = new BlockRegistry();
@@ -108,9 +119,8 @@ catch (Exception e)
 
 // World Generation
 ProgramLog.GeneratingWorld(logger);
-const int seed = 42;
-var world = new World(generator, seed, blocks);
-await world.GenerateAsync(32, Vector3.Zero);
+var world = new World(generator, scene?.Seed ?? 42, blocks);
+await world.GenerateAsync(32, scene?.Position ?? Vector3.Zero);
 ProgramLog.WorldGenerationComplete(logger);
 
 // Window & Game Initialization
@@ -146,7 +156,7 @@ else
     renderer = new RhiGameRenderer(session, device);
 }
 
-using var game = new Game(session, renderer);
+using var game = new Game(session, renderer, scene);
 
 // Game Loop
 ProgramLog.EnteringGameLoop(logger);
