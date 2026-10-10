@@ -1226,7 +1226,7 @@ The Decisions table holds the cascade depth convention, the caster pipeline, the
 - The matrix is translated so the projected world origin lands on the texel grid of a `shadowMapSize` map, which keeps the shadows still while the camera moves.
 - `DepthRanges` holds `4r`, the meters the cascade's depth spans, and `PenumbraScales` holds `PenumbraScale(r)`.
 
-`Compute` gives conventional depth, which the legacy OpenGL renderer uses. `ComputeReversedDepth` takes the same arguments and returns the same result with every light-space matrix post-multiplied by the depth flip `z' = w - z`. A point on the light's near plane maps to depth 1, the cascade center to 0.5, and the far end of the range to 0, while X and Y equal `Compute`'s.
+`Compute` gives conventional depth, which the legacy OpenGL renderer uses. `ComputeReversedDepth(camera, lightDir)` returns `Compute`'s result for the camera's view and projection at the `ShadowMapSettings` distance, map size, and cascade count, with every light-space matrix post-multiplied by the depth flip `z' = w - z`. A point on the light's near plane maps to depth 1, the cascade center to 0.5, and the far end of the range to 0, while X and Y equal `Compute`'s.
 
 ### Common/Shadows.hlsli
 
@@ -1277,7 +1277,7 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 
 ### Shadow tests
 
-`ShadowCascadesTests` in `tests/SharpCraft.Engine.Rendering.Tests/Shadows` run on a Faker camera, sun, and shadow distance. For `ComputeReversedDepth` they check that the cascade center maps to depth 0.5, a point moved toward the sun maps to a greater depth than the center, `center - lightDir * 2r` maps to 1 and `center + lightDir * 2r` to 0 within 1e-5, and X and Y equal `Compute`'s. For `Compute` they check that the splits ascend to the shadow distance and follow the split formula for a Faker lambda, every slice corner projects inside [-1, 1], and the world origin lies on the texel grid within 1e-3 texels.
+`ShadowCascadesTests` in `tests/SharpCraft.Engine.Rendering.Tests/Shadows` run on a Faker camera and sun, with a Faker shadow distance for `Compute`. For `ComputeReversedDepth` they check that the cascade center maps to depth 0.5, a point moved toward the sun maps to a greater depth than the center, `center - lightDir * 2r` maps to 1 and `center + lightDir * 2r` to 0 within 1e-5, and X and Y equal `Compute`'s. For `Compute` they check that the splits ascend to the shadow distance and follow the split formula for a Faker lambda, every slice corner projects inside [-1, 1], and the world origin lies on the texel grid within 1e-3 texels.
 
 `ShadowPenumbraShaderTests` in `RhiGpu` ports the legacy test of the same name on both backends. The compute probe `Penumbra.hlsl` includes `Common/Shadows.hlsli` and stores `PenumbraRadiusTexels` through `StorageReadback`, with the mirror `PenumbraConstants(DepthDelta, DepthRange, PenumbraScale, TexelSize, OutputIndex)`. For a cascade radius of 50 meters, a depth range of 200 meters, and a 2048-texel map, blockers at 0.25, 1, 8, and 30 meters give half of `Photometry.SunPenumbraWidth` in texels within 1%, and a blocker touching the receiver gives exactly 0.
 
@@ -1297,7 +1297,7 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 | Decision | Reason |
 |---|---|
 | The IBL bake is a side-effect pass of its own at the start of the graph, with no resource uses, and calls `EnvironmentLighting.Record` from its execute lambda. | The bake records its own barriers and owns its textures, as Image-based lighting describes, so the graph only has to order it before the shading passes. Declaration order does that, and `MarkSideEffects` keeps the pass from being culled. |
-| The frame constants always carry the IBL maps, and `FrameConstantsUpload` sets the IBL flag whenever `Effects.UseIbl` is set. | `AddPasses` runs before any lambda, so `IsReady` is still false when the first frame is declared. The bake pass is added every frame and runs before the terrain in the same command list, and `IblBakeSchedule.ShouldBake` returns true on its first call, so `Record` bakes on the first frame and the maps are valid in every frame that reads them. `IblBakeScheduleTests` cover the first-call bake. |
+| The frame constants always carry the IBL maps, and `FrameConstantsUpload` sets the IBL flag whenever `Effects.UseIbl` is set. | `AddPasses` runs before any lambda, so no bake has been recorded when the first frame is declared. The bake pass is added every frame and runs before the terrain in the same command list, and `IblBakeSchedule.FindBakeDirection` returns a direction on its first call, so `Record` bakes on the first frame and the maps are valid in every frame that reads them. `IblBakeScheduleTests` cover the first-call bake. |
 | The terrain and water passes read the shadow map through an optional graph reference, null in a frame without sun shadows. | Both shaders take every shadow input from the frame constants, and `CascadeCount` 0 leaves the sun unshadowed, so a frame without shadows needs no other change. |
 
 | Type | Contents |
@@ -1312,7 +1312,7 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 | `ChunkUploadBuffers(Vertices, Indices)` | The graph references of one uploaded chunk mesh's buffers. |
 | `FrameLighting(Shadows, Ibl, Clusters)` | The frame-wide lighting resources `FrameConstantsUpload` writes into the frame constants, described in Frame and pass constants. |
 
-`AddPasses` first adds the IBL bake pass with `IblBakeInputs.FromContext(context)`. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. `SunShadowCascades.Compute(context)` returns the cascades from `ShadowCascades.ComputeReversedDepth` with the camera's `View` and `Projection`, the sun's direction, and the `ShadowMapSettings` values, or null when the context has no sun or the sun's illuminance is at most 0. `AddPasses` writes the frame constants through `FrameConstantsUpload.Write` with `FrameLighting(shadows, ibl, clusterViews)`, where `shadows` is `ShadowLighting(cascades, shadowMap.View)` or null, and `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, and `PrefilterMipCount`. With cascades it adds the shadow passes through `ShadowGraphPass.Add` over a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`, the same snapshot the terrain draws. It then adds the sky, the terrain with the frame's static meshes, the sun, the water through `WaterGraphPass.Add` with `GpuChunkMeshStore.WaterMeshes`, and the output. The terrain and water passes take the shadow map reference `ShadowGraphPass.Add` returned, or null. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`. `SunShadowCascadesTests` cover the frame without a sun, the sun without light, and the cascades of a shining sun.
+`AddPasses` first adds the IBL bake pass with `IblBakeInputs.FromContext(context)`. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. `SunShadowCascades.Compute(context)` returns the cascades from `ShadowCascades.ComputeReversedDepth` with the camera and the sun's direction, or null when the context has no sun or the sun's illuminance is at most 0. `AddPasses` writes the frame constants through `FrameConstantsUpload.Write` with `FrameLighting(shadows, ibl, clusterViews)`, where `shadows` is `ShadowLighting(cascades, shadowMap.View)` or null, and `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, and `PrefilterMipCount`. With cascades it adds the shadow passes through `ShadowGraphPass.Add` over a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`, the same snapshot the terrain draws. It then adds the sky, the terrain with the frame's static meshes, the sun, the water through `WaterGraphPass.Add` with `GpuChunkMeshStore.WaterMeshes`, and the output. The terrain and water passes take the shadow map reference `ShadowGraphPass.Add` returned, or null. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`. `SunShadowCascadesTests` cover the frame without a sun and the sun without light.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
@@ -1556,22 +1556,22 @@ Every texture is `Rgba16Float` with `ShaderResource` and `UnorderedAccess` usage
 
 ### EnvironmentLighting
 
-`EnvironmentLighting(IGpuDevice device, PipelineLibrary pipelines)` creates the textures and views. `PrefilterMipCount` is 5, and `IsReady` is true once a full bake has been recorded. `Dispose` releases every view and texture through the device.
+`EnvironmentLighting(IGpuDevice device, PipelineLibrary pipelines)` creates the textures and views. `PrefilterMipCount` is 5. `Dispose` releases every view and texture through the device.
 
 `Record(commands, inputs)` runs outside a rendering scope between `BeginFrame` and `EndFrame`.
 
 1. On the first call it moves the DFG table from `Undefined` to unordered access, dispatches `ibl_dfg_cs` with (32, 32, 1) groups, and moves the table to the read state.
-2. It asks `IblBakeSchedule.ShouldBake(inputs.ToSun)`, and records nothing more when the answer is false.
-3. It moves the three cubes to unordered access and dispatches `ibl_sky_capture_cs` into environment mip 0.
+2. It asks `IblBakeSchedule.FindBakeDirection(inputs.ToSun)`, and records nothing more when it returns null.
+3. It moves the three cubes to unordered access, from `Undefined` on the first bake and from the read state after it, and dispatches `ibl_sky_capture_cs` into environment mip 0.
 4. For each environment mip from 1 to 7 it moves the previous mip to `ShaderResource` for compute and dispatches `ibl_downsample_cs` into the mip. It then moves mip 7 to `ShaderResource`.
 5. It dispatches `ibl_irradiance_cs` and then `ibl_prefilter_cs` once per prefiltered mip, all reading the environment's `Cube` view.
-6. It moves all three cubes to the read state and sets `IsReady`.
+6. It moves all three cubes to the read state.
 
 The bake is wrapped in the `IBL bake` event and the DFG bake in `IBL DFG`.
 
 ### Schedule and inputs
 
-`IblBakeSchedule.ShouldBake(toSun)` returns true on its first call and whenever the dot product of the normalized direction with the last baked direction is at most 0.99985, which is about 1 degree. It records the direction only when it returns true, so slow movement still triggers a bake once it adds up to a degree.
+`IblBakeSchedule.FindBakeDirection(toSun)` returns the normalized direction on its first call and whenever the dot product of that direction with the last baked direction is at most 0.99985, which is about 1 degree, and null otherwise. It records the direction only when it returns one, so slow movement still triggers a bake once it adds up to a degree.
 
 `IblBakeInputs(ToSun, SunColor, MieG, SunIlluminance, NightSkyLuminance)` holds what the sky capture reads. `FromContext(context)` ports the legacy `IblPass.Execute`. `ToSun` is the normalized negated sun direction, or the negation of normalize(0.8, -0.5, 0.1) without a sun. `SunColor` is the sun's color, or (1, 0.95, 0.8) without a sun. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `NightSkyLuminance` is `Photometry.NightSkyLuminance` times the pre-exposure, and `MieG` is `AtmosphereSettings.MieG`.
 
@@ -1616,7 +1616,7 @@ The GPU tests in `RhiGpu` run on both backends.
 | `CubeConventionTests` | `CubeConvention.hlsl`'s `CSWrite` writes `CubeDirection` of every texel center of a Faker-sized `Rgba16Float` cube through a `Texture2DArray` view, and point-sampling the `Cube` view at that direction returns the texel's direction for Faker texels on every face. | 1e-3 |
 | `FurnaceTests` | The legacy cases. `Furnace.hlsl` evaluates `EvaluateIbl` with N = V = +Z against uniform 32-texel irradiance and prefiltered cubes filled through `GpuProbe.WriteLayers` and a DFG table baked by `ibl_dfg_cs`. Dielectrics and metals at six roughnesses return the furnace radiance, the result scales with radiances of 0.001 and 1000, and absorbing dielectrics never return more than they receive. | 1% |
 | `IblSkyCaptureTests` | The legacy cases. `CaptureSkyRadiance` through `IblSkyCaptureProbe.hlsl` matches `SkyProbe`'s `SkyRadiance` for six sun elevations and view directions, and with the sun 30 degrees below the horizon it adds `NightSkyLuminance` times the night zenith tint (0.45, 0.70, 1.40). | 1%, with a 1e-6 floor |
-| `EnvironmentLightingTests` | After `Record` with the sun at 45 degrees, every irradiance texel is finite and non-negative and the +Y face center is brighter than the -Y face center. A second `Record` with the same direction leaves `IsReady` true and the irradiance unchanged. | 1e-6 for the repeat |
+| `EnvironmentLightingTests` | After `Record` with the sun at 45 degrees, every irradiance texel is finite and non-negative and the +Y face center is brighter than the -Y face center. A second `Record` with the same direction leaves the irradiance unchanged. | 1e-6 for the repeat |
 
 `CubeTexelReader` reads a cube through its `Cube` view, because a cube view cannot be loaded or copied by texel. It runs `CubeConvention.hlsl`'s `CSSample`, which point-samples mip 0 at `CubeDirection` of each texel center into an `Rgba32Float` array, and reads each layer back. The furnace cases hold for any DFG values at an albedo of 1, because the multi-scatter term makes a white surface conserve energy exactly, so they prove the energy balance of `EvaluateIbl` rather than the table's contents.
 
