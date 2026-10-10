@@ -1,5 +1,4 @@
 using SharpCraft.Client.Gameplay;
-using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
@@ -10,7 +9,10 @@ namespace SharpCraft.Client.UI;
 /// <summary>
 /// Draws the block palette along the bottom of the screen, highlighting the held block.
 /// </summary>
-public sealed class HotbarHud(Hotbar hotbar, IAtlasUvs atlas, GuiTextureId atlasTexture, IBlockRegistry blocks) : IHud
+/// <param name="hotbar">The palette and its selection.</param>
+/// <param name="icons">The GUI texture of each block material's albedo.</param>
+/// <param name="blocks">The registry that names each block's materials.</param>
+public sealed class HotbarHud(Hotbar hotbar, IReadOnlyDictionary<ResourceLocation, GuiTextureId> icons, IBlockRegistry blocks) : IHud
 {
     private static readonly Vector4 _dimmed = new(0.4f, 0.4f, 0.4f, 1f);
     private const float SlotSize = 48f;
@@ -50,14 +52,9 @@ public sealed class HotbarHud(Hotbar hotbar, IAtlasUvs atlas, GuiTextureId atlas
         var tint = slot == hotbar.SelectedIndex ? Vector4.One : _dimmed;
         var location = hotbar.Slots[slot];
 
-        if (IconOf(location) is { } icon && atlas.TryGetUvs(icon, out var uv))
+        if (IconOf(location) is { } material && icons.TryGetValue(material, out var icon))
         {
-            gui.DrawImage(
-                atlasTexture,
-                new Vector2(SlotSize, SlotSize),
-                new Vector2(uv.U, uv.V),
-                new Vector2(uv.U + uv.Width, uv.V + uv.Height),
-                tint);
+            gui.DrawImage(icon, new Vector2(SlotSize, SlotSize), Vector2.Zero, Vector2.One, tint);
             return;
         }
 
@@ -79,6 +76,6 @@ public sealed class HotbarHud(Hotbar hotbar, IAtlasUvs atlas, GuiTextureId atlas
             return null;
         }
 
-        return definition.TextureSides ?? definition.TextureTop;
+        return definition.MaterialSides ?? definition.MaterialTop;
     }
 }
