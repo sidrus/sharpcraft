@@ -33,27 +33,39 @@ public sealed class GpuProbe(IGpuDevice device)
     /// </summary>
     /// <param name="texture">The texture.</param>
     /// <param name="mips">Each mip's tightly packed rows, starting at mip 0.</param>
-    public void WriteTexture(ProbeTexture texture, IReadOnlyList<byte[]> mips)
+    public void WriteTexture(ProbeTexture texture, IReadOnlyList<byte[]> mips) => WriteLayers(texture, [mips]);
+
+    /// <summary>
+    /// Fills the mips of each layer of a texture, starting at layer 0, in a frame of its own, leaving it in <see cref="TextureState.CopyDest"/>.
+    /// Call between frames.
+    /// </summary>
+    /// <param name="texture">The texture.</param>
+    /// <param name="layers">Each layer's mips, each mip's tightly packed rows, starting at mip 0.</param>
+    public void WriteLayers(ProbeTexture texture, IReadOnlyList<IReadOnlyList<byte[]>> layers)
     {
         var format = texture.Desc.Format;
         var texelSize = TextureCopy.BytesPerPixel(format);
         var commands = device.BeginFrame();
         commands.Barrier([], [], [texture.TransitionTo(TextureState.CopyDest)]);
-        for (var mip = 0; mip < mips.Count; mip++)
+        for (var layer = 0; layer < layers.Count; layer++)
         {
-            var width = Math.Max(1, texture.Desc.Width >> mip);
-            var height = Math.Max(1, texture.Desc.Height >> mip);
-            var rowBytes = width * texelSize;
-            var rowPitch = TextureCopy.RowPitch(format, width);
-            var upload = device.AllocateUpload(rowPitch * height, TextureCopy.PlacementAlignment);
-            for (var row = 0; row < height; row++)
+            var mips = layers[layer];
+            for (var mip = 0; mip < mips.Count; mip++)
             {
-                mips[mip]
-                    .AsSpan(row * rowBytes, rowBytes)
-                    .CopyTo(upload.Span[(row * rowPitch)..]);
-            }
+                var width = Math.Max(1, texture.Desc.Width >> mip);
+                var height = Math.Max(1, texture.Desc.Height >> mip);
+                var rowBytes = width * texelSize;
+                var rowPitch = TextureCopy.RowPitch(format, width);
+                var upload = device.AllocateUpload(rowPitch * height, TextureCopy.PlacementAlignment);
+                for (var row = 0; row < height; row++)
+                {
+                    mips[mip]
+                        .AsSpan(row * rowBytes, rowBytes)
+                        .CopyTo(upload.Span[(row * rowPitch)..]);
+                }
 
-            commands.CopyBufferToTexture(upload, texture.Handle, new TextureRegion(mip, 0, 0, width, height));
+                commands.CopyBufferToTexture(upload, texture.Handle, new TextureRegion(mip, 0, 0, width, height, layer));
+            }
         }
 
         device.EndFrame(commands);

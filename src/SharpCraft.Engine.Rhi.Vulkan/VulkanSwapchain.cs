@@ -176,8 +176,9 @@ internal sealed unsafe class VulkanSwapchain : ISwapchain
 
         _swapchain = swapchain;
         var images = ReadImages();
+        var imageDesc = new TextureDesc((int)extent.width, (int)extent.height, 1, Format, TextureUsage.RenderTarget | TextureUsage.CopySource);
         _images = images
-            .Select(_device.AddSwapchainImage)
+            .Select(image => _device.AddSwapchainImage(image, imageDesc))
             .ToArray();
         _renderFinished = images
             .Select(_ => CreateSemaphore())

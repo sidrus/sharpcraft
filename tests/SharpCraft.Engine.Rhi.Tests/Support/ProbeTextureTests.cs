@@ -9,7 +9,7 @@ public class ProbeTextureTests
     private readonly Faker _faker = new();
 
     [Fact]
-    public void TransitionTo_WhenTheTextureIsNew_ShouldDiscardFromUndefinedOverEveryMip()
+    public void TransitionTo_WhenTheTextureIsNew_ShouldDiscardFromUndefinedOverEveryMipAndLayer()
     {
         var texture = CreateTexture();
 
@@ -23,7 +23,7 @@ public class ProbeTextureTests
             BarrierAccess.CopyDest,
             TextureLayout.Undefined,
             TextureLayout.CopyDest,
-            new SubresourceRange(0, texture.Desc.MipLevels),
+            new SubresourceRange(0, texture.Desc.MipLevels, 0, texture.Desc.ArrayLayers),
             true));
     }
 
@@ -43,11 +43,11 @@ public class ProbeTextureTests
             BarrierAccess.CopySource,
             TextureLayout.UnorderedAccess,
             TextureLayout.CopySource,
-            new SubresourceRange(0, texture.Desc.MipLevels),
+            new SubresourceRange(0, texture.Desc.MipLevels, 0, texture.Desc.ArrayLayers),
             false));
     }
 
     private ProbeTexture CreateTexture() => new(
         new TextureHandle(_faker.Random.UInt(), _faker.Random.UInt(1)),
-        new TextureDesc(_faker.Random.Int(1, 64), _faker.Random.Int(1, 64), _faker.Random.Int(1, 6), _faker.PickRandom(Format.Rgba8Unorm, Format.Rgba32Float), TextureUsage.CopySource));
+        new TextureDesc(_faker.Random.Int(1, 64), _faker.Random.Int(1, 64), _faker.Random.Int(1, 6), _faker.PickRandom(Format.Rgba8Unorm, Format.Rgba32Float), TextureUsage.CopySource, TextureDimension.Texture2D, _faker.Random.Int(2, 8)));
 }

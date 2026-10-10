@@ -22,6 +22,17 @@ internal static class VulkanFormats
     };
 
     /// <summary>
+    /// Returns the image view type for an RHI view dimension.
+    /// </summary>
+    public static VkImageViewType ToVk(TextureViewDimension dimension) => dimension switch
+    {
+        TextureViewDimension.Texture2D => VkImageViewType.Image2D,
+        TextureViewDimension.Texture2DArray => VkImageViewType.Image2DArray,
+        TextureViewDimension.Cube => VkImageViewType.ImageCube,
+        _ => throw new ArgumentOutOfRangeException(nameof(dimension), dimension, null)
+    };
+
+    /// <summary>
     /// Returns the image aspect a format's views, barriers, and copies address.
     /// </summary>
     public static VkImageAspectFlags ToAspect(Format format) =>

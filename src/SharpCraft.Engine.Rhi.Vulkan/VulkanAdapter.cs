@@ -88,6 +88,7 @@ internal sealed unsafe class VulkanAdapter
             (vulkan12.shaderStorageImageArrayNonUniformIndexing, "shaderStorageImageArrayNonUniformIndexing"),
             (vulkan12.shaderStorageBufferArrayNonUniformIndexing, "shaderStorageBufferArrayNonUniformIndexing"),
             (features.features.samplerAnisotropy, "samplerAnisotropy"),
+            (features.features.depthClamp, "depthClamp"),
             (features.features.shaderStorageImageReadWithoutFormat, "shaderStorageImageReadWithoutFormat"),
             (features.features.shaderStorageImageWriteWithoutFormat, "shaderStorageImageWriteWithoutFormat"),
             (hasMutable, MutableDescriptorExtension),

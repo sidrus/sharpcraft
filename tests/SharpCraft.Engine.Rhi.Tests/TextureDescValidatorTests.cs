@@ -39,6 +39,71 @@ public class TextureDescValidatorTests
         validate.Should().NotThrow();
     }
 
+    [Fact]
+    public void Validate_WhenArrayLayersIsBelowOne_ShouldThrowArgumentOutOfRangeException()
+    {
+        var desc = CreateDesc(_faker.PickRandom(_colorFormats), TextureUsage.ShaderResource) with { ArrayLayers = _faker.Random.Int(-8, 0) };
+
+        var validate = () => TextureDescValidator.Validate(desc);
+
+        validate.Should().ThrowExactly<ArgumentOutOfRangeException>().WithParameterName("desc");
+    }
+
+    [Fact]
+    public void Validate_WhenACubeDoesNotHaveSixLayers_ShouldThrowArgumentException()
+    {
+        var size = _faker.Random.Int(1, 64);
+        var layers = _faker.Random.Bool() ? _faker.Random.Int(1, 5) : _faker.Random.Int(7, 12);
+        var desc = new TextureDesc(size, size, 1, _faker.PickRandom(_colorFormats), TextureUsage.ShaderResource, TextureDimension.Cube, layers);
+
+        var validate = () => TextureDescValidator.Validate(desc);
+
+        validate.Should().ThrowExactly<ArgumentException>().WithParameterName("desc");
+    }
+
+    [Fact]
+    public void Validate_WhenACubeIsNotSquare_ShouldThrowArgumentException()
+    {
+        var width = _faker.Random.Int(1, 64);
+        var height = width + _faker.Random.Int(1, 64);
+        var desc = new TextureDesc(width, height, 1, _faker.PickRandom(_colorFormats), TextureUsage.ShaderResource, TextureDimension.Cube, 6);
+
+        var validate = () => TextureDescValidator.Validate(desc);
+
+        validate.Should().ThrowExactly<ArgumentException>().WithParameterName("desc");
+    }
+
+    [Fact]
+    public void Validate_WhenARenderTargetHasSeveralLayers_ShouldThrowArgumentException()
+    {
+        var desc = CreateDesc(_faker.PickRandom(_colorFormats), TextureUsage.RenderTarget) with { ArrayLayers = _faker.Random.Int(2, 8) };
+
+        var validate = () => TextureDescValidator.Validate(desc);
+
+        validate.Should().ThrowExactly<ArgumentException>().WithParameterName("desc");
+    }
+
+    [Fact]
+    public void Validate_WhenASquareCubeHasSixLayers_ShouldNotThrow()
+    {
+        var size = _faker.Random.Int(1, 64);
+        var desc = new TextureDesc(size, size, _faker.Random.Int(1, 4), _faker.PickRandom(_colorFormats), TextureUsage.ShaderResource | TextureUsage.UnorderedAccess, TextureDimension.Cube, 6);
+
+        var validate = () => TextureDescValidator.Validate(desc);
+
+        validate.Should().NotThrow();
+    }
+
+    [Fact]
+    public void Validate_WhenADepthArrayHasSeveralLayers_ShouldNotThrow()
+    {
+        var desc = CreateDesc(Format.D32Float, TextureUsage.DepthStencil | TextureUsage.ShaderResource) with { ArrayLayers = _faker.Random.Int(2, 8) };
+
+        var validate = () => TextureDescValidator.Validate(desc);
+
+        validate.Should().NotThrow();
+    }
+
     private TextureDesc CreateDesc(Format format, TextureUsage usage) =>
         new(_faker.Random.Int(1, 64), _faker.Random.Int(1, 64), 1, format, usage);
 }

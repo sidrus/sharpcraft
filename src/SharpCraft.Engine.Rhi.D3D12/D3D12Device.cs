@@ -159,7 +159,7 @@ public sealed partial class D3D12Device : IGpuDevice
             optimizedClear = new ClearValue(D3D12Formats.ToDepthStencilView(desc.Format), ReversedZClearDepth, 0);
         }
 
-        var description = ResourceDescription1.Texture2D(D3D12Formats.ToResource(desc),(ulong)desc.Width, (uint)desc.Height, 1, (ushort)desc.MipLevels, flags: flags);
+        var description = ResourceDescription1.Texture2D(D3D12Formats.ToResource(desc), (ulong)desc.Width, (uint)desc.Height, (ushort)desc.ArrayLayers, (ushort)desc.MipLevels, flags: flags);
         var resource = _native.Device.CreateCommittedResource3<ID3D12Resource>(HeapProperties.DefaultHeapProperties, HeapFlags.None, description, BarrierLayout.Common, optimizedClear, null, null);
         resource.Name = debugName;
         return RegisterTexture(resource, desc);
@@ -192,7 +192,7 @@ public sealed partial class D3D12Device : IGpuDevice
             PixelShader = desc.Pixel.Code,
             BlendState = desc.Blend == BlendMode.AlphaBlend ? _alphaBlend : BlendDescription.Opaque,
             SampleMask = uint.MaxValue,
-            RasterizerState = desc.Cull == CullMode.Back ? _cullBack : RasterizerDescription.CullNone,
+            RasterizerState = DescribeRasterizer(desc),
             DepthStencilState = DescribeDepthStencil(desc.Depth),
             PrimitiveTopologyType = PrimitiveTopologyType.Triangle,
             RenderTargetFormats = desc.ColorFormats.Select(format => D3D12Formats.ToDxgi(format)).ToArray(),
@@ -220,33 +220,20 @@ public sealed partial class D3D12Device : IGpuDevice
     /// <inheritdoc />
     public BindlessIndex CreateShaderResourceView(TextureHandle texture, TextureViewDesc view)
     {
-        var description = new ShaderResourceViewDescription
-        {
-            Format = D3D12Formats.ToDxgi(view.Format),
-            ViewDimension = ShaderResourceViewDimension.Texture2D,
-            Shader4ComponentMapping = ShaderComponentMapping.Default,
-            Texture2D = new Texture2DShaderResourceView
-            {
-                MostDetailedMip = (uint)view.MostDetailedMip,
-                MipLevels = (uint)view.MipCount
-            }
-        };
+        var bound = _resources.Get(texture);
+        TextureViewDescValidator.ValidateShaderResource(bound.Desc, view);
         var index = _resourceHeap.Allocate();
-        _native.Device.CreateShaderResourceView(_resources.Get(texture).Resource, description, _resourceHeap.GetCpuHandle(index));
+        _native.Device.CreateShaderResourceView(bound.Resource, D3D12TextureViews.DescribeShaderResource(view), _resourceHeap.GetCpuHandle(index));
         return index;
     }
 
     /// <inheritdoc />
     public BindlessIndex CreateUnorderedAccessView(TextureHandle texture, TextureViewDesc view)
     {
-        var description = new UnorderedAccessViewDescription
-        {
-            Format = D3D12Formats.ToDxgi(view.Format),
-            ViewDimension = UnorderedAccessViewDimension.Texture2D,
-            Texture2D = new Texture2DUnorderedAccessView { MipSlice = (uint)view.MostDetailedMip }
-        };
+        var bound = _resources.Get(texture);
+        TextureViewDescValidator.ValidateUnorderedAccess(bound.Desc, view);
         var index = _resourceHeap.Allocate();
-        _native.Device.CreateUnorderedAccessView(_resources.Get(texture).Resource, null, description, _resourceHeap.GetCpuHandle(index));
+        _native.Device.CreateUnorderedAccessView(bound.Resource, null, D3D12TextureViews.DescribeUnorderedAccess(view), _resourceHeap.GetCpuHandle(index));
         return index;
     }
 
@@ -437,11 +424,15 @@ public sealed partial class D3D12Device : IGpuDevice
             renderTargetView = index;
         }
 
-        var depthStencilViews = desc.Usage.HasFlag(TextureUsage.DepthStencil)
-            ? new D3D12DepthStencilViews(
-                CreateDepthStencilView(resource, desc.Format, DepthStencilViewFlags.None),
-                CreateDepthStencilView(resource, desc.Format, DepthStencilViewFlags.ReadOnlyDepth))
-            : null;
+        var layerCount = desc.Usage.HasFlag(TextureUsage.DepthStencil) ? desc.ArrayLayers : 0;
+        var depthStencilViews = new D3D12DepthStencilViews[layerCount];
+        for (var layer = 0; layer < layerCount; layer++)
+        {
+            depthStencilViews[layer] = new D3D12DepthStencilViews(
+                CreateDepthStencilView(resource, desc.Format, layer, DepthStencilViewFlags.None),
+                CreateDepthStencilView(resource, desc.Format, layer, DepthStencilViewFlags.ReadOnlyDepth));
+        }
+
         return _resources.Add(new D3D12Texture(resource, desc, renderTargetView, depthStencilViews));
     }
 
@@ -470,6 +461,12 @@ public sealed partial class D3D12Device : IGpuDevice
 
     private static bool IsDeviceLoss(Result result) =>
         result == DxgiResultCode.DeviceRemoved || result == DxgiResultCode.DeviceReset || result == DxgiResultCode.DeviceHung;
+
+    private static RasterizerDescription DescribeRasterizer(GraphicsPipelineDesc desc)
+    {
+        var rasterizer = desc.Cull == CullMode.Back ? _cullBack : RasterizerDescription.CullNone;
+        return rasterizer with { DepthClipEnable = desc.Depth is not { Clamp: true } };
+    }
 
     private static DepthStencilDescription DescribeDepthStencil(DepthTest? depth)
     {
@@ -568,7 +565,7 @@ public sealed partial class D3D12Device : IGpuDevice
             _renderTargetHeap.Free(view);
         }
 
-        if (texture.DepthStencilViews is { } depthViews)
+        foreach (var depthViews in texture.DepthStencilViews)
         {
             _depthStencilHeap.Free(depthViews.Writable);
             _depthStencilHeap.Free(depthViews.ReadOnly);
@@ -577,15 +574,15 @@ public sealed partial class D3D12Device : IGpuDevice
         _resources.Destroy(texture.Resource);
     }
 
-    private BindlessIndex CreateDepthStencilView(ID3D12Resource resource, Format format, DepthStencilViewFlags flags)
+    private BindlessIndex CreateDepthStencilView(ID3D12Resource resource, Format format, int layer, DepthStencilViewFlags flags)
     {
         var index = _depthStencilHeap.Allocate();
         var view = new DepthStencilViewDescription
         {
             Format = D3D12Formats.ToDepthStencilView(format),
-            ViewDimension = DepthStencilViewDimension.Texture2D,
+            ViewDimension = DepthStencilViewDimension.Texture2DArray,
             Flags = flags,
-            Texture2D = new Texture2DDepthStencilView { MipSlice = 0 }
+            Texture2DArray = new Texture2DArrayDepthStencilView { MipSlice = 0, FirstArraySlice = (uint)layer, ArraySize = 1 }
         };
         _native.Device.CreateDepthStencilView(resource, view, _depthStencilHeap.GetCpuHandle(index));
         return index;

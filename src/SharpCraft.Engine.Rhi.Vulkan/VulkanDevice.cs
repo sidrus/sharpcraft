@@ -175,11 +175,12 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         TextureDescValidator.Validate(desc);
         var imageInfo = new VkImageCreateInfo
         {
+            flags = desc.Dimension == TextureDimension.Cube ? VkImageCreateFlags.CubeCompatible : VkImageCreateFlags.None,
             imageType = VkImageType.Image2D,
             format = VulkanFormats.ToVk(desc.Format),
             extent = new VkExtent3D((uint)desc.Width, (uint)desc.Height, 1),
             mipLevels = (uint)desc.MipLevels,
-            arrayLayers = 1,
+            arrayLayers = (uint)desc.ArrayLayers,
             samples = VkSampleCountFlags.Count1,
             tiling = VkImageTiling.Optimal,
             usage = VulkanFormats.ToVk(desc.Usage),
@@ -189,10 +190,14 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         var allocationInfo = new VmaAllocationCreateInfo { usage = VmaMemoryUsage.Auto };
         vmaCreateImage(_allocator, in imageInfo, in allocationInfo, out var image, out var allocation).Check();
         NameObject(new VkDebugUtilsObjectNameInfoEXT { objectType = VkObjectType.Image, objectHandle = image.Handle }, debugName);
-        var attachmentView = desc.Usage.HasFlag(TextureUsage.RenderTarget) || desc.Usage.HasFlag(TextureUsage.DepthStencil)
-            ? CreateImageView(image, new TextureViewDesc(desc.Format, 0, 1))
-            : VkImageView.Null;
-        var slot = _textures.Add(new VulkanTexture(image, allocation, attachmentView, desc.Format));
+        var layerCount = desc.Usage.HasFlag(TextureUsage.RenderTarget) || desc.Usage.HasFlag(TextureUsage.DepthStencil) ? desc.ArrayLayers : 0;
+        var attachmentViews = new VkImageView[layerCount];
+        for (var layer = 0; layer < layerCount; layer++)
+        {
+            attachmentViews[layer] = CreateImageView(image, desc.Format, VkImageViewType.Image2D, new SubresourceRange(0, 1, layer, 1));
+        }
+
+        var slot = _textures.Add(new VulkanTexture(image, allocation, attachmentViews, desc));
         var handle = new TextureHandle(slot.Index, slot.Generation);
         _ownedTextures.Add(handle);
         return handle;
@@ -223,7 +228,9 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     /// <inheritdoc />
     public BindlessIndex CreateShaderResourceView(TextureHandle texture, TextureViewDesc view)
     {
-        var imageView = CreateImageView(Resolve(texture).Image, view);
+        var resolved = Resolve(texture);
+        TextureViewDescValidator.ValidateShaderResource(resolved.Desc, view);
+        var imageView = CreateImageView(resolved.Image, view);
         var index = _descriptors.Allocate();
         _bindingModel.WriteSampledImage(index, imageView);
         _views.Add(index, imageView);
@@ -233,7 +240,9 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     /// <inheritdoc />
     public BindlessIndex CreateUnorderedAccessView(TextureHandle texture, TextureViewDesc view)
     {
-        var imageView = CreateImageView(Resolve(texture).Image, view);
+        var resolved = Resolve(texture);
+        TextureViewDescValidator.ValidateUnorderedAccess(resolved.Desc, view);
+        var imageView = CreateImageView(resolved.Image, view);
         var index = _descriptors.Allocate();
         _bindingModel.WriteStorageImage(index, imageView);
         _views.Add(index, imageView);
@@ -435,11 +444,11 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     /// <summary>
     /// Wraps a swapchain image in a texture handle with a color attachment view.
     /// </summary>
-    internal TextureHandle AddSwapchainImage(VkImage image)
+    internal TextureHandle AddSwapchainImage(VkImage image, TextureDesc desc)
     {
         NameObject(new VkDebugUtilsObjectNameInfoEXT { objectType = VkObjectType.Image, objectHandle = image.Handle }, "Swapchain image");
-        var view = CreateImageView(image, new TextureViewDesc(Format.Bgra8Unorm, 0, 1));
-        var slot = _textures.Add(new VulkanTexture(image, VmaAllocation.Null, view, Format.Bgra8Unorm));
+        var view = CreateImageView(image, desc.Format, VkImageViewType.Image2D, new SubresourceRange(0, 1));
+        var slot = _textures.Add(new VulkanTexture(image, VmaAllocation.Null, [view], desc));
         return new TextureHandle(slot.Index, slot.Generation);
     }
 
@@ -449,7 +458,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     internal void RemoveSwapchainImage(TextureHandle texture)
     {
         var removed = _textures.Remove(new PoolSlot(texture.Index, texture.Generation));
-        _api.vkDestroyImageView(removed.AttachmentView);
+        DestroyAttachmentViews(removed);
     }
 
     /// <summary>
@@ -668,6 +677,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         };
         var features = new VkPhysicalDeviceFeatures2 { pNext = &vulkan12 };
         features.features.samplerAnisotropy = true;
+        features.features.depthClamp = true;
         features.features.shaderStorageImageReadWithoutFormat = true;
         features.features.shaderStorageImageWriteWithoutFormat = true;
 
@@ -831,17 +841,37 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         return handle;
     }
 
-    private VkImageView CreateImageView(VkImage image, TextureViewDesc view)
+    private VkImageView CreateImageView(VkImage image, TextureViewDesc view) =>
+        CreateImageView(
+            image,
+            view.Format,
+            VulkanFormats.ToVk(view.Dimension),
+            new SubresourceRange(view.MostDetailedMip, view.MipCount, view.FirstLayer, view.LayerCount));
+
+    private VkImageView CreateImageView(VkImage image, Format format, VkImageViewType viewType, SubresourceRange range)
     {
         var viewInfo = new VkImageViewCreateInfo
         {
             image = image,
-            viewType = VkImageViewType.Image2D,
-            format = VulkanFormats.ToVk(view.Format),
-            subresourceRange = new VkImageSubresourceRange(VulkanFormats.ToAspect(view.Format), (uint)view.MostDetailedMip, (uint)view.MipCount, 0, 1)
+            viewType = viewType,
+            format = VulkanFormats.ToVk(format),
+            subresourceRange = new VkImageSubresourceRange(
+                VulkanFormats.ToAspect(format),
+                (uint)range.FirstMip,
+                (uint)range.MipCount,
+                (uint)range.FirstLayer,
+                (uint)range.LayerCount)
         };
         _api.vkCreateImageView(&viewInfo, null, out var imageView).Check();
         return imageView;
+    }
+
+    private void DestroyAttachmentViews(VulkanTexture texture)
+    {
+        foreach (var view in texture.AttachmentViews)
+        {
+            _api.vkDestroyImageView(view);
+        }
     }
 
     private void MakeWritesHostVisible(VkCommandBuffer commands)
@@ -886,11 +916,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
 
     private void DestroyTexture(VulkanTexture texture)
     {
-        if (texture.AttachmentView.IsNotNull)
-        {
-            _api.vkDestroyImageView(texture.AttachmentView);
-        }
-
+        DestroyAttachmentViews(texture);
         vmaDestroyImage(_allocator, texture.Image, texture.Allocation);
     }
 
