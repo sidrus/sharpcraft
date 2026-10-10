@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using SharpCraft.Client;
+using SharpCraft.Client.Rendering;
 using SharpCraft.Engine;
 using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Commands;
@@ -30,6 +31,17 @@ using var loggerFactory = LoggerFactory.Create(builder =>
 });
 
 var logger = loggerFactory.CreateLogger<Program>();
+
+RendererChoice rendererChoice;
+try
+{
+    rendererChoice = RendererArguments.Parse(args);
+}
+catch (ArgumentException e)
+{
+    ProgramLog.InvalidRendererArgument(logger, e);
+    return;
+}
 
 // SDK Initialization
 var assets = new Registry<TextureData>();
@@ -98,6 +110,13 @@ var world = new World(generator, seed, blocks);
 await world.GenerateAsync(32, Vector3.Zero);
 ProgramLog.WorldGenerationComplete(logger);
 
+if (rendererChoice is not RendererChoice.LegacyGl)
+{
+    ProgramLog.RhiRendererUnavailable(logger, rendererChoice);
+    SteamClient.Shutdown();
+    return;
+}
+
 // Window & Game Initialization
 var contextFlags = ContextFlags.ForwardCompatible;
 #if DEBUG
@@ -116,7 +135,8 @@ var opts = WindowOptions.Default with
 
 ProgramLog.CreatingWindow(logger);
 using var window = Window.Create(opts);
-using var game = new Game(window, world, loggerFactory, sdk, modLoader);
+var session = new GameSession(window, world, sdk, modLoader);
+using var game = new Game(session, new LegacyGlGameRenderer(session));
 
 // Game Loop
 ProgramLog.EnteringGameLoop(logger);

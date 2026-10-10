@@ -1,26 +1,14 @@
-﻿using SharpCraft.Client.Controllers;
 using SharpCraft.Client.Input;
 using SharpCraft.Client.UI.Chat;
-using SharpCraft.Engine.Rendering.Chunks;
-using SharpCraft.Engine.Rendering.Lighting;
-using SharpCraft.Engine.Rendering.PostProcessing;
 using SharpCraft.Engine.UI;
-using SharpCraft.Engine.Universe;
-using SharpCraft.Sdk;
-using SharpCraft.Sdk.Diagnostics;
 using SharpCraft.Sdk.Lifecycle;
 using SharpCraft.Sdk.UI;
 using Silk.NET.Input;
-using Silk.NET.OpenGL;
-using Silk.NET.OpenGL.Extensions.ImGui;
-using Silk.NET.Windowing;
 
 namespace SharpCraft.Client.UI;
 
 public sealed class HudManager : ILifecycle, IDisposable
 {
-    private readonly ImGuiController _controller;
-    private readonly IWindow _window;
     private readonly IInputContext _input;
     private bool _disposed;
     private readonly HudRegistry _registry;
@@ -29,20 +17,12 @@ public sealed class HudManager : ILifecycle, IDisposable
 
     private IReadOnlyList<IHud> Huds => _registry.RegisteredHuds;
 
-    public IGraphicsSettings Settings
-    {
-        get;
-    }
-
     public ChatHud? Chat => GetHud<ChatHud>();
 
-    public HudManager(GL gl, IWindow window, IInputContext input, HudRegistry registry, IGraphicsSettings settings)
+    public HudManager(IInputContext input, HudRegistry registry)
     {
-        _window = window;
         _input = input;
         _registry = registry;
-        Settings = settings;
-        _controller = new ImGuiController(gl, window, input);
         _gui = new ImGuiGui();
         input.Keyboards[0].KeyUp += OnKeyUp;
     }
@@ -144,63 +124,21 @@ public sealed class HudManager : ILifecycle, IDisposable
 
     public void OnUpdate(double deltaTime)
     {
-        _window.VSync = Settings.VSync;
-        if (!Settings.VSync)
-        {
-            _window.FramesPerSecond = 0;
-            _window.UpdatesPerSecond = 0;
-        }
-
         foreach (var hud in Huds)
         {
             hud.OnUpdate(deltaTime);
         }
     }
 
-    private World? _world;
-    private LocalPlayerController? _player;
-    private ChunkMeshManager? _meshManager;
-    private LightingSystem? _lighting;
-    private PostProcessingRenderer? _postProcessing;
-    private ISharpCraftSdk? _sdk;
-    private IEnumerable<IMod>? _mods;
-    private IAvatarProvider? _avatar;
-    private IDiagnosticsProvider? _diagnostics;
-
-    public void SetContext(World world, LocalPlayerController? player, ChunkMeshManager? meshManager, LightingSystem? lighting, PostProcessingRenderer? postProcessing, ISharpCraftSdk? sdk = null, IEnumerable<IMod>? mods = null, IAvatarProvider? avatar = null, IDiagnosticsProvider? diagnostics = null)
+    /// <summary>
+    /// Draws every registered HUD into the current ImGui frame, in registration order.
+    /// </summary>
+    public void Draw(double deltaTime, IHudContext context)
     {
-        _world = world;
-        _player = player;
-        _meshManager = meshManager;
-        _lighting = lighting;
-        _postProcessing = postProcessing;
-        _sdk = sdk;
-        _mods = mods;
-        _avatar = avatar;
-        _diagnostics = diagnostics;
-    }
-
-    public void OnRender(double deltaTime)
-    {
-        if (_world == null || _sdk == null || _mods == null)
-        {
-            return;
-        }
-
-        _controller.Update((float)deltaTime);
-
-        var context = new HudContext(_player, _meshManager, _lighting, _postProcessing, _sdk, _mods, _avatar, _diagnostics);
         foreach (var hud in Huds)
         {
             hud.Draw(deltaTime, _gui, context);
         }
-        _controller.Render();
-    }
-
-    public void Render(float deltaTime, World world, LocalPlayerController? player, ChunkMeshManager? meshManager, LightingSystem? lighting, PostProcessingRenderer? postProcessing, ISharpCraftSdk? sdk = null, IEnumerable<IMod>? mods = null, IAvatarProvider? avatar = null, IDiagnosticsProvider? diagnostics = null)
-    {
-        SetContext(world, player, meshManager, lighting, postProcessing, sdk, mods, avatar, diagnostics);
-        OnRender(deltaTime);
     }
 
     public void OnDestroy()
@@ -225,8 +163,6 @@ public sealed class HudManager : ILifecycle, IDisposable
                 {
                     disposableHud.Dispose();
                 }
-
-                _controller.Dispose();
             }
 
             _disposed = true;
