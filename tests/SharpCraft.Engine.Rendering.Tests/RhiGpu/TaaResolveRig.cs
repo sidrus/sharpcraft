@@ -141,7 +141,8 @@ public sealed class TaaResolveRig : IDisposable
                 pass.WriteDepth(depth, LoadOp.Clear);
             },
             _ => { });
-        var scene = new ScenePass(graph, _pipelines, FrameConstantsUpload.Write(_device, context, new FrameLighting(null, null, null)), context);
+        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), context.Camera.ViewProjection));
+        var scene = new ScenePass(graph, _pipelines, frameConstants, context);
         var resolved = TaaGraphPass.Add(scene, new TaaDraw(current, depth, History, Matrix4x4.Identity));
         var target = graph.ImportTexture("Readback", output.Handle, output.Desc, _undefined, _copySource);
         graph.AddPass(

@@ -17,12 +17,11 @@ public static class FrameConstantsUpload
     private static readonly Vector3 _fallbackSunDirection = -Vector3.UnitY;
 
     /// <summary>
-    /// Allocates a constant-buffer-aligned upload allocation and fills it from the render context and the frame's lighting.
+    /// Writes the constants into a constant-buffer-aligned upload allocation.
     /// Call between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
     /// </summary>
-    public static UploadAllocation Write(IGpuDevice device, RenderContext context, FrameLighting lighting)
+    public static UploadAllocation Write(IGpuDevice device, in FrameConstants constants)
     {
-        var constants = Create(context, lighting);
         var allocation = device.AllocateUpload(Marshal.SizeOf<FrameConstants>(), ConstantBufferAlignment);
         MemoryMarshal.Write(allocation.Span, in constants);
         return allocation;
@@ -31,15 +30,18 @@ public static class FrameConstantsUpload
     /// <summary>
     /// Returns the frame constants for the render context and the frame's lighting.
     /// </summary>
-    public static FrameConstants Create(RenderContext context, FrameLighting lighting)
+    /// <param name="context">The frame's render context.</param>
+    /// <param name="lighting">The frame-wide lighting resources.</param>
+    /// <param name="viewProjection">The view-projection the frame's geometry is drawn with, jittered when temporal antialiasing is on.</param>
+    public static FrameConstants Create(RenderContext context, FrameLighting lighting, Matrix4x4 viewProjection)
     {
         var camera = context.Camera;
         var sun = context.Lighting.Sun;
-        Matrix4x4.Invert(camera.ViewProjection, out var inverseViewProjection);
+        Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
         var screenSize = new Vector2(camera.ScreenWidth, camera.ScreenHeight);
         var constants = new FrameConstants
         {
-            ViewProjection = camera.ViewProjection,
+            ViewProjection = viewProjection,
             InverseViewProjection = inverseViewProjection,
             View = camera.View,
             CameraPosition = camera.CameraPosition,

@@ -45,7 +45,7 @@ public sealed class SceneRenderer(
         GpuChunkMesh[] meshes = [.. chunks.Meshes];
         var clusterViews = clusters.AddPass(graph, new LightClusterFrame(context.Camera.View, context.Camera.Projection, context.Lighting.PointLights ?? []));
         var shadows = SunShadowCascades.Compute(context) is { } cascades ? new ShadowLighting(cascades, shadowMap.View) : null;
-        var frameConstants = FrameConstantsUpload.Write(device, context, new FrameLighting(shadows, _ibl, clusterViews));
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(shadows, _ibl, clusterViews), context.Camera.ViewProjection));
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         TextureRef? shadowRef = shadows is null ? null : ShadowGraphPass.Add(scene, new ShadowDraw(shadowMap, shadows.Cascades, meshes, uploaded));
         var targets = SkyGraphPass.Add(scene);
