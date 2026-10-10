@@ -10,8 +10,6 @@ namespace SharpCraft.Engine.Rendering.Gpu;
 /// <param name="device">The device that owns the textures and the upload ring.</param>
 public sealed class TextureUploader(IGpuDevice device)
 {
-    private const int PlacementAlignment = 512;
-
     private static readonly SubresourceRange _firstMip = new(0, 1);
     private static readonly TextureViewDesc _view = new(RhiFormat.Rgba8Unorm, 0, 1);
 
@@ -30,7 +28,7 @@ public sealed class TextureUploader(IGpuDevice device)
 
         var rowBytes = image.Width * 4;
         var rowPitch = TextureCopy.RowPitch(RhiFormat.Rgba8Unorm, image.Width);
-        var upload = device.AllocateUpload(rowPitch * image.Height, PlacementAlignment);
+        var upload = device.AllocateUpload(rowPitch * image.Height, TextureCopy.PlacementAlignment);
         for (var row = 0; row < image.Height; row++)
         {
             image.Pixels

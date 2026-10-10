@@ -17,8 +17,15 @@ internal static class VulkanFormats
         Format.Bgra8Unorm => VkFormat.B8G8R8A8Unorm,
         Format.Rgba16Float => VkFormat.R16G16B16A16Sfloat,
         Format.Rgba32Float => VkFormat.R32G32B32A32Sfloat,
+        Format.D32Float => VkFormat.D32Sfloat,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
     };
+
+    /// <summary>
+    /// Returns the image aspect a format's views, barriers, and copies address.
+    /// </summary>
+    public static VkImageAspectFlags ToAspect(Format format) =>
+        format == Format.D32Float ? VkImageAspectFlags.Depth : VkImageAspectFlags.Color;
 
     /// <summary>
     /// Returns the Vulkan image usage for an RHI texture usage.

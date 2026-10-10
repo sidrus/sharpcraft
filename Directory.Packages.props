@@ -42,6 +42,7 @@
         <PackageVersion Include="NSubstitute" Version="6.0.0" />
         <PackageVersion Include="Stride.Dependencies.Lavapipe" Version="2026.5.30" />
         <PackageVersion Include="xunit" Version="2.9.3" />
+        <PackageVersion Include="xunit.extensibility.execution" Version="2.9.3" />
         <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     </ItemGroup>
 

@@ -40,7 +40,7 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
         var imageBarriers = new VkImageMemoryBarrier2[textures.Length];
         for (var index = 0; index < textures.Length; index++)
         {
-            imageBarriers[index] = VulkanBarriers.ToVk(textures[index], device.Resolve(textures[index].Texture).Image);
+            imageBarriers[index] = VulkanBarriers.ToVk(textures[index], device.Resolve(textures[index].Texture));
         }
 
         fixed (VkMemoryBarrier2* memoryPointer = memoryBarriers)
@@ -225,7 +225,7 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
     {
         bufferRowLength = (uint)(TextureCopy.RowPitch(format, region.Width) / TextureCopy.BytesPerPixel(format)),
         bufferImageHeight = 0,
-        imageSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, (uint)region.MipLevel, 0, 1),
+        imageSubresource = new VkImageSubresourceLayers(VulkanFormats.ToAspect(format), (uint)region.MipLevel, 0, 1),
         imageOffset = new VkOffset3D(region.X, region.Y, 0),
         imageExtent = new VkExtent3D((uint)region.Width, (uint)region.Height, 1)
     };

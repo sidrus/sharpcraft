@@ -23,6 +23,10 @@ public sealed partial class D3D12Device : IGpuDevice
 
     private static readonly BlendDescription _alphaBlend = new(Blend.SourceAlpha, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha);
     private static readonly RasterizerDescription _cullBack = RasterizerDescription.CullNone with { CullMode = NativeCullMode.Back };
+    private static readonly InfoQueueFilter _ignoredMessages = new()
+    {
+        DenyList = new InfoQueueFilterDescription { Ids = [MessageId.ClearRenderTargetViewMismatchingClearValue] }
+    };
 
     private readonly D3D12NativeDevice _native;
     private readonly ILogger _logger;
@@ -445,6 +449,7 @@ public sealed partial class D3D12Device : IGpuDevice
             return null;
         }
 
+        infoQueue.PushStorageFilter(_ignoredMessages);
         infoQueue.RegisterMessageCallback(_messageCallback, MessageCallbackFlags.FlagNone);
         return infoQueue;
     }

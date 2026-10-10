@@ -11,13 +11,18 @@ public static class TextureCopy
     public const int RowPitchAlignment = 256;
 
     /// <summary>
+    /// The byte alignment of a buffer offset that a copy into a texture starts from.
+    /// </summary>
+    public const int PlacementAlignment = 512;
+
+    /// <summary>
     /// Returns the size of one texel.
     /// </summary>
     /// <param name="format">The texel format.</param>
     /// <returns>The texel size in bytes.</returns>
     public static int BytesPerPixel(Format format) => format switch
     {
-        Format.Rgba8Unorm or Format.Rgba8UnormSrgb or Format.Bgra8Unorm => 4,
+        Format.Rgba8Unorm or Format.Rgba8UnormSrgb or Format.Bgra8Unorm or Format.D32Float => 4,
         Format.Rgba16Float => 8,
         Format.Rgba32Float => 16,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
