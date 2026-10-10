@@ -35,6 +35,7 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             var useSsao = settings.UseSsao;
             var ssaoRadius = settings.SsaoRadius;
             var ssaoIntensity = settings.SsaoIntensity;
+            var useSkyVisibility = settings.UseSkyVisibility;
             var useSsr = settings.UseSsr;
             var useContactShadows = settings.UseContactShadows;
             var vSync = settings.VSync;
@@ -59,6 +60,7 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
                 gui.Checkbox("Enable SSAO (Ambient Occlusion)", ref useSsao);
                 gui.SliderFloat("SSAO Radius", ref ssaoRadius, 0.2f, 4.0f);
                 gui.SliderFloat("SSAO Intensity", ref ssaoIntensity, 0.0f, 8.0f);
+                gui.Checkbox("Sky visibility", ref useSkyVisibility);
                 gui.Checkbox("Enable SSR (Water Reflections)", ref useSsr);
                 gui.Checkbox("Enable Contact Shadows", ref useContactShadows);
                 gui.SliderInt("Max Point Lights", ref maxPointLights, 1, 256);
@@ -90,6 +92,7 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             settings.UseSsao = useSsao;
             settings.SsaoRadius = ssaoRadius;
             settings.SsaoIntensity = ssaoIntensity;
+            settings.UseSkyVisibility = useSkyVisibility;
             settings.UseSsr = useSsr;
             settings.UseContactShadows = useContactShadows;
             settings.VSync = vSync;

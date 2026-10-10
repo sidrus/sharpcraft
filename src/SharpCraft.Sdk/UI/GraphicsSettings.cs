@@ -29,6 +29,7 @@ public sealed class GraphicsSettings : IGraphicsSettings
     public bool UseSsao { get; set; } = true;
     public float SsaoRadius { get; set; } = 1.5f;
     public float SsaoIntensity { get; set; } = 2.5f;
+    public bool UseSkyVisibility { get; set; } = true;
     public bool UseSsr { get; set; } = true;
     public bool UseContactShadows { get; set; } = true;
 
