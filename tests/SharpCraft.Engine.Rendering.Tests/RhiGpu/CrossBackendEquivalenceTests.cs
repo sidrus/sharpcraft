@@ -18,7 +18,7 @@ public class CrossBackendEquivalenceTests(GpuDeviceFixture fixture, ITestOutputH
     private const float MinNoonSkyBlueToRed = 2.0f;
     private const float MinNoonToDawnLuminance = 100.0f;
     private const float MinDawnToNightLuminance = 30.0f;
-    private const float MinNoonSkyToCaveCeilingLuminance = 5.0f;
+    private const float MinNoonSkyToCaveCeilingLuminance = 8.0f;
     private const float MinUnderwaterBlueToRed = 3.0f;
 
     private static readonly Vector3 _lumaWeights = new(0.2126f, 0.7152f, 0.0722f);
