@@ -6,6 +6,7 @@
 #include "Common/Ibl.hlsli"
 #include "Common/LabPbr.hlsli"
 #include "Common/Parallax.hlsli"
+#include "Common/Prepass.hlsli"
 #include "Common/SkyVisibility.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/TerrainConstants.hlsli"
@@ -48,6 +49,23 @@ struct TerrainUv
     float2 Uv;
 };
 
+struct TerrainFrame
+{
+    float3 Normal;
+    float3 Tangent;
+    float3 Bitangent;
+};
+
+struct TerrainSurface
+{
+    float3 Normal;
+    float PerceptualRoughness;
+    float AmbientOcclusion;
+    float3 F0;
+    float Metallic;
+    float Emission;
+};
+
 TerrainVaryings VSMain(uint vertexId : SV_VertexID)
 {
     ByteAddressBuffer vertices = ResourceDescriptorHeap[g_Terrain.VertexBufferIndex];
@@ -73,13 +91,6 @@ TerrainUv DecodeTerrainUv(float2 encoded)
     decoded.Layer = floor(encoded.x * 0.5 + 0.25);
     decoded.Uv = float2(encoded.x - 2.0 * decoded.Layer, encoded.y);
     return decoded;
-}
-
-float4 SampleBlockArray(uint arrayIndex, float layer, float2 uv)
-{
-    Texture2DArray<float4> blockArray = ResourceDescriptorHeap[arrayIndex];
-    SamplerState anisotropicWrap = SamplerDescriptorHeap[SamplerAnisotropicWrap];
-    return blockArray.Sample(anisotropicWrap, float3(uv, layer));
 }
 
 float3 AmbientFallback(float3 albedo, float ao)
@@ -145,20 +156,76 @@ float3 ClusteredPointLights(float4 position, float3 worldPosition, float3 v, flo
     return lo;
 }
 
-void PSDepthPrepass(TerrainVaryings input)
-{
-    TerrainUv surface = DecodeTerrainUv(input.TexCoord);
-    if (SampleBlockArray(g_Terrain.AlbedoIndex, surface.Layer, surface.Uv).a < AlphaCutoff)
-    {
-        discard;
-    }
-}
-
 float4 SampleBlockArrayGrad(uint arrayIndex, float layer, float2 uv, float2 uvDx, float2 uvDy)
 {
     Texture2DArray<float4> blockArray = ResourceDescriptorHeap[arrayIndex];
     SamplerState anisotropicWrap = SamplerDescriptorHeap[SamplerAnisotropicWrap];
     return blockArray.SampleGrad(anisotropicWrap, float3(uv, layer), uvDx, uvDy);
+}
+
+TerrainSurface EvaluateTerrainSurface(TerrainUv surface, float2 uvDx, float2 uvDy, TerrainFrame frame, float3 albedo)
+{
+    uint flags = g_Terrain.MaterialFlags;
+
+    TerrainSurface result;
+    result.Normal = frame.Normal;
+    result.AmbientOcclusion = 1.0;
+    if ((flags & (MaterialNormalMap | MaterialAmbientOcclusionMap)) != 0)
+    {
+        LabPbrNormal decoded = DecodeLabPbrNormal(SampleBlockArrayGrad(g_Terrain.NormalIndex, surface.Layer, surface.Uv, uvDx, uvDy));
+        if ((flags & MaterialNormalMap) != 0)
+        {
+            float3 tangentNormal = decoded.Normal;
+            tangentNormal.xy *= g_Terrain.NormalStrength;
+            tangentNormal = normalize(tangentNormal);
+            result.Normal = normalize(frame.Tangent * tangentNormal.x + frame.Bitangent * tangentNormal.y + frame.Normal * tangentNormal.z);
+        }
+
+        if ((flags & MaterialAmbientOcclusionMap) != 0)
+        {
+            result.AmbientOcclusion = saturate(lerp(1.0, decoded.AmbientOcclusion, g_Terrain.AmbientOcclusionStrength));
+        }
+    }
+
+    float roughness = DefaultRoughness;
+    result.F0 = DefaultF0.xxx;
+    result.Metallic = 0.0;
+    result.Emission = 0.0;
+    if ((flags & MaterialSpecularMap) != 0)
+    {
+        LabPbrSpecular specular = DecodeLabPbrSpecular(SampleBlockArrayGrad(g_Terrain.SpecularIndex, surface.Layer, surface.Uv, uvDx, uvDy), albedo);
+        roughness = specular.PerceptualRoughness;
+        result.F0 = specular.F0;
+        result.Metallic = specular.Metallic;
+        result.Emission = specular.Emission;
+    }
+
+    result.PerceptualRoughness = SpecularAntiAliasing(result.Normal, clamp(roughness, MinRoughness, 1.0));
+    return result;
+}
+
+TerrainFrame CreateTerrainFrame(TerrainVaryings input, float2 uv)
+{
+    TerrainFrame frame;
+    frame.Normal = normalize(input.Normal);
+    CalculateCotangentFrame(frame.Normal, input.WorldPosition, uv, frame.Tangent, frame.Bitangent);
+    return frame;
+}
+
+PrepassOutput PSDepthPrepass(TerrainVaryings input)
+{
+    TerrainUv surface = DecodeTerrainUv(input.TexCoord);
+    float2 uvDx = ddx(surface.Uv);
+    float2 uvDy = ddy(surface.Uv);
+    float4 albedo = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, surface.Layer, surface.Uv, uvDx, uvDy);
+    TerrainSurface material = EvaluateTerrainSurface(surface, uvDx, uvDy, CreateTerrainFrame(input, surface.Uv), albedo.rgb);
+    float2 velocity = CalculateVelocity(input.WorldPosition, g_Frame.UnjitteredViewProjection, g_Frame.PreviousViewProjection);
+    if (albedo.a < AlphaCutoff)
+    {
+        discard;
+    }
+
+    return CreatePrepassOutput(material.Normal, material.PerceptualRoughness, velocity);
 }
 
 float2 TraceTerrainParallax(TerrainUv surface, float3 v, float3 tangent, float3 bitangent, float3 normal)
@@ -185,53 +252,24 @@ float4 PSMain(TerrainVaryings input) : SV_Target
     float alpha = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, surface.Layer, surface.Uv, uvDx, uvDy).a;
     uint flags = g_Terrain.MaterialFlags;
 
-    float3 geometricNormal = normalize(input.Normal);
-    float3 tangent;
-    float3 bitangent;
-    CalculateCotangentFrame(geometricNormal, input.WorldPosition, surface.Uv, tangent, bitangent);
+    TerrainFrame frame = CreateTerrainFrame(input, surface.Uv);
+    float3 geometricNormal = frame.Normal;
     float3 v = normalize(g_Frame.CameraPosition - input.WorldPosition);
 
-    float2 uv = surface.Uv;
+    TerrainUv shifted = surface;
     if ((flags & MaterialParallax) != 0)
     {
-        uv = TraceTerrainParallax(surface, v, tangent, bitangent, geometricNormal);
+        shifted.Uv = TraceTerrainParallax(surface, v, frame.Tangent, frame.Bitangent, geometricNormal);
     }
 
-    float3 albedo = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, surface.Layer, uv, uvDx, uvDy).rgb;
-
-    float3 n = geometricNormal;
-    float ao = 1.0;
-    if ((flags & (MaterialNormalMap | MaterialAmbientOcclusionMap)) != 0)
-    {
-        LabPbrNormal decoded = DecodeLabPbrNormal(SampleBlockArrayGrad(g_Terrain.NormalIndex, surface.Layer, uv, uvDx, uvDy));
-        if ((flags & MaterialNormalMap) != 0)
-        {
-            float3 tangentNormal = decoded.Normal;
-            tangentNormal.xy *= g_Terrain.NormalStrength;
-            tangentNormal = normalize(tangentNormal);
-            n = normalize(tangent * tangentNormal.x + bitangent * tangentNormal.y + geometricNormal * tangentNormal.z);
-        }
-
-        if ((flags & MaterialAmbientOcclusionMap) != 0)
-        {
-            ao = saturate(lerp(1.0, decoded.AmbientOcclusion, g_Terrain.AmbientOcclusionStrength));
-        }
-    }
-
-    float roughness = DefaultRoughness;
-    float3 f0 = DefaultF0.xxx;
-    float metallic = 0.0;
-    float emission = 0.0;
-    if ((flags & MaterialSpecularMap) != 0)
-    {
-        LabPbrSpecular specular = DecodeLabPbrSpecular(SampleBlockArrayGrad(g_Terrain.SpecularIndex, surface.Layer, uv, uvDx, uvDy), albedo);
-        roughness = specular.PerceptualRoughness;
-        f0 = specular.F0;
-        metallic = specular.Metallic;
-        emission = specular.Emission;
-    }
-
-    roughness = SpecularAntiAliasing(n, clamp(roughness, MinRoughness, 1.0));
+    float3 albedo = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, shifted.Layer, shifted.Uv, uvDx, uvDy).rgb;
+    TerrainSurface material = EvaluateTerrainSurface(shifted, uvDx, uvDy, frame, albedo);
+    float3 n = material.Normal;
+    float roughness = material.PerceptualRoughness;
+    float ao = material.AmbientOcclusion;
+    float3 f0 = material.F0;
+    float metallic = material.Metallic;
+    float emission = material.Emission;
 
     float3 sunRadiance = g_Frame.SunColor * g_Frame.SunIlluminance;
     float3 lo = float3(0.0, 0.0, 0.0);

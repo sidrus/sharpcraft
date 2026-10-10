@@ -32,11 +32,6 @@ float3 ViewPositionFromDepth(float2 uv, float depth)
     return mul(float4(world.xyz / world.w, 1.0), g_Frame.View).xyz;
 }
 
-float3 ViewPositionAt(Texture2D<float> depth, float2 uv)
-{
-    return ViewPositionFromDepth(uv, ReadDepth(depth, uv));
-}
-
 float PSMain(FullscreenVaryings input) : SV_Target
 {
     Texture2D<float> depthTexture = ResourceDescriptorHeap[g_Gtao.DepthIndex];
@@ -48,19 +43,9 @@ float PSMain(FullscreenVaryings input) : SV_Target
     }
 
     float3 p = ViewPositionFromDepth(uv, depth);
-    float2 texelX = float2(g_Gtao.TexelSize.x, 0.0);
-    float2 texelY = float2(0.0, g_Gtao.TexelSize.y);
-    float3 right = ViewPositionAt(depthTexture, uv + texelX);
-    float3 left = ViewPositionAt(depthTexture, uv - texelX);
-    float3 below = ViewPositionAt(depthTexture, uv + texelY);
-    float3 above = ViewPositionAt(depthTexture, uv - texelY);
-    float3 ddx = abs(right.z - p.z) < abs(p.z - left.z) ? right - p : p - left;
-    float3 ddy = abs(below.z - p.z) < abs(p.z - above.z) ? below - p : p - above;
-    float3 normal = normalize(cross(ddx, ddy));
-    if (dot(normal, p) > 0.0)
-    {
-        normal = -normal;
-    }
+    Texture2D<float4> normalRoughness = ResourceDescriptorHeap[g_Gtao.NormalRoughnessIndex];
+    float3 worldNormal = normalRoughness.Load(int3(input.Position.xy, 0)).xyz;
+    float3 normal = normalize(mul(float4(worldNormal, 0.0), g_Frame.View).xyz);
 
     float2 radiusUv = min(g_Gtao.Radius * 0.5 * g_Gtao.ProjectionScale / max(-p.z, 1e-3), GtaoMaxRadiusUv);
     float rotation = (GtaoHash(input.Position.xy) + g_Gtao.FrameJitter) * TWO_PI;

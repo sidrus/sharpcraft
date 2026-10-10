@@ -16,6 +16,8 @@ public static class TerrainGraphPass
     private const uint ScreenOcclusionFlag = 16;
     private const float LabPbrParallaxDepth = 0.25f;
 
+    internal const uint SurfaceFlags = NormalMapFlag | AmbientOcclusionMapFlag | SpecularMapFlag;
+
     private static readonly GraphicsPipelineKey _pipeline = new(
         "terrain_vs",
         "terrain_ps",
@@ -97,7 +99,7 @@ public static class TerrainGraphPass
             });
     }
 
-    private static TerrainConstants CreateMaterialConstants(PbrSettings pbr, TerrainMaterials materials) => new()
+    internal static TerrainConstants CreateMaterialConstants(PbrSettings pbr, TerrainMaterials materials) => new()
     {
         AlbedoIndex = materials.Albedo.Value,
         NormalIndex = materials.Normal.Value,

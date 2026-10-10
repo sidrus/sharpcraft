@@ -1,5 +1,6 @@
 #include "Common/Bindless.hlsli"
 #include "Common/Math.hlsli"
+#include "Common/Prepass.hlsli"
 #include "Common/Samplers.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/StaticMeshConstants.hlsli"
@@ -18,11 +19,14 @@ static const float StaticMeshGlowStart = 0.58;
 static const float StaticMeshGlowEnd = 0.85;
 static const float StaticMeshGlowStrength = 4.0;
 
+static const float StaticMeshRoughness = 0.7;
+
 struct StaticMeshVaryings
 {
     float4 Position : SV_Position;
     float3 Normal : TEXCOORD0;
     float2 TexCoord : TEXCOORD1;
+    float3 WorldPosition : TEXCOORD2;
 };
 
 StaticMeshVaryings VSMain(uint vertexId : SV_VertexID)
@@ -34,18 +38,26 @@ StaticMeshVaryings VSMain(uint vertexId : SV_VertexID)
     float2 uv = asfloat(vertices.Load2(offset + StaticMeshUvByteOffset));
     float3 normal = asfloat(vertices.Load3(offset + StaticMeshNormalByteOffset));
 
+    float3 worldPosition = position + g_StaticMesh.Position;
+
     StaticMeshVaryings output;
-    output.Position = mul(float4(position + g_StaticMesh.Position, 1.0), g_Frame.ViewProjection);
+    output.Position = mul(float4(worldPosition, 1.0), g_Frame.ViewProjection);
     output.Normal = normalize(normal);
     output.TexCoord = uv;
+    output.WorldPosition = worldPosition;
     return output;
+}
+
+float4 SampleBaseColor(float2 uv)
+{
+    Texture2D<float4> baseColor = ResourceDescriptorHeap[g_StaticMesh.TextureIndex];
+    SamplerState pointClamp = SamplerDescriptorHeap[SamplerPointClamp];
+    return baseColor.Sample(pointClamp, uv);
 }
 
 float4 PSMain(StaticMeshVaryings input) : SV_Target
 {
-    Texture2D<float4> baseColor = ResourceDescriptorHeap[g_StaticMesh.TextureIndex];
-    SamplerState pointClamp = SamplerDescriptorHeap[SamplerPointClamp];
-    float4 texColor = baseColor.Sample(pointClamp, input.TexCoord);
+    float4 texColor = SampleBaseColor(input.TexCoord);
     if (texColor.a < StaticMeshAlphaCutoff)
     {
         discard;
@@ -63,6 +75,13 @@ float4 PSMain(StaticMeshVaryings input) : SV_Target
     return float4(min(lit + emission, HalfPrecisionSceneCeiling), 1.0);
 }
 
-void PSPrepass(StaticMeshVaryings input)
+PrepassOutput PSPrepass(StaticMeshVaryings input)
 {
+    if (SampleBaseColor(input.TexCoord).a < StaticMeshAlphaCutoff)
+    {
+        discard;
+    }
+
+    float2 velocity = CalculateVelocity(input.WorldPosition, g_Frame.UnjitteredViewProjection, g_Frame.PreviousViewProjection);
+    return CreatePrepassOutput(normalize(input.Normal), StaticMeshRoughness, velocity);
 }

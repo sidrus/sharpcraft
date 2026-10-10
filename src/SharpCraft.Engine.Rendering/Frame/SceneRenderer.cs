@@ -13,7 +13,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
 /// Adds the chunk uploads, occupancy clipmap upload, light clusters, atmosphere LUTs, image-based lighting bake, shadow cascades,
-/// ambient occlusion, sky, terrain with the static meshes, aerial perspective, sun, water, volumetrics, temporal antialiasing,
+/// depth prepass, ambient occlusion, sky, terrain with the static meshes, aerial perspective, sun, water, volumetrics, temporal antialiasing,
 /// auto-exposure, local exposure, bloom, and output transform to a frame's render graph.
 /// </summary>
 /// <param name="device">The device the frame constants are allocated on.</param>
@@ -74,12 +74,8 @@ public sealed class SceneRenderer(
         var atmosphereLuts = AtmosphereLutGraphPass.Add(scene);
         AddIblBake(graph, atmosphereLuts.SkyView);
         TextureRef? shadowRef = shadows is null ? null : ShadowGraphPass.Add(scene, new ShadowDraw(shadowMap, shadows.Cascades, meshes, uploaded));
-        TextureRef? ambientOcclusion = null;
-        if (effects.UseSsao)
-        {
-            var prepassDepth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw(meshes, uploaded, frame.Materials.Albedo));
-            ambientOcclusion = GtaoGraphPass.Add(scene, new GtaoDraw(prepassDepth, frameIndex));
-        }
+        var prepass = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw(meshes, uploaded, frame.Materials, frame.StaticMeshes));
+        TextureRef? ambientOcclusion = effects.UseSsao ? GtaoGraphPass.Add(scene, new GtaoDraw(prepass.Depth, prepass.NormalRoughness, frameIndex)) : null;
 
         var targets = SkyGraphPass.Add(scene, atmosphereLuts);
         TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion, occupancy.Upload));

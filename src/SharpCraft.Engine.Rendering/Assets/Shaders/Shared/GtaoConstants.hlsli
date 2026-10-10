@@ -8,4 +8,5 @@ struct GtaoConstants
     float FrameJitter;
     float2 ProjectionScale;
     float2 TexelSize;
+    uint NormalRoughnessIndex;
 };
