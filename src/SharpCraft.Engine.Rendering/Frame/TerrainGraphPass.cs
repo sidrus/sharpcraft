@@ -11,9 +11,10 @@ public static class TerrainGraphPass
 {
     private const uint NormalMapFlag = 1;
     private const uint AmbientOcclusionMapFlag = 2;
-    private const uint MetallicMapFlag = 4;
-    private const uint RoughnessMapFlag = 8;
+    private const uint SpecularMapFlag = 4;
+    private const uint ParallaxFlag = 8;
     private const uint ScreenOcclusionFlag = 16;
+    private const float LabPbrParallaxDepth = 0.25f;
 
     private static readonly GraphicsPipelineKey _pipeline = new(
         "terrain_vs",
@@ -95,16 +96,13 @@ public static class TerrainGraphPass
     {
         AlbedoIndex = materials.Albedo.Value,
         NormalIndex = materials.Normal.Value,
-        AmbientOcclusionIndex = materials.AmbientOcclusion.Value,
-        MetallicIndex = materials.Metallic.Value,
-        RoughnessIndex = materials.Roughness.Value,
+        SpecularIndex = materials.Specular.Value,
         MaterialFlags = (pbr.UseNormalMap ? NormalMapFlag : 0)
             | (pbr.UseAoMap ? AmbientOcclusionMapFlag : 0)
-            | (pbr.UseMetallicMap ? MetallicMapFlag : 0)
-            | (pbr.UseRoughnessMap ? RoughnessMapFlag : 0),
+            | (pbr.UseSpecularMap ? SpecularMapFlag : 0)
+            | (pbr.UseParallax ? ParallaxFlag : 0),
         NormalStrength = pbr.NormalStrength,
         AmbientOcclusionStrength = pbr.AoMapStrength,
-        MetallicStrength = pbr.MetallicStrength,
-        RoughnessStrength = pbr.RoughnessStrength
+        ParallaxDepth = LabPbrParallaxDepth
     };
 }

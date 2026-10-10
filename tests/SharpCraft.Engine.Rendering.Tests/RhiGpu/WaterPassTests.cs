@@ -204,7 +204,7 @@ public class WaterPassTests
             Size),
         default,
         new SceneLighting(new DirectionalLightData(_sunDirection, Vector3.One, _sunIlluminance), []),
-        new PbrSettings(true, _normalStrength, false, 0.0f, false, 0.0f, false, 0.0f),
+        new PbrSettings(true, _normalStrength, false, 0.0f, false, false),
         default,
         new AtmosphereSettings(1.0f, 1.0f, 1.0f, 0.8f),
         new EffectSettings(false, false, 0.0f, 0.0f, scene.UseSsr, false),

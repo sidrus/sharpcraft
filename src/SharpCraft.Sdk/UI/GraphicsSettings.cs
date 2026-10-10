@@ -22,10 +22,8 @@ public sealed class GraphicsSettings : IGraphicsSettings
     public float NormalStrength { get; set; } = 1.0f;
     public bool UseAoMap { get; set; } = true;
     public float AoMapStrength { get; set; } = 0.8f;
-    public bool UseMetallicMap { get; set; } = true;
-    public float MetallicStrength { get; set; } = 1.0f;
-    public bool UseRoughnessMap { get; set; } = true;
-    public float RoughnessStrength { get; set; } = 1.0f;
+    public bool UseSpecularMap { get; set; } = true;
+    public bool UseParallax { get; set; } = true;
 
     public bool UseIbl { get; set; } = true;
     public bool UseSsao { get; set; } = true;

@@ -84,6 +84,7 @@ float3 EvaluateIbl(
     float3 geometricNormal,
     float3 v,
     float3 albedo,
+    float3 f0,
     float metallic,
     float roughness,
     float ao,
@@ -98,7 +99,6 @@ float3 EvaluateIbl(
     SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
     SamplerState trilinearClamp = SamplerDescriptorHeap[SamplerTrilinearClamp];
 
-    float3 f0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
     float nDotV = max(dot(n, v), 1e-4);
     float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
 

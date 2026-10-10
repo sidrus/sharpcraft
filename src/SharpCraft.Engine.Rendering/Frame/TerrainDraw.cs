@@ -8,7 +8,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// What the terrain pass draws and where.
 /// </summary>
 /// <param name="Targets">The scene color and depth.</param>
-/// <param name="Materials">The block atlas views.</param>
+/// <param name="Materials">The block texture array views.</param>
 /// <param name="Meshes">Every resident chunk mesh, culled against the frustum by the pass.</param>
 /// <param name="Uploads">The buffers this frame's upload pass writes, which the pass waits on.</param>
 /// <param name="Clusters">The frame's clustered light lists, which the pass reads in pixel shading.</param>

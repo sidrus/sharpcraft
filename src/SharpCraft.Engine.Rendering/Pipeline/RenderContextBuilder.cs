@@ -49,8 +49,7 @@ public static class RenderContextBuilder
             Pbr: new PbrSettings(
                 settings.UseNormalMap, settings.NormalStrength,
                 settings.UseAoMap, settings.AoMapStrength,
-                settings.UseMetallicMap, settings.MetallicStrength,
-                settings.UseRoughnessMap, settings.RoughnessStrength),
+                settings.UseSpecularMap, settings.UseParallax),
             Exposure: new ExposureSettings(
                 settings.Exposure, PhysicalCamera.MinEv100, PhysicalCamera.MaxEv100,
                 settings.AutoExposureSpeed, settings.Gamma, settings.LocalExposureStrength),
