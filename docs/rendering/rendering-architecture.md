@@ -24,13 +24,13 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Frames in flight | Two frames in flight, three swapchain buffers. | Lowest latency that keeps the GPU fed. |
 | Device loss | Logged and the game exits. No recovery. | No current requirement for recovery. |
 | RHI namespace | Every RHI type lives in `SharpCraft.Engine.Rhi` in the project root. The RHI defines its own `Rectangle` and `Extent2D`. | The contract carries no Silk.NET, `System.Drawing`, or native type, so backends and tests depend on nothing but the RHI. |
-| Descriptor scope | Descriptors carry only the fields P1 uses. `TextureDimension`, `DepthOrLayers`, primitive topology, depth state, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
+| Descriptor scope | Descriptors carry only the fields P1 uses. `TextureDimension`, `DepthOrLayers`, primitive topology, the depth format and depth state, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
 | Pipeline caching | Pipelines are not cached. A cache keyed by descriptor equality arrives with hot reload. | Nothing creates a pipeline twice until hot reload does. |
 | Timestamps | `WriteTimestamp` joins `ICommandList` in P2 with the GPU timing overlay. | P1 has no consumer for timestamps. |
 | Readback | Readback goes through `MemoryKind.Readback` buffers, `CopyTextureToBuffer`, and the persistent span from `MapBuffer`. | One path serves GPU tests and later CPU-side queries, with no staging API. |
 | Copy row pitch | Every buffer-to-texture and texture-to-buffer copy lays rows out at `TextureCopy.RowPitch`, the row bytes rounded up to 256. | Direct3D 12 requires 256-byte row alignment. Vulkan accepts it, so one layout serves both backends and the readback helpers. |
 | Device creation | Each backend exposes `static Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)` on its device class. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. | The composition root and the GPU test fixture create devices the same way, and the RHI stays free of logging types. |
-| lavapipe packaging | `Stride.Dependencies.Lavapipe` is referenced with `ExcludeAssets="all"` and `GeneratePathProperty`. `SharpCraft.Rendering.TestSupport` copies the `win-x64` and `linux-x64` natives to `runtimes/<rid>/native/` in the output. | The package's `linux-x64-nodmabuf` folder makes NuGet asset resolution raise NETSDK1206, which fails the build under `TreatWarningsAsErrors`. |
+| lavapipe packaging | `SharpCraft.Rendering.TestSupport` copies the lavapipe natives itself instead of taking NuGet's assets. | The package's `linux-x64-nodmabuf` folder makes NuGet asset resolution raise NETSDK1206, which fails the build under `TreatWarningsAsErrors`. |
 
 ## Projects
 
@@ -148,8 +148,6 @@ The surface is passed in `GpuDeviceOptions` because Vulkan must pick a queue fam
 
 ## RHI
 
-One type per file. Every RHI type lives in the `SharpCraft.Engine.Rhi` namespace in the project root.
-
 ### Handles and descriptors
 
 ```csharp
@@ -195,11 +193,11 @@ public sealed record GpuDeviceOptions(GpuAdapterKind Adapter, bool EnableValidat
 | `BufferViewKind` | `Structured`, `Raw` |
 | `GpuDeviceUnavailableReason` | `NoAdapter`, `MissingCapabilities`, `CreationFailed` |
 
-Handles are generation-checked through `HandlePool<T>`, so a released handle is rejected rather than aliasing a new resource. Graphics pipelines are described against formats, not render targets, draw triangle lists, and have no vertex input layout because all geometry is vertex-pulled from structured buffers. Descriptors carry only the fields P1 uses. `TextureDimension`, `DepthOrLayers`, the depth format and depth state, primitive topology, and a full blend description join the descriptors in the phase that first needs them. Pipelines are not cached until hot reload needs a cache keyed by descriptor equality. `Format` starts with the formats the current renderer uses and grows by need.
+Handles are generation-checked through `HandlePool<T>`, so a released handle is rejected rather than aliasing a new resource. Graphics pipelines are described against formats, not render targets, draw triangle lists, and have no vertex input layout because all geometry is vertex-pulled from structured buffers. `Format` starts with the formats the current renderer uses and grows by need.
 
 `UploadAllocation` exposes its mapped bytes through a `Span` property over `CpuAddress` and `Size`. `RawView` is a `ByteAddressBuffer` view of the whole upload ring, so a shader reads an allocation at `RawView` plus `Offset`.
 
-`TextureCopy.RowPitch(format, width)` is the row width in bytes rounded up to `TextureCopy.RowPitchAlignment` (256). Every copy between a buffer and a texture lays rows out at that pitch on both backends. An upload allocation that a copy into a texture starts from is aligned to `TextureCopy.PlacementAlignment` (512), the Direct3D 12 texture placement alignment.
+`TextureCopy.RowPitch(format, width)` is the row width in bytes rounded up to `TextureCopy.RowPitchAlignment` (256). An upload allocation that a copy into a texture starts from is aligned to `TextureCopy.PlacementAlignment` (512), the Direct3D 12 texture placement alignment.
 
 `D32Float` is a sampled depth texture that is filled by copies and read through the `ShadowCompare` sampler. Depth attachments join the descriptors in P3.
 
@@ -319,11 +317,9 @@ public interface IPresentationSurface
 
 `AcquireNextImage` returns the back buffer's `TextureHandle`. Vulkan's acquire and present semaphores stay inside the Vulkan swapchain.
 
-Each backend creates its device through a static factory on its device class, `Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)`. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. A failure throws `GpuDeviceUnavailableException`.
+`CopyTextureToBuffer` writes the region from offset 0, and the CPU reads the readback buffer once the frame's fence has passed. `MapBuffer` serves `Upload` and `Readback` buffers.
 
-Readback goes through a `MemoryKind.Readback` buffer. `CopyTextureToBuffer` writes the region from offset 0 at `TextureCopy.RowPitch`, and the CPU reads it through the persistent span `MapBuffer` returns once the frame's fence has passed. `MapBuffer` serves `Upload` and `Readback` buffers.
-
-`WriteTimestamp` joins `ICommandList` in P2 with the GPU timing overlay. Commands added by later phases (`DrawIndexedIndirectCount` and `DispatchIndirect` in P10, ray tracing in P12) join `ICommandList` when their phase needs them.
+Commands added by later phases (`DrawIndexedIndirectCount` and `DispatchIndirect` in P10, ray tracing in P12) join `ICommandList` when their phase needs them.
 
 ### Frame lifecycle and memory
 
@@ -378,7 +374,7 @@ Each device owns one `ReleaseQueue`. `Retire(completedFenceValue)` removes and r
 
 **Runtime loading.** `Create` gets `ID3D12SDKConfiguration1` through `D3D12GetInterface` and calls `CreateDeviceFactory(619, ".\\D3D12\\")`, a path relative to the executable. The factory carries `DISALLOW_STORING_NEW_DEVICE_AS_SINGLETON`, so every `Create` returns an independent device and the GPU tests can hold several at once. When the configuration interface or the factory is unavailable, the device logs a warning and creates the device through the inbox `D3D12CreateDevice`. The backend's project file copies `D3D12Core.dll` and `d3d12SDKLayers.dll` from the package's `build/native/bin/x64` folder as `Content` into `D3D12\`, and MSBuild carries that content into the output of every project that references the backend, which includes the client and both test projects.
 
-**Adapter and capabilities.** The DXGI factory is created without the DXGI debug flag, because that flag fails on machines without the Graphics Tools feature. `Hardware` takes the first adapter from `EnumAdapterByGpuPreference(HIGH_PERFORMANCE)` that lacks `DXGI_ADAPTER_FLAG_SOFTWARE`, and `Software` takes `EnumWarpAdapter`. The device is created at feature level 11_0 and then checked, so an adapter that falls short reports every missing item instead of a bare creation failure. `D3D12Requirements.FindMissing` is the pure check behind `MissingCapabilities`, and the exception lists the `D3D12Requirement` names `FeatureLevel12_0`, `ShaderModel6_6`, `ResourceBindingTier3`, and `EnhancedBarriers`. Any other failure is logged with its exception and thrown as `CreationFailed`. The timestamp period is one second divided by the direct queue's timestamp frequency.
+**Adapter and capabilities.** The DXGI factory is created without the DXGI debug flag, because that flag fails on machines without the Graphics Tools feature. `Hardware` takes the first adapter from `EnumAdapterByGpuPreference(HIGH_PERFORMANCE)` that lacks `DXGI_ADAPTER_FLAG_SOFTWARE`, and `Software` takes `EnumWarpAdapter`. The device is created at feature level 11_0 and then checked, so an adapter that falls short reports every missing item instead of a bare creation failure. `D3D12Requirements.FindMissing` is the pure check behind `MissingCapabilities`, and the exception lists the `D3D12Requirement` names `FeatureLevel12_0`, `ShaderModel6_6`, `ResourceBindingTier3`, and `EnhancedBarriers`. A failing native call, which Vortice raises as `SharpGenException`, is logged and thrown as `CreationFailed` with that exception as the inner exception. Every other exception propagates unchanged. The timestamp period is one second divided by the direct queue's timestamp frequency.
 
 **Validation.** With `EnableValidation`, the debug layer is enabled through the device factory's `ID3D12Debug` configuration interface, or through `D3D12GetDebugInterface` on the inbox runtime. When the layer is missing, the device logs a warning and continues. An `ID3D12InfoQueue1` callback logs corruption and error messages at `Error` and counts them in `GpuDiagnostics`, logs warnings at `Warning`, and logs everything else at `Debug`. A storage filter denies `CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE`, because render targets are created without an optimized clear value and every clear would otherwise log a warning. Every queue, fence, allocator, list, heap, resource, pipeline, and swapchain buffer gets a debug name.
 
@@ -465,7 +461,7 @@ The RHI expresses barriers in synchronization, access, and layout terms, which m
 
 **Instance and validation.** The instance targets Vulkan 1.3 and enables the surface's `VulkanInstanceExtensions` when a surface is given. With `EnableValidation` set and `VK_LAYER_KHRONOS_validation` reported by the loader, the instance enables the layer and `VK_EXT_debug_utils`, and a messenger for warnings and errors routes each message to `[LoggerMessage]` methods in `VulkanDevice.Logging.cs`. Errors also call `GpuDiagnostics.RecordValidationError`. The messenger reaches the device through a `GCHandle` passed as its user data. Without the layer the device logs one warning and runs with neither the layer nor debug utils. With debug utils enabled, every image, buffer, pipeline, and the timeline semaphore get names through `vkSetDebugUtilsObjectNameEXT`, and `BeginEvent` and `EndEvent` record debug utils labels. Otherwise both are no-ops.
 
-**Physical device.** `PhysicalDeviceRanking.Select(types, adapter)` is pure and unit tested. `Hardware` takes the first discrete device, then the first integrated device, then the first CPU device when nothing else exists. `Software` takes the first CPU device. No match throws `GpuDeviceUnavailableException` with `NoAdapter`. The chosen device is then checked against the required capabilities, which are the list in Capabilities plus `shaderStorageImageReadWithoutFormat` and `shaderStorageImageWriteWithoutFormat`, because DXC emits heap-loaded `RWTexture2D` images with an unknown format. `VK_KHR_swapchain` and a queue that can present are required only when a surface is given. Every missing item is collected into one `MissingCapabilities` exception, and a failing Vulkan call during creation is logged with its `VkResult` and rethrown as `CreationFailed`. The device uses one queue from the first family with graphics and compute that can present to the surface.
+**Physical device.** `PhysicalDeviceRanking.Select(types, adapter)` is pure and unit tested. `Hardware` takes the first discrete device, then the first integrated device, then the first CPU device when nothing else exists. `Software` takes the first CPU device. No match throws `GpuDeviceUnavailableException` with `NoAdapter`. The chosen device is then checked against the required capabilities, which are the list in Capabilities plus `shaderStorageImageReadWithoutFormat` and `shaderStorageImageWriteWithoutFormat`, because DXC emits heap-loaded `RWTexture2D` images with an unknown format. `VK_KHR_swapchain` and a queue that can present are required only when a surface is given. Every missing item is collected into one `MissingCapabilities` exception, and a failing Vulkan call during creation is logged with its `VkResult` and thrown as `CreationFailed` with the `VulkanResultException` as the inner exception. The device uses one queue from the first family with graphics and compute that can present to the surface.
 
 **Memory.** VMA backs every image and buffer. `Upload` buffers are host-coherent, sequential-write, and persistently mapped. `Readback` buffers are host-coherent, random-access, and persistently mapped. `MapBuffer` returns the persistent mapping and throws `InvalidOperationException` for a device-local buffer.
 
@@ -708,9 +704,9 @@ Transient memory aliasing and async compute are not part of the graph until a pr
 
 `ClipRectScissor.Convert(clipRect, ImGuiViewportTransform)` turns a clip rectangle into a scissor. It subtracts the display position, multiplies by the framebuffer scale, clamps both corners to the framebuffer, and truncates to whole pixels. An empty or inverted clip returns a zero-size rectangle, and `Render` skips that draw.
 
-`TextureUploader.Upload(commands, RgbaImage)` creates an `Rgba8Unorm` texture with `ShaderResource` and `CopyDest` usage and copies the image rows into an upload allocation at `TextureCopy.RowPitch`. The allocation is aligned to 512 bytes, the Direct3D 12 texture placement alignment. It records a barrier from `Undefined` with `Discard` to `CopyDest`, the copy, and a barrier from `CopyDest` to `ShaderResource` for pixel shading, then creates the sampled view. It returns `UploadedTexture(Texture, View)`, and the caller releases both. The client uploads the HUD avatar and the block atlas's diffuse layer through it.
+`TextureUploader.Upload(commands, RgbaImage)` creates an `Rgba8Unorm` texture with `ShaderResource` and `CopyDest` usage and copies the image rows into an upload allocation at `TextureCopy.RowPitch`. The allocation is aligned to `TextureCopy.PlacementAlignment`. It records a barrier from `Undefined` with `Discard` to `CopyDest`, the copy, and a barrier from `CopyDest` to `ShaderResource` for pixel shading, then creates the sampled view. It returns `UploadedTexture(Texture, View)`, and the caller releases both. The client uploads the HUD avatar and the block atlas's diffuse layer through it.
 
-`AtlasPacker.Pack` is the one CPU packer for block textures, and both renderers upload its result. It lays textures out in a square grid of tiles sized to the largest texture and returns a `PackedAtlas` that holds the width, height, six RGBA8 layers (diffuse, normal, ambient occlusion, specular, metallic, roughness), and the UV rectangle of each texture through `IAtlasUvs`. A texture without a material map gets a constant tile in that layer: flat normal `(128, 128, 255, 255)`, white ambient occlusion and roughness, and black specular and metallic. The OpenGL `TextureAtlas` uploads a `PackedAtlas` and keeps its public behavior.
+`AtlasPacker.Pack` is the one CPU packer for block textures, and both renderers upload its result. It lays textures out in a square grid of tiles sized to the largest texture and returns a `PackedAtlas` that holds the width, height, six RGBA8 layers (diffuse, normal, ambient occlusion, specular, metallic, roughness), and the UV rectangle of each texture through `IAtlasUvs`. A texture without a material map gets a constant tile in that layer. The normal tile is `(128, 128, 255, 255)`, ambient occlusion and roughness are white, and specular and metallic are black. The OpenGL `TextureAtlas` uploads a `PackedAtlas` and keeps its public behavior.
 
 ## GPU testing
 
@@ -734,7 +730,7 @@ The harness lives in `tests/SharpCraft.Rendering.TestSupport`. Run the GPU tests
 | `SamplerSlotTests` | Each `SamplerSlot` filters as named, sampling a 2x1 texture with two mips through `SampleLevel` within 0.01. Point and linear filtering, clamp and wrap, and nearest versus linear mip selection have exact expected values. Anisotropic filtering blends the mips strictly between their values, because the hardware's anisotropic blend weights are implementation-defined. `ShadowCompare` samples a `D32Float` texture with `SampleCmpLevelZero` and passes only where the reference is strictly greater, with linear filtering between texels. |
 | `ReleaseQueueGpuTests` | A view released while its frame is in flight keeps its index, so a view created before the fence passes gets a different index, and the first view created after the fence passes gets the released index back. |
 
-Vulkan validation needs `VK_LAYER_KHRONOS_validation`. Without it the device logs one warning and the GPU tests on Vulkan run unvalidated, so the LunarG Vulkan SDK belongs on every machine that runs them.
+Without `VK_LAYER_KHRONOS_validation` the GPU tests on Vulkan run unvalidated.
 
 ## Phases
 
@@ -829,7 +825,7 @@ All versions are pinned in `Directory.Packages.props`. The Vortice packages that
 | Vortice.Dxc.Native (DXC 1.9.2602.17) | 1.0.5 | ShaderCompiler, referenced directly so the compiler version is pinned | P1 |
 | Vortice.SPIRV.Reflect | 1.1.0 | ShaderCompiler | P1 |
 | Microsoft.Direct3D.WARP | 1.0.21 | Rendering.TestSupport | P1 |
-| Stride.Dependencies.Lavapipe | 2026.5.30 | Rendering.TestSupport, which copies the `win-x64` and `linux-x64` natives itself | P1 |
+| Stride.Dependencies.Lavapipe | 2026.5.30 | Rendering.TestSupport | P1 |
 | Silk.NET.Windowing, Silk.NET.Input, Silk.NET.Core, Silk.NET.Maths | 2.23.0 | Client, Rendering | kept |
 | ImGui.NET | 1.91.6.1 | Engine, Rendering, Client | kept |
 | Microsoft.Extensions.Logging, .Abstractions, .Console | 10.0.10 | all | kept |
