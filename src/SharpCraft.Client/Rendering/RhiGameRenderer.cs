@@ -11,6 +11,7 @@ using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
+using SharpCraft.Engine.Rendering.Shadows;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Sdk;
@@ -46,6 +47,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     private GpuChunkMeshStore? _chunks;
     private LightClusters? _clusters;
     private EnvironmentLighting? _environment;
+    private ShadowMap? _shadowMap;
     private GpuStaticMesh? _torch;
     private IReadOnlyList<GpuStaticMesh> _staticMeshes = [];
     private SceneRenderer? _scene;
@@ -101,7 +103,9 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _clusters = clusters;
         var environment = new EnvironmentLighting(device, pipelines);
         _environment = environment;
-        _scene = new SceneRenderer(device, pipelines, chunks, clusters, environment);
+        var shadowMap = new ShadowMap(device);
+        _shadowMap = shadowMap;
+        _scene = new SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap);
         var executor = new RenderGraphExecutor(device);
         _executor = executor;
         sdk.Huds.RegisterHud(new GpuTimingsHud(() => executor.LastTimings));
@@ -211,6 +215,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _chunks?.Dispose();
         _clusters?.Dispose();
         _environment?.Dispose();
+        _shadowMap?.Dispose();
         _torch?.Release();
         _torch = null;
         _staticMeshes = [];

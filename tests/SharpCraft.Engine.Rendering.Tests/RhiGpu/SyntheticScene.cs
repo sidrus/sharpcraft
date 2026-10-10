@@ -11,6 +11,7 @@ using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rendering.Shadows;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Engine.Universe;
@@ -25,7 +26,7 @@ using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 /// <summary>
-/// A fixed block world of three by three chunks, with a ground layer and a few pillars under a sun at 45 degrees,
+/// A fixed block world of three by three chunks, with a ground layer and a few pillars under a sun at a settable elevation,
 /// rendered through <see cref="SceneRenderer"/> into an offscreen <see cref="Format.Rgba8Unorm"/> target from a fixed camera.
 /// </summary>
 public sealed class SyntheticScene : IDisposable
@@ -45,6 +46,11 @@ public sealed class SyntheticScene : IDisposable
     /// </summary>
     public static readonly ResourceLocation Stone = new("test", "stone");
 
+    /// <summary>
+    /// The transparent fluid block, placed by edits, which meshes into the water meshes.
+    /// </summary>
+    public static readonly ResourceLocation Water = new("test", "water");
+
     private const int TextureSize = 4;
 
     private static readonly TimeSpan _meshingTimeout = TimeSpan.FromSeconds(30);
@@ -57,7 +63,6 @@ public sealed class SyntheticScene : IDisposable
     private static readonly Vector3 _cameraTarget = new(8.0f, 3.5f, 0.0f);
     private static readonly Matrix4x4 _view = Matrix4x4.CreateLookAt(_cameraPosition, _cameraTarget, Vector3.UnitY);
     private static readonly Matrix4x4 _projection = ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), (float)Width / Height, 0.1f);
-    private static readonly float _sunElevation = float.DegreesToRadians(45.0f);
     private static readonly float _sunAzimuth = float.DegreesToRadians(30.0f);
     private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
     private static readonly TextureAccess _copySource = new(BarrierSync.Copy, BarrierAccess.CopySource, TextureLayout.CopySource);
@@ -74,6 +79,7 @@ public sealed class SyntheticScene : IDisposable
     private readonly GpuBlockAtlas _atlas;
     private readonly LightClusters _clusters;
     private readonly EnvironmentLighting _environment;
+    private readonly ShadowMap _shadowMap;
     private readonly SceneRenderer _renderer;
     private readonly List<GpuStaticMesh> _staticMeshes = [];
 
@@ -87,6 +93,7 @@ public sealed class SyntheticScene : IDisposable
         var blocks = new BlockRegistry();
         blocks.Register(_ground, new BlockDefinition(_ground, "Ground", TextureTop: _grassTexture, TextureBottom: _dirtTexture, TextureSides: _dirtTexture));
         blocks.Register(Stone, new BlockDefinition(Stone, "Stone", TextureSides: _stoneTexture));
+        blocks.Register(Water, new BlockDefinition(Water, "Water", BlockFlags.Transparent | BlockFlags.Fluid));
         var atlas = AtlasPacker.Pack(
         [
             new(_grassTexture, CreateTexture(86, 150, 62)),
@@ -98,7 +105,8 @@ public sealed class SyntheticScene : IDisposable
         _pipelines = new PipelineLibrary(device, new ShaderLibrary(Path.Combine(AppContext.BaseDirectory, "Shaders"), device.Backend));
         _clusters = new LightClusters(device, _pipelines);
         _environment = new EnvironmentLighting(device, _pipelines);
-        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment);
+        _shadowMap = new ShadowMap(device);
+        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap);
         _executor = new RenderGraphExecutor(device);
         _target = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba8Unorm, TextureUsage.RenderTarget | TextureUsage.CopySource));
         _sceneColor = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
@@ -112,9 +120,26 @@ public sealed class SyntheticScene : IDisposable
     }
 
     /// <summary>
+    /// The sun's elevation above the horizon in degrees that every later frame is built with, 45 by default.
+    /// </summary>
+    public float SunElevationDegrees { get; set; } = 45.0f;
+
+    /// <summary>
     /// The illuminance of the scene's sun in lux, before pre-exposure.
     /// </summary>
-    public static float SunIlluminance => DaylightModel.DirectNormalIlluminance(_sunElevation);
+    public float SunIlluminance => DaylightModel.DirectNormalIlluminance(float.DegreesToRadians(SunElevationDegrees));
+
+    /// <summary>
+    /// The unit direction from the scene toward the sun.
+    /// </summary>
+    public Vector3 ToSun
+    {
+        get
+        {
+            var elevation = float.DegreesToRadians(SunElevationDegrees);
+            return new Vector3(MathF.Cos(elevation) * MathF.Cos(_sunAzimuth), MathF.Sin(elevation), MathF.Cos(elevation) * MathF.Sin(_sunAzimuth));
+        }
+    }
 
     /// <summary>
     /// The scene's world.
@@ -235,6 +260,7 @@ public sealed class SyntheticScene : IDisposable
         Chunks.Dispose();
         _clusters.Dispose();
         _environment.Dispose();
+        _shadowMap.Dispose();
         foreach (var mesh in _staticMeshes)
         {
             mesh.Release();
@@ -306,8 +332,6 @@ public sealed class SyntheticScene : IDisposable
 
     private RenderContext CreateContext()
     {
-        var toSun = new Vector3(MathF.Cos(_sunElevation) * MathF.Cos(_sunAzimuth), MathF.Sin(_sunElevation), MathF.Cos(_sunElevation) * MathF.Sin(_sunAzimuth));
-
         return RenderContextBuilder.Build(
             view: _view,
             projection: _projection,
@@ -316,7 +340,7 @@ public sealed class SyntheticScene : IDisposable
             viewDistance: 48.0f,
             screenWidth: Width,
             screenHeight: Height,
-            sun: new DirectionalLightData(-toSun, Vector3.One, SunIlluminance),
+            sun: new DirectionalLightData(-ToSun, Vector3.One, SunIlluminance),
             pointLights: PointLights,
             isUnderwater: false,
             time: 0.0f,

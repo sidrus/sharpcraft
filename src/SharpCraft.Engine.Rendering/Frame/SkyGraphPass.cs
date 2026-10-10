@@ -29,7 +29,7 @@ public static class SkyGraphPass
     {
         var camera = scene.Context.Camera;
         var colorDesc = new TextureDesc(camera.ScreenWidth, camera.ScreenHeight, 1, Format.Rgba16Float, TextureUsage.RenderTarget | TextureUsage.ShaderResource);
-        var depthDesc = new TextureDesc(camera.ScreenWidth, camera.ScreenHeight, 1, Format.D32Float, TextureUsage.DepthStencil);
+        var depthDesc = new TextureDesc(camera.ScreenWidth, camera.ScreenHeight, 1, Format.D32Float, TextureUsage.DepthStencil | TextureUsage.ShaderResource);
         var constants = CreateConstants(scene.Context);
         var targets = default(SceneTargets);
         scene.Graph.AddPass(
