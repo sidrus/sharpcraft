@@ -17,6 +17,8 @@ internal static class VulkanFormats
         Format.Bgra8Unorm => VkFormat.B8G8R8A8Unorm,
         Format.Rgba16Float => VkFormat.R16G16B16A16Sfloat,
         Format.R16Float => VkFormat.R16Sfloat,
+        Format.Rg16Float => VkFormat.R16G16Sfloat,
+        Format.R32Float => VkFormat.R32Sfloat,
         Format.Rgba32Float => VkFormat.R32G32B32A32Sfloat,
         Format.D32Float => VkFormat.D32Sfloat,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
