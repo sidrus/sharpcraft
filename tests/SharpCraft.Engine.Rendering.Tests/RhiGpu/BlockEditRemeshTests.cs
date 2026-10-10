@@ -35,7 +35,7 @@ public class BlockEditRemeshTests(GpuDeviceFixture fixture)
         var (stale, landed, next) = RenderUntilUploadLands(scene, chunk);
 
         stale.Should().AllSatisfy(frame => frame.ShouldBeApproximately(before, Tolerance));
-        ChangedFraction(before, landed).Should().BeGreaterThan(MinChangedFraction);
+        CalculateChangedFraction(before, landed).Should().BeGreaterThan(MinChangedFraction);
         next.ShouldBeApproximately(landed, Tolerance);
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
@@ -62,7 +62,7 @@ public class BlockEditRemeshTests(GpuDeviceFixture fixture)
     private static GpuChunkMesh FindMesh(SyntheticScene scene, Chunk chunk) =>
         scene.Chunks.Meshes.Single(mesh => mesh.Origin == chunk.WorldPosition);
 
-    private static float ChangedFraction(IReadOnlyList<Vector4> first, IReadOnlyList<Vector4> second) =>
+    private static float CalculateChangedFraction(IReadOnlyList<Vector4> first, IReadOnlyList<Vector4> second) =>
         first
             .Zip(second, (a, b) => Vector4.Abs(a - b))
             .Count(difference => MathF.Max(MathF.Max(difference.X, difference.Y), difference.Z) > Tolerance)

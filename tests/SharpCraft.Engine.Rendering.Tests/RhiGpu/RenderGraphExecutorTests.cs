@@ -30,12 +30,12 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
     {
         var device = fixture.GetDevice(backend);
         var probe = new GpuProbe(device);
-        var color = RandomColor();
+        var color = CreateRandomColor();
         var target = CreateTarget(probe);
         var sample = CreatePipeline(probe, _sample, null);
         using var executor = new RenderGraphExecutor(device);
 
-        ExecuteFrame(device, executor, ClearAndSampleGraph(target, color, sample, _ => { }));
+        ExecuteFrame(device, executor, BuildClearAndSampleGraph(target, color, sample, _ => { }));
         var texels = ReadGraphOutput(probe, target);
         device.Release(sample);
         device.Release(target.Handle);
@@ -65,7 +65,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
                 pass => pass.WriteColor(pass.CreateTexture("Unread", target.Desc), LoadOp.Clear),
                 _ => culledRuns++);
             var output = graph.ImportTexture("Target", target.Handle, target.Desc, _undefined, _copySource);
-            graph.AddPass("Surviving", pass => pass.WriteColor(output, LoadOp.Clear, RandomColor()), _ => survivingRuns++);
+            graph.AddPass("Surviving", pass => pass.WriteColor(output, LoadOp.Clear, CreateRandomColor()), _ => survivingRuns++);
             ExecuteFrame(device, executor, graph);
         }
 
@@ -90,7 +90,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
 
         for (var frame = 0; frame < 2; frame++)
         {
-            ExecuteFrame(device, executor, ClearAndSampleGraph(target, RandomColor(), sample, scratchTextures.Add));
+            ExecuteFrame(device, executor, BuildClearAndSampleGraph(target, CreateRandomColor(), sample, scratchTextures.Add));
         }
 
         device.WaitIdle();
@@ -108,7 +108,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
     {
         var device = fixture.GetDevice(backend);
         var probe = new GpuProbe(device);
-        var color = RandomColor();
+        var color = CreateRandomColor();
         var target = CreateTarget(probe);
         var historyDesc = target.Desc with { Usage = TextureUsage.RenderTarget | TextureUsage.ShaderResource };
         var history = device.CreateTexture(historyDesc, "History");
@@ -142,7 +142,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
         var device = fixture.GetDevice(backend);
         var probe = new GpuProbe(device);
         var target = CreateTarget(probe);
-        var nearColor = RandomColor();
+        var nearColor = CreateRandomColor();
         var nearDepth = _faker.Random.Float(0.5f, 0.9f);
         var farDepth = nearDepth - _faker.Random.Float(0.1f, 0.4f);
         var writeDepth = CreatePipeline(probe, _fill, new DepthTest(Format.D32Float, DepthCompare.Greater, true));
@@ -158,7 +158,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
             {
                 depth = pass.CreateTexture("Depth", target.Desc with { Format = Format.D32Float, Usage = TextureUsage.DepthStencil });
                 pass.WriteDepth(depth, LoadOp.Clear);
-                pass.WriteColor(output, LoadOp.Clear, RandomColor());
+                pass.WriteColor(output, LoadOp.Clear, CreateRandomColor());
             },
             context => DrawQuad(context, writeDepth, new GraphProbeConstants(nearColor, 0, nearDepth)));
         graph.AddPass(
@@ -168,7 +168,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
                 pass.ReadDepth(depth);
                 pass.WriteColor(output, LoadOp.Load);
             },
-            context => DrawQuad(context, testDepth, new GraphProbeConstants(RandomColor(), 0, farDepth)));
+            context => DrawQuad(context, testDepth, new GraphProbeConstants(CreateRandomColor(), 0, farDepth)));
         ExecuteFrame(device, executor, graph);
         var texels = ReadGraphOutput(probe, target);
         device.Release(writeDepth);
@@ -191,7 +191,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
         device.EndFrame(commands);
     }
 
-    private static RenderGraph ClearAndSampleGraph(ProbeTexture target, Vector4 color, PipelineHandle sample, Action<TextureHandle> onScratch)
+    private static RenderGraph BuildClearAndSampleGraph(ProbeTexture target, Vector4 color, PipelineHandle sample, Action<TextureHandle> onScratch)
     {
         var graph = new RenderGraph();
         var output = graph.ImportTexture("Target", target.Handle, target.Desc, _undefined, _copySource);
@@ -243,6 +243,6 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
     private ProbeTexture CreateTarget(GpuProbe probe) =>
         probe.CreateTexture(new TextureDesc(_faker.Random.Int(1, 64), _faker.Random.Int(1, 64), 1, Format.Rgba16Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
 
-    private Vector4 RandomColor() =>
+    private Vector4 CreateRandomColor() =>
         new(_faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float());
 }

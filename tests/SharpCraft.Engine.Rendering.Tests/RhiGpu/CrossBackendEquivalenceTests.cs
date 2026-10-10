@@ -42,15 +42,15 @@ public class CrossBackendEquivalenceTests(GpuDeviceFixture fixture, ITestOutputH
     {
         var image = Render(backend);
 
-        var top = MeanColor(image.Take(SyntheticScene.Width));
-        var bottom = MeanColor(image.Skip((SyntheticScene.Height - 1) * SyntheticScene.Width));
+        var top = CalculateMeanColor(image.Take(SyntheticScene.Width));
+        var bottom = CalculateMeanColor(image.Skip((SyntheticScene.Height - 1) * SyntheticScene.Width));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Top row {top}, bottom row {bottom}."));
 
         Vector3.Distance(top, bottom).Should().BeGreaterThan(MinSkyToGroundDistance);
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
-    private static Vector3 MeanColor(IEnumerable<Vector4> texels)
+    private static Vector3 CalculateMeanColor(IEnumerable<Vector4> texels)
     {
         var row = texels.ToList();
         var sum = row.Aggregate(Vector4.Zero, (total, texel) => total + texel);

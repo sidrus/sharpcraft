@@ -43,7 +43,7 @@ public class GameRenderContextBuilderTests
         _world.SetBlock(block.X, block.Y, block.Z, _water);
         var camera = StubCamera(new Vector3(block.X + 0.5f, block.Y + 0.5f, block.Z + 0.5f));
 
-        var context = new GameRenderContextBuilder(_world, _sdk).Build(Frame(camera, 1f), NextScreenSize());
+        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), NextScreenSize());
 
         context.Fog.FogFar.Should().Be(20f);
     }
@@ -56,7 +56,7 @@ public class GameRenderContextBuilderTests
         var camera = StubCamera(Vector3.Zero);
         camera.GetProjectionMatrix((float)size.X / size.Y).Returns(projection);
 
-        var context = new GameRenderContextBuilder(_world, _sdk).Build(Frame(camera, 1f), size);
+        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), size);
 
         context.Camera.Should().Be(context.Camera with { Projection = projection, ScreenWidth = size.X, ScreenHeight = size.Y });
     }
@@ -72,12 +72,12 @@ public class GameRenderContextBuilderTests
         entity.Position.Returns(current);
         var alpha = _faker.Random.Float();
 
-        var context = new GameRenderContextBuilder(_world, _sdk).Build(Frame(new FirstPersonCamera(entity, offset), alpha), NextScreenSize());
+        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(new FirstPersonCamera(entity, offset), alpha), NextScreenSize());
 
         context.Camera.CameraPosition.Should().Be(Vector3.Lerp(previous, current, alpha) + offset);
     }
 
-    private GameFrame Frame(ICamera camera, float alpha) =>
+    private GameFrame CreateFrame(ICamera camera, float alpha) =>
         new(camera, alpha, _faker.Random.Double(), new HudContext(null, null, _sdk, [], null));
 
     private static ICamera StubCamera(Vector3 position)

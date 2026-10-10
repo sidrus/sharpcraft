@@ -16,10 +16,10 @@ public class RenderGraphCompilerTests
     public void Compile_WhenPassReadsTextureNoEarlierPassWrites_ShouldThrowUnwrittenResource()
     {
         var graph = new RenderGraph();
-        var passName = Name();
-        var textureName = Name();
+        var passName = CreateName();
+        var textureName = CreateName();
         var texture = default(TextureRef);
-        graph.AddPass(Name(), pass => texture = pass.CreateTexture(textureName, GraphFakes.TextureDescs.Generate()), _noop);
+        graph.AddPass(CreateName(), pass => texture = pass.CreateTexture(textureName, GraphFakes.TextureDescs.Generate()), _noop);
         graph.AddPass(
             passName,
             pass =>
@@ -40,8 +40,8 @@ public class RenderGraphCompilerTests
     public void Compile_WhenPassReadsBufferNoEarlierPassWrites_ShouldThrowUnwrittenResource()
     {
         var graph = new RenderGraph();
-        var passName = Name();
-        var bufferName = Name();
+        var passName = CreateName();
+        var bufferName = CreateName();
         graph.AddPass(
             passName,
             pass =>
@@ -62,7 +62,7 @@ public class RenderGraphCompilerTests
     public void Compile_WhenPassReadsImportedTextureNoPassWrites_ShouldKeepThePass()
     {
         var graph = new RenderGraph();
-        var passName = Name();
+        var passName = CreateName();
         var imported = ImportShaderResource(graph);
         graph.AddPass(
             passName,
@@ -82,29 +82,29 @@ public class RenderGraphCompilerTests
     public void Compile_WhenNothingConsumesAPass_ShouldCullItAndItsProducers()
     {
         var graph = new RenderGraph();
-        var keptName = Name();
+        var keptName = CreateName();
         var first = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                first = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate());
+                first = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate());
                 pass.WriteColor(first, LoadOp.Clear);
             },
             _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadTexture(first);
-                pass.WriteColor(pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear);
+                pass.WriteColor(pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear);
             },
             _noop);
         graph.AddPass(
             keptName,
             pass =>
             {
-                pass.WriteColor(pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear);
+                pass.WriteColor(pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear);
                 pass.MarkSideEffects();
             },
             _noop);
@@ -118,14 +118,14 @@ public class RenderGraphCompilerTests
     public void Compile_WhenPassHasSideEffects_ShouldKeepItAndItsProducers()
     {
         var graph = new RenderGraph();
-        var producerName = Name();
-        var consumerName = Name();
+        var producerName = CreateName();
+        var consumerName = CreateName();
         var texture = default(TextureRef);
         graph.AddPass(
             producerName,
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate());
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate());
                 pass.WriteColor(texture, LoadOp.Clear);
             },
             _noop);
@@ -147,7 +147,7 @@ public class RenderGraphCompilerTests
     public void Compile_WhenPassWritesImportedTexture_ShouldKeepIt()
     {
         var graph = new RenderGraph();
-        var passName = Name();
+        var passName = CreateName();
         var imported = ImportShaderResource(graph);
         graph.AddPass(passName, pass => pass.WriteColor(imported, LoadOp.Clear), _noop);
 
@@ -160,13 +160,13 @@ public class RenderGraphCompilerTests
     public void Compile_WhenWriteLoadsEarlierContents_ShouldKeepTheEarlierWriter()
     {
         var graph = new RenderGraph();
-        var names = new[] { Name(), Name(), Name() };
+        var names = new[] { CreateName(), CreateName(), CreateName() };
         var texture = default(TextureRef);
         graph.AddPass(
             names[0],
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate());
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate());
                 pass.WriteColor(texture, LoadOp.Clear);
             },
             _noop);
@@ -189,14 +189,14 @@ public class RenderGraphCompilerTests
     public void Compile_WhenWriteClearsEarlierContents_ShouldCullTheEarlierWriter()
     {
         var graph = new RenderGraph();
-        var clearName = Name();
-        var readName = Name();
+        var clearName = CreateName();
+        var readName = CreateName();
         var texture = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate());
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate());
                 pass.WriteColor(texture, LoadOp.Clear);
             },
             _noop);
@@ -221,15 +221,15 @@ public class RenderGraphCompilerTests
         var graph = new RenderGraph();
         var texture = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate());
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate());
                 pass.WriteColor(texture, LoadOp.Clear);
             },
             _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadTexture(texture);
@@ -252,12 +252,12 @@ public class RenderGraphCompilerTests
         var clearDepth = _faker.Random.Float();
         var (cleared, loaded, depth) = (default(TextureRef), default(TextureRef), default(TextureRef));
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                cleared = pass.CreateTexture(Name(), desc);
-                loaded = pass.CreateTexture(Name(), desc);
-                depth = pass.CreateTexture(Name(), desc with { Format = Format.D32Float });
+                cleared = pass.CreateTexture(CreateName(), desc);
+                loaded = pass.CreateTexture(CreateName(), desc);
+                depth = pass.CreateTexture(CreateName(), desc with { Format = Format.D32Float });
                 pass.WriteColor(cleared, LoadOp.Clear, clearColor);
                 pass.WriteColor(loaded, LoadOp.Load);
                 pass.WriteDepth(depth, LoadOp.Clear, clearDepth);
@@ -281,15 +281,15 @@ public class RenderGraphCompilerTests
         var desc = GraphFakes.TextureDescs.Generate() with { Format = Format.D32Float };
         var depth = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                depth = pass.CreateTexture(Name(), desc);
+                depth = pass.CreateTexture(CreateName(), desc);
                 pass.WriteDepth(depth, LoadOp.Clear);
             },
             _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadDepth(depth);
@@ -310,10 +310,10 @@ public class RenderGraphCompilerTests
         var mip = _faker.Random.Int(1, 4);
         var desc = GraphFakes.TextureDescs.Generate() with { MipLevels = mip + 1 };
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                pass.WriteColor(pass.CreateTexture(Name(), desc).SelectMip(mip), LoadOp.DontCare);
+                pass.WriteColor(pass.CreateTexture(CreateName(), desc).SelectMip(mip), LoadOp.DontCare);
                 pass.MarkSideEffects();
             },
             _noop);
@@ -327,12 +327,12 @@ public class RenderGraphCompilerTests
     public void Compile_WhenTransientsAreUsed_ShouldReportFirstAndLastUseOfTheSurvivingPasses()
     {
         var graph = new RenderGraph();
-        var (textureName, outputName, bufferName) = (Name(), Name(), Name());
+        var (textureName, outputName, bufferName) = (CreateName(), CreateName(), CreateName());
         var (textureDesc, outputDesc, bufferDesc) = (GraphFakes.TextureDescs.Generate(), GraphFakes.TextureDescs.Generate(), GraphFakes.BufferDescs.Generate());
         var (texture, output, buffer) = (default(TextureRef), default(TextureRef), default(BufferRef));
-        graph.AddPass(Name(), pass => pass.WriteColor(pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear), _noop);
+        graph.AddPass(CreateName(), pass => pass.WriteColor(pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear), _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 texture = pass.CreateTexture(textureName, textureDesc);
@@ -342,7 +342,7 @@ public class RenderGraphCompilerTests
             },
             _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 output = pass.CreateTexture(outputName, outputDesc);
@@ -351,7 +351,7 @@ public class RenderGraphCompilerTests
             },
             _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadTexture(output);
@@ -371,8 +371,8 @@ public class RenderGraphCompilerTests
     private TextureRef ImportShaderResource(RenderGraph graph)
     {
         var state = new TextureAccess(BarrierSync.PixelShading, BarrierAccess.ShaderResource, TextureLayout.ShaderResource);
-        return graph.ImportTexture(Name(), new TextureHandle(_faker.Random.UInt(), _faker.Random.UInt(1)), GraphFakes.TextureDescs.Generate(), state, state);
+        return graph.ImportTexture(CreateName(), new TextureHandle(_faker.Random.UInt(), _faker.Random.UInt(1)), GraphFakes.TextureDescs.Generate(), state, state);
     }
 
-    private string Name() => _faker.Random.AlphaNumeric(12);
+    private string CreateName() => _faker.Random.AlphaNumeric(12);
 }

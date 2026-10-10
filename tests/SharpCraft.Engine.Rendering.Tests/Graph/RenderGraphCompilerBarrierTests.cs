@@ -77,7 +77,7 @@ public class RenderGraphCompilerBarrierTests
         var texture = AddClearPass(graph, 1);
         AddReadPass(graph, texture, BarrierSync.PixelShading);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.WriteColor(texture, LoadOp.Load);
@@ -106,15 +106,15 @@ public class RenderGraphCompilerBarrierTests
         var graph = new RenderGraph();
         var texture = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate());
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate());
                 pass.ReadWriteStorage(texture);
             },
             _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadWriteStorage(texture);
@@ -143,10 +143,10 @@ public class RenderGraphCompilerBarrierTests
         var graph = new RenderGraph();
         var texture = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate() with { MipLevels = 3 });
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate() with { MipLevels = 3 });
                 pass.WriteColor(texture.SelectMip(0), LoadOp.Clear);
             },
             _noop);
@@ -158,8 +158,8 @@ public class RenderGraphCompilerBarrierTests
         compiled.Passes.Skip(1).Select(pass => pass.Barriers.Textures).Should().BeEquivalentTo(
             new[]
             {
-                new[] { SampledAfterRender(texture.Index, 0), RenderedFromUndefined(texture.Index, 1) },
-                new[] { SampledAfterRender(texture.Index, 1), RenderedFromUndefined(texture.Index, 2) }
+                new[] { CreateSampledAfterRenderBarrier(texture.Index, 0), CreateRenderedFromUndefinedBarrier(texture.Index, 1) },
+                new[] { CreateSampledAfterRenderBarrier(texture.Index, 1), CreateRenderedFromUndefinedBarrier(texture.Index, 2) }
             },
             options => options.WithStrictOrdering());
     }
@@ -170,10 +170,10 @@ public class RenderGraphCompilerBarrierTests
         var graph = new RenderGraph();
         var texture = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate() with { MipLevels = _faker.Random.Int(1, 5) });
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate() with { MipLevels = _faker.Random.Int(1, 5) });
                 pass.WriteColor(texture, LoadOp.DontCare);
                 pass.MarkSideEffects();
             },
@@ -181,7 +181,7 @@ public class RenderGraphCompilerBarrierTests
 
         var compiled = RenderGraphCompiler.Compile(graph.Describe());
 
-        compiled.Passes[0].Barriers.Textures.Should().Equal(RenderedFromUndefined(texture.Index, 0));
+        compiled.Passes[0].Barriers.Textures.Should().Equal(CreateRenderedFromUndefinedBarrier(texture.Index, 0));
     }
 
     [Fact]
@@ -191,10 +191,10 @@ public class RenderGraphCompilerBarrierTests
         var mips = _faker.Random.Int(2, 6);
         var texture = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate() with { MipLevels = mips });
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate() with { MipLevels = mips });
                 pass.ReadWriteStorage(texture);
             },
             _noop);
@@ -221,15 +221,15 @@ public class RenderGraphCompilerBarrierTests
         var graph = new RenderGraph();
         var buffer = default(BufferRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                buffer = pass.CreateBuffer(Name(), GraphFakes.BufferDescs.Generate());
+                buffer = pass.CreateBuffer(CreateName(), GraphFakes.BufferDescs.Generate());
                 pass.WriteBuffer(buffer);
             },
             _noop);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadBuffer(buffer, BarrierSync.VertexShading);
@@ -248,7 +248,7 @@ public class RenderGraphCompilerBarrierTests
             options => options.WithStrictOrdering());
     }
 
-    private static GraphTextureBarrier SampledAfterRender(int texture, int mip) => new(
+    private static GraphTextureBarrier CreateSampledAfterRenderBarrier(int texture, int mip) => new(
         texture,
         BarrierSync.RenderTarget,
         BarrierSync.PixelShading,
@@ -259,7 +259,7 @@ public class RenderGraphCompilerBarrierTests
         new SubresourceRange(mip, 1),
         false);
 
-    private static GraphTextureBarrier RenderedFromUndefined(int texture, int mip) => new(
+    private static GraphTextureBarrier CreateRenderedFromUndefinedBarrier(int texture, int mip) => new(
         texture,
         BarrierSync.None,
         BarrierSync.RenderTarget,
@@ -274,10 +274,10 @@ public class RenderGraphCompilerBarrierTests
     {
         var texture = default(TextureRef);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
-                texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate() with { MipLevels = mips });
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate() with { MipLevels = mips });
                 pass.WriteColor(texture, LoadOp.Clear);
             },
             _noop);
@@ -287,7 +287,7 @@ public class RenderGraphCompilerBarrierTests
     private void AddReadPass(RenderGraph graph, TextureRef texture, BarrierSync stage)
     {
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadTexture(texture, stage);
@@ -299,7 +299,7 @@ public class RenderGraphCompilerBarrierTests
     private void AddDownsamplePass(RenderGraph graph, TextureRef texture, int mip)
     {
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadTexture(texture.SelectMip(mip - 1));
@@ -309,5 +309,5 @@ public class RenderGraphCompilerBarrierTests
             _noop);
     }
 
-    private string Name() => _faker.Random.AlphaNumeric(12);
+    private string CreateName() => _faker.Random.AlphaNumeric(12);
 }

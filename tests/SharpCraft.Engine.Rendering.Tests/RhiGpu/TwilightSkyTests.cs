@@ -29,19 +29,19 @@ public class TwilightSkyTests(GpuDeviceFixture fixture)
     [InlineData(GpuBackend.Vulkan)]
     public void SkyRadiance_AtTheZenithAsTheSunSets_ShouldNeverBrighten(GpuBackend backend)
     {
-        var luminances = _sunsetElevationsDegrees.Select(degrees => Luminance(RenderZenith(backend, degrees))).ToList();
+        var luminances = _sunsetElevationsDegrees.Select(degrees => CalculateLuminance(RenderZenith(backend, degrees))).ToList();
 
         luminances.Should().BeInDescendingOrder();
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
-    private static float Luminance(Vector4 radiance) =>
+    private static float CalculateLuminance(Vector4 radiance) =>
         0.2126f * radiance.X + 0.7152f * radiance.Y + 0.0722f * radiance.Z;
 
     private Vector4 RenderZenith(GpuBackend backend, float sunElevationDegrees)
     {
         var sun = SkySun.AtElevation(float.DegreesToRadians(sunElevationDegrees), DaylightModel.ExtraterrestrialIlluminanceLux);
 
-        return new SkyProbe(fixture.GetDevice(backend)).Radiance(sun, Vector3.UnitY);
+        return new SkyProbe(fixture.GetDevice(backend)).MeasureRadiance(sun, Vector3.UnitY);
     }
 }

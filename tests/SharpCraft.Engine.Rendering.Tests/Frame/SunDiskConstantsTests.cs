@@ -34,7 +34,7 @@ public class SunDiskConstantsTests
     [Fact]
     public void Compute_WhenTheDiskIsBelowTheHorizonBand_ShouldReturnNull()
     {
-        var sun = CreateSun(_faker.Random.Float(-1.0f, -HorizonBand - Precision), RandomIlluminance());
+        var sun = CreateSun(_faker.Random.Float(-1.0f, -HorizonBand - Precision), CreateRandomIlluminance());
 
         var constants = SunDiskConstants.Compute(sun);
 
@@ -45,7 +45,7 @@ public class SunDiskConstantsTests
     public void Compute_WhenTheDiskCrossesTheHorizon_ShouldFadeWithItsElevation()
     {
         var elevation = _faker.Random.Float(-HorizonBand, 0.0f);
-        var sun = CreateSun(elevation, RandomIlluminance());
+        var sun = CreateSun(elevation, CreateRandomIlluminance());
         var scale = _faker.Random.Float(0.5f, 4.0f);
 
         var constants = SunDiskConstants.Compute(sun with { Direction = sun.Direction * scale }).GetValueOrDefault();
@@ -58,7 +58,7 @@ public class SunDiskConstantsTests
     [Fact]
     public void Compute_WhenTheSunHasRisen_ShouldDrawTheDiskOpaque()
     {
-        var sun = CreateSun(_faker.Random.Float(0.0f, 1.0f), RandomIlluminance());
+        var sun = CreateSun(_faker.Random.Float(0.0f, 1.0f), CreateRandomIlluminance());
 
         var constants = SunDiskConstants.Compute(sun).GetValueOrDefault();
 
@@ -97,5 +97,5 @@ public class SunDiskConstantsTests
         return new DirectionalLightData(-toSun, color, illuminance);
     }
 
-    private float RandomIlluminance() => _faker.Random.Float(1.0f, 100.0f);
+    private float CreateRandomIlluminance() => _faker.Random.Float(1.0f, 100.0f);
 }

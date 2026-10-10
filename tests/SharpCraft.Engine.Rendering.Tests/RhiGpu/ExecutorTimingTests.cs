@@ -23,12 +23,12 @@ public class ExecutorTimingTests(GpuDeviceFixture fixture)
     {
         var device = fixture.GetDevice(backend);
         var target = CreateTarget(device);
-        var names = DistinctNames();
+        var names = CreateDistinctNames();
         using var executor = new RenderGraphExecutor(device);
 
         for (var frame = 0; frame < 4; frame++)
         {
-            ExecuteFrame(device, executor, TwoPassGraph(target, names));
+            ExecuteFrame(device, executor, BuildTwoPassGraph(target, names));
         }
 
         var timings = executor.LastTimings;
@@ -48,16 +48,16 @@ public class ExecutorTimingTests(GpuDeviceFixture fixture)
         var device = fixture.GetDevice(backend);
         var target = CreateTarget(device);
         var namesPerFrame = Enumerable.Range(0, 5)
-            .Select(_ => DistinctNames())
+            .Select(_ => CreateDistinctNames())
             .ToList();
         using var executor = new RenderGraphExecutor(device);
 
-        ExecuteFrame(device, executor, TwoPassGraph(target, namesPerFrame[0]));
-        ExecuteFrame(device, executor, TwoPassGraph(target, namesPerFrame[1]));
+        ExecuteFrame(device, executor, BuildTwoPassGraph(target, namesPerFrame[0]));
+        ExecuteFrame(device, executor, BuildTwoPassGraph(target, namesPerFrame[1]));
         device.EndFrame(device.BeginFrame());
-        ExecuteFrame(device, executor, TwoPassGraph(target, namesPerFrame[3]));
-        ExecuteFrame(device, executor, TwoPassGraph(target, namesPerFrame[4]));
-        ExecuteFrame(device, executor, TwoPassGraph(target, DistinctNames()));
+        ExecuteFrame(device, executor, BuildTwoPassGraph(target, namesPerFrame[3]));
+        ExecuteFrame(device, executor, BuildTwoPassGraph(target, namesPerFrame[4]));
+        ExecuteFrame(device, executor, BuildTwoPassGraph(target, CreateDistinctNames()));
         var timings = executor.LastTimings;
         device.WaitIdle();
         device.Release(target.Handle);
@@ -73,7 +73,7 @@ public class ExecutorTimingTests(GpuDeviceFixture fixture)
         device.EndFrame(commands);
     }
 
-    private static RenderGraph TwoPassGraph(ProbeTexture target, string[] names)
+    private static RenderGraph BuildTwoPassGraph(ProbeTexture target, string[] names)
     {
         var graph = new RenderGraph();
         var output = graph.ImportTexture("Target", target.Handle, target.Desc, _undefined, _copySource);
@@ -85,6 +85,6 @@ public class ExecutorTimingTests(GpuDeviceFixture fixture)
     private ProbeTexture CreateTarget(IGpuDevice device) =>
         new GpuProbe(device).CreateTexture(new TextureDesc(_faker.Random.Int(1, 64), _faker.Random.Int(1, 64), 1, Format.Rgba16Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
 
-    private string[] DistinctNames() =>
+    private string[] CreateDistinctNames() =>
         [_faker.Lorem.Word() + "-first", _faker.Lorem.Word() + "-second"];
 }

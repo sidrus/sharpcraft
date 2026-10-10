@@ -73,7 +73,7 @@ public class SkyIlluminanceTests(GpuDeviceFixture fixture)
         var elevation = float.DegreesToRadians(elevationDegrees);
         var sun = SkySun.AtElevation(elevation, DaylightModel.ExtraterrestrialIlluminanceLux * DaylightModel.PreExposure(elevation));
 
-        var radiance = new SkyProbe(fixture.GetDevice(backend)).Radiance(sun, sun.ToSun);
+        var radiance = new SkyProbe(fixture.GetDevice(backend)).MeasureRadiance(sun, sun.ToSun);
 
         radiance.X.Should().BeInRange(0.0f, Photometry.HalfPrecisionMaxValue);
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
@@ -88,7 +88,7 @@ public class SkyIlluminanceTests(GpuDeviceFixture fixture)
         var illuminance = DaylightModel.DirectNormalIlluminance(elevation);
         var sun = SkySun.AtElevation(elevation, DaylightModel.ExtraterrestrialIlluminanceLux * preExposure);
 
-        var radiance = new SkyProbe(fixture.GetDevice(backend)).Radiance(sun, sun.ToSun);
+        var radiance = new SkyProbe(fixture.GetDevice(backend)).MeasureRadiance(sun, sun.ToSun);
 
         radiance.X.Should().BeLessThan(Photometry.SunDiskLuminance(illuminance) * preExposure);
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
@@ -96,7 +96,7 @@ public class SkyIlluminanceTests(GpuDeviceFixture fixture)
 
     private float IntegrateSkyIlluminance(GpuBackend backend, float elevationRadians)
     {
-        var result = new SkyProbe(fixture.GetDevice(backend)).Illuminance(SkySun.AtElevation(elevationRadians, DaylightModel.ExtraterrestrialIlluminanceLux));
+        var result = new SkyProbe(fixture.GetDevice(backend)).MeasureIlluminance(SkySun.AtElevation(elevationRadians, DaylightModel.ExtraterrestrialIlluminanceLux));
 
         return (result.X + result.Y + result.Z) / 3.0f;
     }

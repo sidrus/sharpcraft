@@ -24,12 +24,12 @@ public class TwilightSkyTests(GlContextFixture context)
     [Fact]
     public void SkyRadiance_AtTheZenithAsTheSunSets_ShouldNeverBrighten()
     {
-        var luminances = _sunsetElevationsDegrees.Select(degrees => Luminance(RenderZenith(degrees))).ToList();
+        var luminances = _sunsetElevationsDegrees.Select(degrees => CalculateLuminance(RenderZenith(degrees))).ToList();
 
         luminances.Should().BeInDescendingOrder();
     }
 
-    private static float Luminance(Vector4 radiance) =>
+    private static float CalculateLuminance(Vector4 radiance) =>
         0.2126f * radiance.X + 0.7152f * radiance.Y + 0.0722f * radiance.Z;
 
     private Vector4 RenderZenith(float sunElevationDegrees)

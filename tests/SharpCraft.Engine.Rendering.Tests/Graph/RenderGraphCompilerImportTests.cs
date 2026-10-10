@@ -18,8 +18,8 @@ public class RenderGraphCompilerImportTests
     public void Compile_WhenImportHasAFinalState_ShouldEndInIt()
     {
         var graph = new RenderGraph();
-        var backBuffer = graph.ImportTexture(Name(), RandomTexture(), GraphFakes.TextureDescs.Generate(), _present, _present);
-        graph.AddPass(Name(), pass => pass.WriteColor(backBuffer, LoadOp.DontCare), _noop);
+        var backBuffer = graph.ImportTexture(CreateName(), CreateRandomTexture(), GraphFakes.TextureDescs.Generate(), _present, _present);
+        graph.AddPass(CreateName(), pass => pass.WriteColor(backBuffer, LoadOp.DontCare), _noop);
 
         var compiled = RenderGraphCompiler.Compile(graph.Describe());
 
@@ -39,12 +39,12 @@ public class RenderGraphCompilerImportTests
     [Fact]
     public void Compile_WhenHistoryEndStateSeedsTheNextCompile_ShouldEmitNoRedundantBarrier()
     {
-        var name = Name();
-        var handle = RandomTexture();
+        var name = CreateName();
+        var handle = CreateRandomTexture();
         var desc = GraphFakes.TextureDescs.Generate();
         var first = new RenderGraph();
         var history = first.ImportTexture(name, handle, desc, _sampled, null);
-        first.AddPass(Name(), pass => pass.WriteColor(history, LoadOp.Clear), _noop);
+        first.AddPass(CreateName(), pass => pass.WriteColor(history, LoadOp.Clear), _noop);
         AddComputeReadPass(first, history);
         var firstCompiled = RenderGraphCompiler.Compile(first.Describe());
         var second = new RenderGraph();
@@ -62,9 +62,9 @@ public class RenderGraphCompilerImportTests
     public void Compile_WhenHistoryMipsEndInDifferentStates_ShouldBringThemToTheLastUse()
     {
         var graph = new RenderGraph();
-        var history = graph.ImportTexture(Name(), RandomTexture(), GraphFakes.TextureDescs.Generate() with { MipLevels = 2 }, _sampled, null);
+        var history = graph.ImportTexture(CreateName(), CreateRandomTexture(), GraphFakes.TextureDescs.Generate() with { MipLevels = 2 }, _sampled, null);
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadTexture(history.SelectMip(0));
@@ -93,8 +93,8 @@ public class RenderGraphCompilerImportTests
     {
         var graph = new RenderGraph();
         var vertexRead = new BufferAccess(BarrierSync.VertexShading, BarrierAccess.ShaderResource);
-        var buffer = graph.ImportBuffer(Name(), RandomBuffer(), GraphFakes.BufferDescs.Generate(), vertexRead, vertexRead);
-        graph.AddPass(Name(), pass => pass.WriteBuffer(buffer), _noop);
+        var buffer = graph.ImportBuffer(CreateName(), CreateRandomBuffer(), GraphFakes.BufferDescs.Generate(), vertexRead, vertexRead);
+        graph.AddPass(CreateName(), pass => pass.WriteBuffer(buffer), _noop);
 
         var compiled = RenderGraphCompiler.Compile(graph.Describe());
 
@@ -107,12 +107,12 @@ public class RenderGraphCompilerImportTests
     {
         var graph = new RenderGraph();
         var buffer = graph.ImportBuffer(
-            Name(),
-            RandomBuffer(),
+            CreateName(),
+            CreateRandomBuffer(),
             GraphFakes.BufferDescs.Generate(),
             new BufferAccess(BarrierSync.VertexShading, BarrierAccess.ShaderResource),
             null);
-        graph.AddPass(Name(), pass => pass.WriteBuffer(buffer), _noop);
+        graph.AddPass(CreateName(), pass => pass.WriteBuffer(buffer), _noop);
 
         var compiled = RenderGraphCompiler.Compile(graph.Describe());
 
@@ -122,7 +122,7 @@ public class RenderGraphCompilerImportTests
     private void AddComputeReadPass(RenderGraph graph, TextureRef texture)
     {
         graph.AddPass(
-            Name(),
+            CreateName(),
             pass =>
             {
                 pass.ReadTexture(texture, BarrierSync.ComputeShading);
@@ -131,9 +131,9 @@ public class RenderGraphCompilerImportTests
             _noop);
     }
 
-    private TextureHandle RandomTexture() => new(_faker.Random.UInt(), _faker.Random.UInt(1));
+    private TextureHandle CreateRandomTexture() => new(_faker.Random.UInt(), _faker.Random.UInt(1));
 
-    private BufferHandle RandomBuffer() => new(_faker.Random.UInt(), _faker.Random.UInt(1));
+    private BufferHandle CreateRandomBuffer() => new(_faker.Random.UInt(), _faker.Random.UInt(1));
 
-    private string Name() => _faker.Random.AlphaNumeric(12);
+    private string CreateName() => _faker.Random.AlphaNumeric(12);
 }

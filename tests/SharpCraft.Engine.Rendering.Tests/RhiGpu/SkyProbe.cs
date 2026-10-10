@@ -21,7 +21,7 @@ public sealed class SkyProbe(IGpuDevice device)
     /// <param name="sun">The sun.</param>
     /// <param name="viewDirection">The view direction.</param>
     /// <returns>The radiance in red, green, and blue.</returns>
-    public Vector4 Radiance(SkySun sun, Vector3 viewDirection) =>
+    public Vector4 MeasureRadiance(SkySun sun, Vector3 viewDirection) =>
         Run(_radiance, new SkyProbeConstants(sun.ToSun, 0, new Vector3(sun.Illuminance), MieG, viewDirection));
 
     /// <summary>
@@ -29,7 +29,7 @@ public sealed class SkyProbe(IGpuDevice device)
     /// </summary>
     /// <param name="sun">The sun.</param>
     /// <returns>The illuminance in red, green, and blue.</returns>
-    public Vector4 Illuminance(SkySun sun) =>
+    public Vector4 MeasureIlluminance(SkySun sun) =>
         Run(_illuminance, new SkyProbeConstants(sun.ToSun, 0, new Vector3(sun.Illuminance), MieG, Vector3.Zero));
 
     private Vector4 Run(ShaderManifestEntry entry, SkyProbeConstants constants)
