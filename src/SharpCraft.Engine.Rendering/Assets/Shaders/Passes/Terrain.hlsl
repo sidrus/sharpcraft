@@ -69,7 +69,7 @@ TerrainVaryings VSMain(uint vertexId : SV_VertexID)
 TerrainUv DecodeTerrainUv(float2 encoded)
 {
     TerrainUv decoded;
-    decoded.Layer = floor(encoded.x * 0.5);
+    decoded.Layer = floor(encoded.x * 0.5 + 0.25);
     decoded.Uv = float2(encoded.x - 2.0 * decoded.Layer, encoded.y);
     return decoded;
 }
