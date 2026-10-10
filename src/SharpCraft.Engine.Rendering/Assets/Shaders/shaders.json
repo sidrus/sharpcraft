@@ -132,6 +132,27 @@
       "entryPoint": "CSMain",
       "stage": "Compute",
       "defines": []
+    },
+    {
+      "name": "water_vs",
+      "source": "Passes/Water.hlsl",
+      "entryPoint": "VSMain",
+      "stage": "Vertex",
+      "defines": []
+    },
+    {
+      "name": "water_ps",
+      "source": "Passes/Water.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "copy_ps",
+      "source": "Passes/Copy.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
     }
   ]
 }
