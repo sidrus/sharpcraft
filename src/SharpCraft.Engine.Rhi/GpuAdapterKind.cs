@@ -11,7 +11,7 @@ public enum GpuAdapterKind
     Hardware,
 
     /// <summary>
-    /// A CPU rasterizer: WARP on Direct3D 12, lavapipe on Vulkan.
+    /// A CPU rasterizer, which is WARP on Direct3D 12 and lavapipe on Vulkan.
     /// </summary>
     Software
 }

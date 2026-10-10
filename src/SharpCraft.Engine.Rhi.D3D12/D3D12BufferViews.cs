@@ -11,7 +11,7 @@ internal static class D3D12BufferViews
     private const int RawElementSize = 4;
 
     /// <summary>
-    /// Describes a read-only view: a <c>StructuredBuffer</c> or a <c>ByteAddressBuffer</c>.
+    /// Describes a read-only view, which shaders load as a <c>StructuredBuffer</c> or a <c>ByteAddressBuffer</c>.
     /// </summary>
     public static ShaderResourceViewDescription DescribeShaderResource(BufferDesc buffer, BufferViewDesc view)
     {
@@ -32,7 +32,7 @@ internal static class D3D12BufferViews
     }
 
     /// <summary>
-    /// Describes a read-write view: a <c>RWStructuredBuffer</c> or a <c>RWByteAddressBuffer</c>.
+    /// Describes a read-write view, which shaders load as a <c>RWStructuredBuffer</c> or a <c>RWByteAddressBuffer</c>.
     /// </summary>
     public static UnorderedAccessViewDescription DescribeUnorderedAccess(BufferDesc buffer, BufferViewDesc view)
     {

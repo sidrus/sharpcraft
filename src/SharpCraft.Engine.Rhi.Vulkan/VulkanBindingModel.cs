@@ -3,7 +3,7 @@ using Vortice.Vulkan;
 namespace SharpCraft.Engine.Rhi.Vulkan;
 
 /// <summary>
-/// The one binding model every pipeline shares: the resource and sampler heap set, the constant buffer set, and the pipeline layout.
+/// Owns the resource and sampler heap set, the constant buffer set, and the pipeline layout that every pipeline shares.
 /// </summary>
 internal sealed unsafe class VulkanBindingModel
 {

@@ -4,7 +4,7 @@ using System.Numerics;
 namespace SharpCraft.Client.Rendering;
 
 /// <summary>
-/// Draws the game into its window: the world, placed models, and every HUD through ImGui.
+/// Draws the world, placed models, and every HUD into the game window.
 /// </summary>
 public interface IGameRenderer : IDisposable
 {
