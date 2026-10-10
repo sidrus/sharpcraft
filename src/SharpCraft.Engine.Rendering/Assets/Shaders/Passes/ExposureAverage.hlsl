@@ -19,7 +19,6 @@ void CSMain(uint groupIndex : SV_GroupIndex)
     s_Weights[groupIndex] = weight;
     GroupMemoryBarrierWithGroupSync();
 
-    [unroll]
     for (uint cutoff = HistogramBinCount / 2; cutoff > 0; cutoff >>= 1)
     {
         if (groupIndex < cutoff)
