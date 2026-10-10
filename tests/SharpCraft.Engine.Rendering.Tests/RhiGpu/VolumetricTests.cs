@@ -143,7 +143,8 @@ public class VolumetricTests
         var shadows = shadowMap is null
             ? null
             : new ShadowLighting(ShadowCascades.ComputeReversedDepth(_context.Camera, _sunDirection), shadowMap.View);
-        var scene = new ScenePass(graph, pipelines, FrameConstantsUpload.Write(device, _context, new FrameLighting(shadows, null, null)), _context);
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(_context, new FrameLighting(shadows, null, null), _context.Camera.ViewProjection));
+        var scene = new ScenePass(graph, pipelines, frameConstants, _context);
         var color = graph.ImportTexture("Scene color", target.Handle, target.Desc, _undefined, _copySource);
         var depth = default(TextureRef);
         graph.AddPass(

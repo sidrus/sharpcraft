@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Rendering.Chunks;
+using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
@@ -12,6 +13,7 @@ using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Shadows;
+using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Engine.Universe;
@@ -51,11 +53,20 @@ public sealed class SyntheticScene : IDisposable
     /// </summary>
     public static readonly ResourceLocation Water = new("test", "water");
 
+    /// <summary>
+    /// The seconds every frame advances the exposure adaptation by, the adaptation clock's 0.25-second ceiling.
+    /// </summary>
+    public const float FrameSeconds = 0.25f;
+
     private const int TextureSize = 4;
+    private const byte MiddleGraySrgb = 118;
+    private const byte TextureShade = 16;
+    private const float InstantAdaptationSpeed = 1000.0f;
+    private const float ConvergedChange = 1.0f / 255.0f;
 
     private static readonly TimeSpan _meshingTimeout = TimeSpan.FromSeconds(30);
     private static readonly ResourceLocation _ground = new("test", "ground");
-    private static readonly ResourceLocation _grassTexture = new("test", "grass");
+    private static readonly ResourceLocation _groundTopTexture = new("test", "ground_top");
     private static readonly ResourceLocation _dirtTexture = new("test", "dirt");
     private static readonly ResourceLocation _stoneTexture = new("test", "stone");
     private static readonly (int X, int Z, int Height)[] _pillars = [(4, 6, 5), (12, 10, 3), (-6, 14, 7), (20, 4, 4), (2, 24, 9)];
@@ -80,6 +91,8 @@ public sealed class SyntheticScene : IDisposable
     private readonly LightClusters _clusters;
     private readonly EnvironmentLighting _environment;
     private readonly ShadowMap _shadowMap;
+    private readonly TemporalHistory _history;
+    private readonly HistogramExposure _exposure;
     private readonly SceneRenderer _renderer;
     private readonly List<GpuStaticMesh> _staticMeshes = [];
 
@@ -91,14 +104,14 @@ public sealed class SyntheticScene : IDisposable
         _device = device;
         _probe = new GpuProbe(device);
         var blocks = new BlockRegistry();
-        blocks.Register(_ground, new BlockDefinition(_ground, "Ground", TextureTop: _grassTexture, TextureBottom: _dirtTexture, TextureSides: _dirtTexture));
+        blocks.Register(_ground, new BlockDefinition(_ground, "Ground", TextureTop: _groundTopTexture, TextureBottom: _dirtTexture, TextureSides: _dirtTexture));
         blocks.Register(Stone, new BlockDefinition(Stone, "Stone", TextureSides: _stoneTexture));
         blocks.Register(Water, new BlockDefinition(Water, "Water", BlockFlags.Transparent | BlockFlags.Fluid));
         var atlas = AtlasPacker.Pack(
         [
-            new(_grassTexture, CreateTexture(86, 150, 62)),
-            new(_dirtTexture, CreateTexture(134, 96, 67)),
-            new(_stoneTexture, CreateTexture(128, 128, 128))
+            new(_groundTopTexture, CreateTexture((MiddleGraySrgb, MiddleGraySrgb, MiddleGraySrgb), 0)),
+            new(_dirtTexture, CreateTexture((134, 96, 67), TextureShade)),
+            new(_stoneTexture, CreateTexture((128, 128, 128), TextureShade))
         ]);
         World = CreateWorld(blocks);
         Chunks = new GpuChunkMeshStore(device, new ChunkMeshManager(World, new BlockAtlas(atlas, blocks).ResolveUvs, NullLogger<ChunkMeshManager>.Instance));
@@ -106,7 +119,9 @@ public sealed class SyntheticScene : IDisposable
         _clusters = new LightClusters(device, _pipelines);
         _environment = new EnvironmentLighting(device, _pipelines);
         _shadowMap = new ShadowMap(device);
-        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap);
+        _history = new TemporalHistory(device);
+        _exposure = new HistogramExposure(device, _pipelines);
+        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap, _history, _exposure);
         _executor = new RenderGraphExecutor(device);
         _target = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba8Unorm, TextureUsage.RenderTarget | TextureUsage.CopySource));
         _sceneColor = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
@@ -157,9 +172,35 @@ public sealed class SyntheticScene : IDisposable
     public GraphicsSettings Settings { get; } = new();
 
     /// <summary>
+    /// The volumetric and bloom values every later frame is built with.
+    /// </summary>
+    public PostProcessSettings PostProcessing { get; } = new();
+
+    /// <summary>
+    /// Whether every later frame is jittered and resolved by temporal antialiasing, as in the game.
+    /// </summary>
+    public bool UseTaa { get; set; } = true;
+
+    /// <summary>
+    /// Whether every later frame may draw bloom, as in the game.
+    /// </summary>
+    public bool UseBloom { get; set; } = true;
+
+    /// <summary>
     /// The point lights every later frame culls and shades, before pre-exposure.
     /// </summary>
     public PointLightData[] PointLights { get; set; } = [];
+
+    /// <summary>
+    /// Turns off temporal antialiasing and the volumetrics, whose dither changes every frame, and makes the exposure adapt fully
+    /// within each frame, so two frames of the same scene display the same image.
+    /// </summary>
+    public void MakeFramesRepeatable()
+    {
+        UseTaa = false;
+        PostProcessing.VolumetricEnabled = false;
+        Settings.AutoExposureSpeed = InstantAdaptationSpeed;
+    }
 
     /// <summary>
     /// Uploads a static mesh in a frame of its own and draws it in every later frame. The scene releases it.
@@ -252,6 +293,31 @@ public sealed class SyntheticScene : IDisposable
         throw new TimeoutException($"The scene's chunks were not meshed within {_meshingTimeout}.");
     }
 
+    /// <summary>
+    /// Renders frames until every chunk is meshed and uploaded and the display then changes by at most 1/255 in every channel from
+    /// one frame to the next, which is when the exposure has converged, and returns the last frame.
+    /// </summary>
+    public Vector4[] RenderUntilConverged()
+    {
+        var previous = RenderUntilMeshed();
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < _meshingTimeout)
+        {
+            var frame = RenderFrame();
+            var largestChange = frame
+                .Zip(previous, (current, last) => Vector4.Abs(current - last))
+                .Max(change => MathF.Max(MathF.Max(change.X, change.Y), change.Z));
+            if (largestChange <= ConvergedChange)
+            {
+                return frame;
+            }
+
+            previous = frame;
+        }
+
+        throw new TimeoutException($"The scene's exposure did not converge within {_meshingTimeout}.");
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -261,6 +327,8 @@ public sealed class SyntheticScene : IDisposable
         _clusters.Dispose();
         _environment.Dispose();
         _shadowMap.Dispose();
+        _history.Dispose();
+        _exposure.Dispose();
         foreach (var mesh in _staticMeshes)
         {
             mesh.Release();
@@ -307,15 +375,15 @@ public sealed class SyntheticScene : IDisposable
         return world;
     }
 
-    private static TextureData CreateTexture(byte red, byte green, byte blue)
+    private static TextureData CreateTexture((byte Red, byte Green, byte Blue) color, byte oddShade)
     {
         var pixels = new byte[TextureSize * TextureSize * 4];
         for (var texel = 0; texel < TextureSize * TextureSize; texel++)
         {
-            var shade = (byte)(texel % 2 == 0 ? 0 : 16);
-            pixels[texel * 4] = (byte)(red - shade);
-            pixels[(texel * 4) + 1] = (byte)(green - shade);
-            pixels[(texel * 4) + 2] = (byte)(blue - shade);
+            var shade = texel % 2 == 0 ? 0 : oddShade;
+            pixels[texel * 4] = (byte)(color.Red - shade);
+            pixels[(texel * 4) + 1] = (byte)(color.Green - shade);
+            pixels[(texel * 4) + 2] = (byte)(color.Blue - shade);
             pixels[(texel * 4) + 3] = 255;
         }
 
@@ -328,11 +396,11 @@ public sealed class SyntheticScene : IDisposable
         return _probe.ReadTexture(_target, new TextureRegion(0, 0, 0, Width, Height));
     }
 
-    private SceneFrame CreateFrame() => new(CreateContext(), _atlas.Materials, [.. World.GetLoadedChunks()], _staticMeshes);
+    private SceneFrame CreateFrame() => new(CreateContext(), _atlas.Materials, [.. World.GetLoadedChunks()], _staticMeshes, FrameSeconds, PostProcessing);
 
     private RenderContext CreateContext()
     {
-        return RenderContextBuilder.Build(
+        var context = RenderContextBuilder.Build(
             view: _view,
             projection: _projection,
             cameraPosition: _cameraPosition,
@@ -349,5 +417,6 @@ public sealed class SyntheticScene : IDisposable
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
             atmosphereMieG: 0.8f);
+        return context with { Effects = context.Effects with { UseTaa = UseTaa, UseBloom = UseBloom } };
     }
 }

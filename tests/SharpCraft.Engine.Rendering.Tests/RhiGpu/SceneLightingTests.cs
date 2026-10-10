@@ -21,7 +21,7 @@ public class SceneLightingTests(GpuDeviceFixture fixture, ITestOutputHelper outp
     private const float NearRadiusPixels = 2.0f;
     private const float FarRadiusPixels = 40.0f;
     private const float MinNearBrightening = 1.5f;
-    private const float DisplayTolerance = 1.0f / 255.0f;
+    private const float SceneColorTolerance = 1e-3f;
     private const float MinAmbientChange = 0.05f;
     private const float FaceRadiusPixels = 1.0f;
 
@@ -38,21 +38,23 @@ public class SceneLightingTests(GpuDeviceFixture fixture, ITestOutputHelper outp
     {
         var device = fixture.GetDevice(backend);
         using var scene = new SyntheticScene(device);
+        scene.MakeFramesRepeatable();
         scene.RenderUntilMeshed();
-        var unlit = scene.RenderFrame();
+        var unlit = scene.CaptureFrame().SceneColor;
         var position = new Vector3(_faker.Random.Float(6.0f, 10.0f), GroundTop + LightHeight, _faker.Random.Float(-8.0f, -5.0f));
         var intensity = LightIntensityToSun * scene.SunIlluminance;
         scene.PointLights = [new PointLightData(position, Vector3.One, intensity, 1.0f, 0.0f, 1.0f, LightRange)];
 
-        var lit = scene.RenderFrame();
+        var lit = scene.CaptureFrame().SceneColor;
 
         var center = SyntheticScene.ProjectToPixel(position with { Y = GroundTop });
         var near = SelectTexels(center, distance => distance <= NearRadiusPixels);
         var far = SelectTexels(center, distance => distance > FarRadiusPixels);
         var brightening = CalculateMeanLuminance(lit, near) / CalculateMeanLuminance(unlit, near);
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Light at {position}, pixel {center}, brightening {brightening:F3}."));
+        var largestFarChange = far.Max(index => CalculateLargestChannelDifference(lit[index], unlit[index]));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Light at {position}, pixel {center}, brightening {brightening:F3}, largest far change {largestFarChange:G3}."));
         brightening.Should().BeGreaterThan(MinNearBrightening);
-        far.Select(index => lit[index]).ToList().ShouldBeApproximately(far.Select(index => unlit[index]).ToList(), DisplayTolerance);
+        far.Select(index => lit[index]).ToList().ShouldBeApproximately(far.Select(index => unlit[index]).ToList(), SceneColorTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -89,6 +91,7 @@ public class SceneLightingTests(GpuDeviceFixture fixture, ITestOutputHelper outp
     {
         var device = fixture.GetDevice(backend);
         using var scene = new SyntheticScene(device);
+        scene.MakeFramesRepeatable();
         scene.RenderUntilMeshed();
         var without = scene.CaptureFrame();
         var mesh = scene.AddStaticMesh(CreateGlowingQuad(), new RgbaImage(1, 1, _white));
@@ -116,6 +119,12 @@ public class SceneLightingTests(GpuDeviceFixture fixture, ITestOutputHelper outp
         Enumerable.Range(0, SyntheticScene.Width * SyntheticScene.Height)
             .Where(index => predicate(Vector2.Distance(new Vector2((index % SyntheticScene.Width) + 0.5f, (index / SyntheticScene.Width) + 0.5f), center)))
             .ToList();
+
+    private static float CalculateLargestChannelDifference(Vector4 first, Vector4 second)
+    {
+        var difference = Vector4.Abs(first - second);
+        return MathF.Max(MathF.Max(difference.X, difference.Y), difference.Z);
+    }
 
     private static int ToIndex(Vector2 pixel) => ((int)pixel.Y * SyntheticScene.Width) + (int)pixel.X;
 

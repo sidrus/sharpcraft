@@ -9,8 +9,12 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="Materials">The block atlas views terrain shading reads.</param>
 /// <param name="LoadedChunks">The world's loaded chunks.</param>
 /// <param name="StaticMeshes">The static meshes drawn at their placements inside the terrain pass.</param>
+/// <param name="DeltaSeconds">The seconds since the previous frame, which pace the exposure adaptation.</param>
+/// <param name="PostProcessing">The volumetric and bloom values the frame draws with.</param>
 public sealed record SceneFrame(
     RenderContext Context,
     TerrainMaterials Materials,
     IReadOnlyCollection<IChunk> LoadedChunks,
-    IReadOnlyList<GpuStaticMesh> StaticMeshes);
+    IReadOnlyList<GpuStaticMesh> StaticMeshes,
+    float DeltaSeconds,
+    PostProcessSettings PostProcessing);

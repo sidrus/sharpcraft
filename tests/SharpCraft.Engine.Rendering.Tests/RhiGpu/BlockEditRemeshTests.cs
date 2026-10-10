@@ -23,6 +23,7 @@ public class BlockEditRemeshTests(GpuDeviceFixture fixture)
     public void AddPasses_WhenABlockIsEdited_ShouldDrawTheEditFromTheFrameItsUploadLands(GpuBackend backend)
     {
         using var scene = new SyntheticScene(fixture.GetDevice(backend));
+        scene.MakeFramesRepeatable();
         var before = scene.RenderUntilMeshed();
         var chunk = scene.World.GetOrCreateChunk(new(0, -1));
 

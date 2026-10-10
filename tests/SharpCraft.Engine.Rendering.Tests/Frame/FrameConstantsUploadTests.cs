@@ -2,8 +2,10 @@ using System.Numerics;
 using AwesomeAssertions;
 using Bogus;
 using SharpCraft.Engine.Rendering.Frame;
+using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Sdk.UI;
 
@@ -12,13 +14,14 @@ namespace SharpCraft.Engine.Rendering.Tests.Frame;
 public class FrameConstantsUploadTests
 {
     private const uint IblFlag = 1;
+    private const float RoundTripTolerance = 1e-2f;
 
     private readonly Faker _faker = new();
 
     [Fact]
     public void Create_WhenTheFrameHasNoShadows_ShouldLeaveReceiversFullyLit()
     {
-        var constants = FrameConstantsUpload.Create(CreateContext(_faker.Random.Bool()), new FrameLighting(null, null, null));
+        var constants = CreateConstants(CreateContext(_faker.Random.Bool()), new FrameLighting(null, null, null));
 
         constants.CascadeCount.Should().Be(0);
         constants.ShadowMapIndex.Should().Be(0);
@@ -27,7 +30,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenIblMapsAreSetAndEnabled_ShouldSetTheIblFlag()
     {
-        var constants = FrameConstantsUpload.Create(CreateContext(true), new FrameLighting(null, CreateIblMaps(), null));
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, CreateIblMaps(), null));
 
         constants.LightingFlags.Should().Be(IblFlag);
     }
@@ -35,7 +38,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenIblIsDisabled_ShouldClearTheIblFlag()
     {
-        var constants = FrameConstantsUpload.Create(CreateContext(false), new FrameLighting(null, CreateIblMaps(), null));
+        var constants = CreateConstants(CreateContext(false), new FrameLighting(null, CreateIblMaps(), null));
 
         constants.LightingFlags.Should().Be(0);
     }
@@ -43,10 +46,32 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenTheFrameHasNoIblMaps_ShouldClearTheIblFlag()
     {
-        var constants = FrameConstantsUpload.Create(CreateContext(true), new FrameLighting(null, null, null));
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, null, null));
 
         constants.LightingFlags.Should().Be(0);
     }
+
+    [Fact]
+    public void Create_WhenGivenAJitteredViewProjection_ShouldWriteItAndItsInverse()
+    {
+        var context = CreateContext(_faker.Random.Bool());
+        var camera = context.Camera;
+        var offset = TemporalJitter.CalculateOffset(_faker.Random.Int(0, 7), camera.ScreenWidth, camera.ScreenHeight);
+        var viewProjection = camera.View * TemporalJitter.Apply(camera.Projection, offset);
+        var world = camera.CameraPosition + new Vector3(_faker.Random.Float(-1.0f, 1.0f), _faker.Random.Float(-1.0f, 1.0f), _faker.Random.Float(1.0f, 50.0f));
+
+        var constants = FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), viewProjection);
+
+        var clip = Vector4.Transform(new Vector4(world, 1.0f), constants.ViewProjection);
+        var restored = Vector4.Transform(clip, constants.InverseViewProjection);
+        constants.ViewProjection.Should().Be(camera.View * TemporalJitter.Apply(camera.Projection, offset));
+        (restored.X / restored.W).Should().BeApproximately(world.X, RoundTripTolerance);
+        (restored.Y / restored.W).Should().BeApproximately(world.Y, RoundTripTolerance);
+        (restored.Z / restored.W).Should().BeApproximately(world.Z, RoundTripTolerance);
+    }
+
+    private static FrameConstants CreateConstants(RenderContext context, FrameLighting lighting) =>
+        FrameConstantsUpload.Create(context, lighting, context.Camera.ViewProjection);
 
     private RenderContext CreateContext(bool useIbl)
     {

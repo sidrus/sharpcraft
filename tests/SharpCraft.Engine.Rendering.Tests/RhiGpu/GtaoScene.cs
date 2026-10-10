@@ -101,7 +101,7 @@ public sealed class GtaoScene : IDisposable
         var graph = new RenderGraph();
         ChunkUpload[] uploads = [UploadGround(), UploadBlock()];
         var buffers = ChunkUploadGraphPass.Add(graph, uploads);
-        var frameConstants = FrameConstantsUpload.Write(_device, Context, new FrameLighting(null, null, null));
+        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(Context, new FrameLighting(null, null, null), Context.Camera.ViewProjection));
         var scene = new ScenePass(graph, _pipelines, frameConstants, Context);
         var depth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw([.. uploads.Select(upload => upload.Mesh)], buffers, WriteViewConstants()));
         var occlusion = GtaoGraphPass.Add(scene, new GtaoDraw(depth, frameIndex));

@@ -1,11 +1,17 @@
 #include "Common/Bindless.hlsli"
 #include "Common/Samplers.hlsli"
 #include "Common/Fullscreen.hlsli"
+#include "Common/Exposure.hlsli"
+#include "Common/LocalExposure.hlsli"
 #include "Shared/OutputConstants.hlsli"
 
 PASS_CONSTANTS(OutputConstants, g_Output);
 
 static const float HDR_MAX = 65504.0;
+
+static const uint OutputBloom = 1;
+static const uint OutputLocalExposure = 2;
+static const float3 LuminanceWeights = float3(0.2126, 0.7152, 0.0722);
 
 static const float3 UnderwaterTint = float3(0.0, 0.4, 0.8);
 static const float UnderwaterTintAmount = 0.4;
@@ -83,7 +89,26 @@ float4 PSMain(FullscreenVaryings input) : SV_Target
 
     Texture2D<float4> scene = ResourceDescriptorHeap[g_Output.SceneTextureIndex];
     SamplerState pointClamp = SamplerDescriptorHeap[SamplerPointClamp];
-    float3 color = scene.SampleLevel(pointClamp, uv, 0.0).rgb * g_Output.Exposure;
+    float3 color = scene.SampleLevel(pointClamp, uv, 0.0).rgb;
+
+    if ((g_Output.Flags & OutputBloom) != 0)
+    {
+        Texture2D<float4> bloom = ResourceDescriptorHeap[g_Output.BloomIndex];
+        SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
+        color = lerp(color, bloom.SampleLevel(linearClamp, uv, 0.0).rgb, g_Output.BloomStrength);
+    }
+
+    float exposure = LoadExposure(g_Output.ExposureIndex) * g_Output.Exposure;
+    if ((g_Output.Flags & OutputLocalExposure) != 0)
+    {
+        Texture2D<float> frameLevel = ResourceDescriptorHeap[g_Output.LocalFrameIndex];
+        float regionLog = SampleBaseLayer(g_Output.LocalRegionIndex, uv);
+        float frameLog = frameLevel.Load(int3(0, 0, 0));
+        float pixelLog = log2(max(dot(color, LuminanceWeights), 1e-4));
+        exposure *= CalculateLocalExposureGain(regionLog, frameLog, pixelLog, g_Output.LocalStrength);
+    }
+
+    color *= exposure;
 
     if (underwater)
     {

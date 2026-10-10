@@ -60,6 +60,7 @@ public class CrossBackendEquivalenceTests(GpuDeviceFixture fixture, ITestOutputH
     private Vector4[] Render(GpuBackend backend)
     {
         using var scene = new SyntheticScene(fixture.GetDevice(backend));
+        scene.MakeFramesRepeatable();
         return scene.RenderUntilMeshed();
     }
 }

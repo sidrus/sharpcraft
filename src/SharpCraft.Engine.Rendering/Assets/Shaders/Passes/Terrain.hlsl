@@ -18,6 +18,7 @@ static const uint MaterialNormalMap = 1;
 static const uint MaterialAmbientOcclusionMap = 2;
 static const uint MaterialMetallicMap = 4;
 static const uint MaterialRoughnessMap = 8;
+static const uint MaterialScreenOcclusion = 16;
 
 static const float DefaultRoughness = 0.7;
 static const float ShadowNormalOffsetPerSplit = 0.0016;
@@ -212,6 +213,12 @@ float4 PSMain(TerrainVaryings input) : SV_Target
     else
     {
         ambient = AmbientFallback(albedo, ao);
+    }
+
+    if ((flags & MaterialScreenOcclusion) != 0)
+    {
+        Texture2D<float> screenOcclusion = ResourceDescriptorHeap[g_Terrain.ScreenOcclusionIndex];
+        ambient *= screenOcclusion.Load(int3(input.Position.xy, 0));
     }
 
     return float4(ambient + lo, 1.0);
