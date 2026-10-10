@@ -22,6 +22,7 @@ public static class TextureCopy
     /// <returns>The texel size in bytes.</returns>
     public static int BytesPerPixel(Format format) => format switch
     {
+        Format.R16Float => 2,
         Format.Rgba8Unorm or Format.Rgba8UnormSrgb or Format.Bgra8Unorm or Format.D32Float => 4,
         Format.Rgba16Float => 8,
         Format.Rgba32Float => 16,

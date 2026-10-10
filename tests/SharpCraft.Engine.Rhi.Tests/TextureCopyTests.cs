@@ -27,4 +27,14 @@ public class TextureCopyTests
 
         pitch.Should().Be(width * 16);
     }
+
+    [Fact]
+    public void RowPitch_WhenTheFormatIsR16Float_ShouldCountTwoBytesPerTexel()
+    {
+        var width = _faker.Random.Int(1, 64) * 128;
+
+        var pitch = TextureCopy.RowPitch(Format.R16Float, width);
+
+        pitch.Should().Be(width * 2);
+    }
 }
