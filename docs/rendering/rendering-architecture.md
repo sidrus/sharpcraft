@@ -2298,9 +2298,9 @@ A build that throws is logged and dropped.
 
 ### GPU buffer and upload pass
 
-`GpuOccupancyClipmap` owns one `DeviceLocal` buffer named "Occupancy clipmap" of 98,304 bytes with `ShaderResource` and `CopyDest` usage and a raw SRV. Level L occupies the 32 KB that start at byte `L * 32768`. `Stage(clipmap)` copies each dirty level into a 32 KB upload allocation and returns an `OccupancyUpload`, or null when no level is dirty.
+`GpuOccupancyClipmap` owns one `DeviceLocal` buffer named "Occupancy clipmap" of 98,304 bytes with `ShaderResource` and `CopyDest` usage and a raw SRV, exposed as `Buffer`, `Desc`, and `View`. Level L occupies the 32 KB that start at byte `L * 32768`. `Stage(clipmap)` runs inside a frame, takes the clipmap's dirty levels through `TakeDirtyLevels`, copies each into its own 32 KB upload allocation, and returns an `OccupancyUpload`, or null when no level is dirty. `OccupancyUpload.Record` records one `CopyBuffer` per staged level into that level's bytes. `CreateLighting(clipmap)` returns the `OccupancyLighting` of the buffer's view and one `float4(origin.xyz, top)` per level. `Dispose` releases the view and the buffer through the device's release queue.
 
-`OccupancyUploadGraphPass` adds the "Occupancy upload" pass only in frames that upload. The pass imports the buffer with no stages, no access, and a null final state, as the chunk upload pass imports chunk buffers, and declares it `CopyDest`. It writes an import, so the compiler never culls it. The terrain and water passes declare `ReadBuffer` at `PixelShading` on the buffer in the same frames, which places the barrier from the copy to their pixel shader reads, and a frame without an upload does not import the buffer because it is already in its read state.
+`OccupancyUploadGraphPass.Add(graph, clipmap, upload)` adds the "Occupancy upload" pass only in frames that upload. The pass imports the buffer with no stages, no access, and a null final state, as the chunk upload pass imports chunk buffers, and declares it `CopyDest`. It writes an import, so the compiler never culls it. The terrain and water passes declare `ReadBuffer` at `PixelShading` on the buffer in the same frames, which places the barrier from the copy to their pixel shader reads, and a frame without an upload does not import the buffer because it is already in its read state.
 
 ### SkyVisibilityClipmap
 
@@ -2353,7 +2353,7 @@ The pure tests live in `tests/SharpCraft.Engine.Rendering.Tests/SkyVisibility`, 
 | `OccupancyClipmapTests` | pure | `SetChunk`, `Retain`, and `Recenter` set and clear the right cells of every level, `Tops` follows the highest occupied cell, and `TakeDirtyLevels` returns exactly the levels that changed. |
 | `ChunkOccupancyStoreTests` | pure | `TakeCompleted` returns the newest finished build once per chunk, `PendingCount` counts the builds not yet taken, and a failed build is dropped. |
 | `SkyVisibilityTraceTests` | GPU | `TraceOccupancy` returns the entry distance of the first occupied cell across levels, hits the world floor, and escapes otherwise, and `EvaluateSkyVisibility` returns 1 in the open and 0 inside a sealed box. |
-| `GpuOccupancyClipmapTests` | GPU | The staged levels, copied by the upload pass, read back from the buffer as the clipmap's words. |
+| `GpuOccupancyClipmapTests` | GPU | The staged levels, copied by the upload pass, read back from the buffer as the clipmap's words, an unchanged clipmap stages nothing, and `TraceOccupancy` over the uploaded buffer with the levels from `CreateLighting` returns the entry distance of a placed block. |
 | `SceneSkyVisibilityTests` | GPU | The cave preset's chamber loses its sky ambient with sky visibility on, open ground keeps it, and a block edit changes the darkening within a few frames. |
 
 ## Volumetrics
