@@ -119,9 +119,14 @@ The scene spans about twelve orders of magnitude, from 10⁻³ cd/m² for a nigh
 cd/m² for the sun disk. An fp16 render target saturates at 65,504, so **physical luminance cannot be
 stored directly in the scene buffer.**
 
-Pre-exposure is therefore mandatory. Shading multiplies outgoing luminance by the previous frame's
-exposure multiplier before writing to the scene target, and the output pass skips the multiply it
-would otherwise apply. Any pass needing absolute luminance divides the pre-exposure back out.
+Pre-exposure is therefore mandatory. Shading multiplies outgoing luminance by the adapted exposure of
+the latest completed frame, which the exposure buffer copies back to the CPU and the renderer reads
+two frames later, before writing to the scene target. Until the first copy exists, shading uses the
+daylight model's exposure at the sun's elevation. The output pass multiplies by the current adapted
+exposure over the frame's pre-exposure, which is close to 1 once the meter settles. Any pass needing
+absolute luminance divides the pre-exposure back out. The opaque, water, sky, and sun passes clamp
+every channel at 32,752, half the fp16 maximum, because a dark-adapted pre-exposure can lift a
+sunlit surface past fp16.
 
 Worked example at 100,000 lux with the exposure of §6:
 
@@ -285,21 +290,13 @@ suffered. Run them first.
 
 ## 10. Divergences
 
-Where the implementation stands against this spec, with evidence.
-
-| ID | Divergence | Location |
-|---|---|---|
-| D1 | The bloom threshold is a constant 1.0 in pre-exposed luminance. Pre-exposure normalizes the frame, so this is close to a threshold in stops, but it still drifts by the residual display gain whenever metering disagrees with the daylight model. | `PostProcessSettings.cs:39`, `BloomDown.hlsl:15` |
+The implementation has no known divergence from this spec.
 
 ---
 
 ## 11. Build order
 
-Each step ends with a test from §9 that passes, so progress is verifiable rather than asserted.
-
-1. **Bloom threshold in EV space.** Express the threshold as an offset in stops from the metered
-   exposure rather than a constant in pre-exposed luminance, so the same sources bloom whatever the
-   residual display gain is. Closes D1.
+Every step of the build order is complete.
 
 ---
 
