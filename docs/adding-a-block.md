@@ -144,11 +144,8 @@ The `BlockDefinition` record supports these properties:
 | `Flags` | `BlockFlags` | `Solid` | `Solid` collides, `Transparent` renders the faces behind it, `Fluid` is swum through. |
 | `Friction` | `float` | `0.8f` | Movement friction on top of the block. |
 | `Fluid` | `FluidProperties?` | `null` | Swimming behavior for fluid blocks. |
-| `TextureTop` | `ResourceLocation?` | `null` | Texture in `ISharpCraftSdk.Assets` for the top face. The renderer does not read it. |
-| `TextureBottom` | `ResourceLocation?` | `null` | Texture for the bottom face. The renderer does not read it. |
-| `TextureSides` | `ResourceLocation?` | `null` | Texture for the four side faces. The renderer does not read it. |
 | `MaterialTop` | `ResourceLocation?` | `null` | Material in `ISharpCraftSdk.Materials` for the top face. Falls back to `MaterialSides`. |
 | `MaterialBottom` | `ResourceLocation?` | `null` | Material for the bottom face. Falls back to `MaterialSides`. |
 | `MaterialSides` | `ResourceLocation?` | `null` | Material for the four side faces. |
 
-The renderer draws block faces from the `Material*` LabPBR sets, and the hotbar shows a block's `MaterialSides` albedo, or its `MaterialTop` albedo when it has no side material. A face with no material meshes with zero uvs, so it shows the top-left texel of the first registered material.
+The renderer draws block faces from these LabPBR materials, and the hotbar shows a block's `MaterialSides` albedo, or its `MaterialTop` albedo when it has no side material. A face with no material meshes with zero uvs, so it shows the top-left texel of the first registered material.

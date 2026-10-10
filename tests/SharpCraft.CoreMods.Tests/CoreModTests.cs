@@ -8,7 +8,6 @@ using SharpCraft.Engine.Messaging;
 using SharpCraft.Engine.UI;
 using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Rendering;
-using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using SharpCraft.Sdk.Universe;
 
@@ -19,7 +18,6 @@ public class CoreModTests
     private static SharpCraftSdk CreateSdk() =>
         new()
         {
-            Assets = new Registry<TextureData>(),
             Materials = new Registry<BlockMaterial>(),
             Blocks = new BlockRegistry(),
             Channels = new ChannelManager(NullLoggerFactory.Instance),
@@ -30,23 +28,6 @@ public class CoreModTests
             GraphicsSettings = new GraphicsSettings(),
             LoggerFactory = NullLoggerFactory.Instance,
         };
-
-    [Fact]
-    public void OnEnable_WithShippedAssets_ShouldRegisterEveryMaterialLayerFromItsFile()
-    {
-        var sdk = CreateSdk();
-        var mod = new CoreMod(sdk) { BaseDirectory = AppContext.BaseDirectory };
-
-        mod.OnEnable();
-
-        var stone = sdk.Assets.Get(new ResourceLocation("sharpcraft", "stone"));
-        var tileLength = stone.Width * stone.Height * 4;
-        stone.Data.Should().HaveCount(tileLength);
-        stone.NormalData.Should().HaveCount(tileLength);
-        stone.AoData.Should().HaveCount(tileLength);
-        stone.MetallicData.Should().HaveCount(tileLength);
-        stone.RoughnessData.Should().HaveCount(tileLength);
-    }
 
     [Fact]
     public void OnEnable_WithShippedAssets_ShouldResolveEveryBlockFaceToARegisteredMaterial()

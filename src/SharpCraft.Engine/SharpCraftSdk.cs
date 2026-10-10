@@ -4,7 +4,6 @@ using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Commands;
 using SharpCraft.Sdk.Messaging;
 using SharpCraft.Sdk.Rendering;
-using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using SharpCraft.Sdk.Universe;
 
@@ -15,10 +14,6 @@ namespace SharpCraft.Engine;
 /// </summary>
 public sealed class SharpCraftSdk : ISharpCraftSdk
 {
-    public required IRegistry<TextureData> Assets
-    {
-        get; init;
-    }
     public required IRegistry<BlockMaterial> Materials
     {
         get; init;

@@ -21,9 +21,6 @@ public static class CoreBlocks
             "sharpcraft:grass",
             "Grass",
             Friction: 0.5f,
-            TextureTop: new ResourceLocation(CoreMod.Namespace, "grass_top"),
-            TextureBottom: new ResourceLocation(CoreMod.Namespace, "dirt"),
-            TextureSides: new ResourceLocation(CoreMod.Namespace, "grass_side"),
             MaterialTop: new ResourceLocation(CoreMod.Namespace, "grass_top"),
             MaterialBottom: new ResourceLocation(CoreMod.Namespace, "dirt"),
             MaterialSides: new ResourceLocation(CoreMod.Namespace, "grass_side")
@@ -32,20 +29,17 @@ public static class CoreBlocks
             "sharpcraft:dirt",
             "Dirt",
             Friction: 0.5f,
-            TextureSides: new ResourceLocation(CoreMod.Namespace, "dirt"),
             MaterialSides: new ResourceLocation(CoreMod.Namespace, "dirt")
         ),
         new(
             "sharpcraft:stone",
             "Stone",
             Friction: 0.5f,
-            TextureSides: new ResourceLocation(CoreMod.Namespace, "stone"),
             MaterialSides: new ResourceLocation(CoreMod.Namespace, "stone")
         ),
         new(
             "sharpcraft:sand",
             "Sand",
-            TextureSides: new ResourceLocation(CoreMod.Namespace, "sand"),
             MaterialSides: new ResourceLocation(CoreMod.Namespace, "sand")
         ),
         new(
@@ -53,13 +47,11 @@ public static class CoreBlocks
             "Water",
             Flags: BlockFlags.Transparent | BlockFlags.Fluid,
             Fluid: WaterFluid,
-            TextureSides: new ResourceLocation(CoreMod.Namespace, "water"),
             MaterialSides: new ResourceLocation(CoreMod.Namespace, "water")
         ),
         new(
             "sharpcraft:bedrock",
             "Bedrock",
-            TextureSides: new ResourceLocation(CoreMod.Namespace, "bedrock"),
             MaterialSides: new ResourceLocation(CoreMod.Namespace, "bedrock")
         ),
         new(

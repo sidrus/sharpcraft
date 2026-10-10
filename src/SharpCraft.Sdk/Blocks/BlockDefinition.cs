@@ -11,9 +11,6 @@ public sealed record BlockDefinition(
     BlockFlags Flags = BlockFlags.Solid,
     float Friction = 0.8f,
     FluidProperties? Fluid = null,
-    ResourceLocation? TextureTop = null,
-    ResourceLocation? TextureBottom = null,
-    ResourceLocation? TextureSides = null,
     ResourceLocation? MaterialTop = null,
     ResourceLocation? MaterialBottom = null,
     ResourceLocation? MaterialSides = null

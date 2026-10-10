@@ -3,7 +3,6 @@ using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Commands;
 using SharpCraft.Sdk.Messaging;
 using SharpCraft.Sdk.Rendering;
-using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using SharpCraft.Sdk.Universe;
 
@@ -14,14 +13,6 @@ namespace SharpCraft.Sdk;
 /// </summary>
 public interface ISharpCraftSdk
 {
-    /// <summary>
-    /// Gets the asset registry.
-    /// </summary>
-    IRegistry<TextureData> Assets
-    {
-        get;
-    }
-
     /// <summary>
     /// Gets the registry of LabPBR block materials that block definitions name per face.
     /// </summary>

@@ -71,7 +71,6 @@ catch (ArgumentException e)
 }
 
 // SDK Initialization
-var assets = new Registry<TextureData>();
 var materials = new Registry<BlockMaterial>();
 var blocks = new BlockRegistry();
 var channels = new ChannelManager(loggerFactory);
@@ -82,7 +81,6 @@ var lighting = new LightingSystem();
 var graphicsSettings = new GraphicsSettings();
 var sdk = new SharpCraftSdk
 {
-    Assets = assets,
     Materials = materials,
     Blocks = blocks,
     Channels = channels,

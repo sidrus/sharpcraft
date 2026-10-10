@@ -161,7 +161,7 @@ public sealed class DebugHud : IHud
 
             gui.Text("Resources:");
             DrawResourceCount(gui, "Blocks", context.Sdk.Blocks.All, mod.Id);
-            DrawResourceCount(gui, "Assets", context.Sdk.Assets.All, mod.Id);
+            DrawResourceCount(gui, "Materials", context.Sdk.Materials.All, mod.Id);
             DrawCommandCount(gui, context.Sdk.Commands.All, mod.Id);
             DrawResourceCount(gui, "World Generators", context.Sdk.World.All, mod.Id);
 
