@@ -115,10 +115,11 @@ internal static class VulkanBarriers
 
     /// <summary>
     /// Returns the image memory barrier for an RHI texture barrier over a native texture.
+    /// A barrier with no source stages waits for every earlier command, including earlier submissions.
     /// </summary>
     public static VkImageMemoryBarrier2 ToVk(TextureBarrier barrier, VulkanTexture texture) => new()
     {
-        srcStageMask = ToVk(barrier.SyncBefore),
+        srcStageMask = barrier.SyncBefore == BarrierSync.None ? VkPipelineStageFlags2.AllCommands : ToVk(barrier.SyncBefore),
         dstStageMask = ToVk(barrier.SyncAfter),
         srcAccessMask = ToVk(barrier.AccessBefore),
         dstAccessMask = ToVk(barrier.AccessAfter),

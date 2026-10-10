@@ -493,6 +493,8 @@ Graphics pipelines draw triangle lists with no input layout. A pipeline with a d
 
 The RHI expresses barriers in synchronization, access, and layout terms, which map 1:1 onto Direct3D 12 enhanced barriers and Vulkan synchronization2. The mapping tables are plain lookups and carry no tests of their own. The graph compiler's barrier derivation is where barrier behavior is tested.
 
+A texture barrier with `SyncBefore` `None` is the first use of a texture in a command list, such as a pooled transient that the previous frame still reads. Direct3D 12 finishes the work of earlier `ExecuteCommandLists` calls before a barrier with `SYNC_NONE` runs, so the barrier keeps `NONE`. Vulkan gives no such order between two `vkQueueSubmit2` batches, and the device keeps two frames in flight, so the Vulkan backend records `ALL_COMMANDS_BIT` as the source stage of these barriers. The layout transition and the clear that follows then wait for every earlier submission.
+
 | RHI `BarrierSync` | Direct3D 12 `D3D12_BARRIER_SYNC_` | Vulkan `VK_PIPELINE_STAGE_2_` |
 |---|---|---|
 | `None` | `NONE` | `NONE` |
