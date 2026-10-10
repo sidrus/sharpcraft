@@ -8,7 +8,7 @@ namespace SharpCraft.Client.Rendering;
 /// Stores GUI textures as sampled RHI textures whose ids are their bindless view indices.
 /// </summary>
 /// <param name="device">The device that owns the textures.</param>
-public sealed class RhiGuiTextureStore(IGpuDevice device) : IGuiTextureStore
+public sealed class RhiGuiTextureStore(IGpuDevice device)
 {
     private readonly TextureUploader _uploader = new(device);
     private readonly Dictionary<GuiTextureId, UploadedTexture> _textures = [];
@@ -21,7 +21,11 @@ public sealed class RhiGuiTextureStore(IGpuDevice device) : IGuiTextureStore
         get; set;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Uploads an image into a texture HUDs can draw.
+    /// </summary>
+    /// <param name="image">The image.</param>
+    /// <returns>The texture id to pass to <see cref="IGui.DrawImage"/>.</returns>
     /// <exception cref="InvalidOperationException">No frame is open.</exception>
     public GuiTextureId Upload(RgbaImage image)
     {
@@ -32,7 +36,10 @@ public sealed class RhiGuiTextureStore(IGpuDevice device) : IGuiTextureStore
         return id;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Releases a texture returned by <see cref="Upload"/>.
+    /// </summary>
+    /// <param name="texture">The texture id.</param>
     /// <exception cref="KeyNotFoundException">The texture was not uploaded by this store or was already released.</exception>
     public void Release(GuiTextureId texture)
     {
