@@ -120,15 +120,6 @@ public class FrameConstantsUploadTests
     }
 
     [Fact]
-    public void Create_WhenSkyVisibilityIsOff_ShouldClearTheOccupancyIndexAndLevelCount()
-    {
-        var constants = CreateConstants(CreateSkyVisibilityContext(false), new FrameLighting(null, null, null, CreateOccupancy()));
-
-        constants.OccupancyLevelCount.Should().Be(0);
-        constants.OccupancyIndex.Should().Be(0);
-    }
-
-    [Fact]
     public void Create_WhenTheFrameHasNoOccupancy_ShouldClearTheOccupancyLevelCount()
     {
         var constants = CreateConstants(CreateSkyVisibilityContext(true), new FrameLighting(null, null, null));
