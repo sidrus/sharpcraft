@@ -61,6 +61,11 @@ public sealed class TaaResolveRig : IDisposable
     public Vector2 Jitter { get; set; }
 
     /// <summary>
+    /// The pre-exposure every later frame is resolved at.
+    /// </summary>
+    public float PreExposure { get; set; } = 1.0f;
+
+    /// <summary>
     /// Resolves a frame whose scene color is cleared to the color.
     /// </summary>
     public void ResolveClearColor(Extent2D size, Vector4 color) =>
@@ -112,8 +117,9 @@ public sealed class TaaResolveRig : IDisposable
         _pipelines.Dispose();
     }
 
-    private static RenderContext CreateContext(Extent2D size) =>
-        RenderContextBuilder.Build(
+    private RenderContext CreateContext(Extent2D size)
+    {
+        var context = RenderContextBuilder.Build(
             view: Matrix4x4.Identity,
             projection: ReversedZ.InfinitePerspective(FieldOfView, (float)size.Width / size.Height, NearPlane),
             cameraPosition: Vector3.Zero,
@@ -130,6 +136,8 @@ public sealed class TaaResolveRig : IDisposable
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
             atmosphereMieG: 0.8f);
+        return context with { Lighting = context.Lighting with { PreExposure = PreExposure } };
+    }
 
     private void Resolve(Extent2D size, Func<RenderGraph, TextureDesc, TextureRef> addCurrent)
     {

@@ -48,7 +48,7 @@ float4 PSMain(FullscreenVaryings input) : SV_Target
 
     Texture2D<float4> historyColor = ResourceDescriptorHeap[g_Taa.HistoryIndex];
     SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
-    float3 history = historyColor.SampleLevel(linearClamp, previousUv, 0).rgb;
+    float3 history = historyColor.SampleLevel(linearClamp, previousUv, 0).rgb * g_Taa.HistoryScale;
 
     float3 neighborhoodMin = float3(1e9, 1e9, 1e9);
     float3 neighborhoodMax = float3(-1e9, -1e9, -1e9);
