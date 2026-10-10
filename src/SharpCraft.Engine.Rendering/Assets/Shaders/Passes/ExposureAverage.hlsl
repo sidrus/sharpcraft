@@ -5,6 +5,7 @@ PASS_CONSTANTS(ExposureAverageConstants, g_Average);
 
 static const uint HistogramBinCount = 256;
 
+groupshared float s_Prefix[HistogramBinCount];
 groupshared float s_WeightedBins[HistogramBinCount];
 groupshared float s_Weights[HistogramBinCount];
 
@@ -15,8 +16,23 @@ void CSMain(uint groupIndex : SV_GroupIndex)
     float weight = groupIndex == 0 ? 0.0 : float(histogram.Load(groupIndex * 4));
     histogram.Store(groupIndex * 4, 0);
 
-    s_WeightedBins[groupIndex] = weight * float(groupIndex);
-    s_Weights[groupIndex] = weight;
+    s_Prefix[groupIndex] = weight;
+    GroupMemoryBarrierWithGroupSync();
+
+    for (uint offset = 1; offset < HistogramBinCount; offset <<= 1)
+    {
+        float addend = groupIndex >= offset ? s_Prefix[groupIndex - offset] : 0.0;
+        GroupMemoryBarrierWithGroupSync();
+        s_Prefix[groupIndex] += addend;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    float total = s_Prefix[HistogramBinCount - 1];
+    float prefix = s_Prefix[groupIndex];
+    float kept = max(0.0, min(prefix, g_Average.HighPercentile * total) - max(prefix - weight, g_Average.LowPercentile * total));
+
+    s_WeightedBins[groupIndex] = kept * float(groupIndex);
+    s_Weights[groupIndex] = kept;
     GroupMemoryBarrierWithGroupSync();
 
     for (uint cutoff = HistogramBinCount / 2; cutoff > 0; cutoff >>= 1)

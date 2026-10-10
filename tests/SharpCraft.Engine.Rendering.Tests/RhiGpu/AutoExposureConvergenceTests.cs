@@ -14,6 +14,8 @@ public class AutoExposureConvergenceTests(GpuDeviceFixture fixture)
     private const float BinTolerance = 0.06f;
     private const float Converged = 1.0f;
     private const float BinAlignedPreExposureRatio = 64.0f;
+    private const float OutlierRatio = 64.0f;
+    private const int OutlierRows = 6;
 
     private readonly Faker _faker = new();
 
@@ -60,6 +62,40 @@ public class AutoExposureConvergenceTests(GpuDeviceFixture fixture)
         var preExposure = PhysicalCamera.ExposureFromAverageLuminance(luminance);
         var frame = luminance * preExposure;
         var scene = new ExposureScene(frame / 8.0f, ExposureMeter.SceneSize / 2, frame * 8.0f, preExposure);
+        using var meter = new ExposureMeter(fixture.GetDevice(backend));
+
+        var reading = meter.Adapt(scene, Converged);
+
+        Display(frame, scene, reading).Should().BeApproximately(MiddleGray, MiddleGray * BinTolerance);
+        fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Adapt_WhenASmallBandIsSixStopsBrighter_ShouldDisplayTheRestAtMiddleGray(GpuBackend backend)
+    {
+        var luminance = Photometry.LambertianLuminance(_faker.Random.Float(100.0f, 100000.0f), cosIncidence: 1.0f, albedo: Photometry.MiddleGrayReflectance);
+        var preExposure = PhysicalCamera.ExposureFromAverageLuminance(luminance);
+        var frame = luminance * preExposure;
+        var scene = new ExposureScene(frame * OutlierRatio, OutlierRows, frame, preExposure);
+        using var meter = new ExposureMeter(fixture.GetDevice(backend));
+
+        var reading = meter.Adapt(scene, Converged);
+
+        Display(frame, scene, reading).Should().BeApproximately(MiddleGray, MiddleGray * BinTolerance);
+        fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Adapt_WhenASmallBandIsSixStopsDarker_ShouldDisplayTheRestAtMiddleGray(GpuBackend backend)
+    {
+        var luminance = Photometry.LambertianLuminance(_faker.Random.Float(100.0f, 100000.0f), cosIncidence: 1.0f, albedo: Photometry.MiddleGrayReflectance);
+        var preExposure = PhysicalCamera.ExposureFromAverageLuminance(luminance) * 8.0f;
+        var frame = luminance * preExposure;
+        var scene = new ExposureScene(frame / OutlierRatio, OutlierRows, frame, preExposure);
         using var meter = new ExposureMeter(fixture.GetDevice(backend));
 
         var reading = meter.Adapt(scene, Converged);

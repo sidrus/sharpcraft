@@ -20,6 +20,16 @@ public sealed class HistogramExposure : IDisposable
     /// </summary>
     public const float MaxLogLuminance = 4.0f;
 
+    /// <summary>
+    /// The fraction of the histogram weight, counted from the darkest bin, below which the metering leaves the weight out.
+    /// </summary>
+    public const float MeteringLowPercentile = 0.1f;
+
+    /// <summary>
+    /// The fraction of the histogram weight, counted from the darkest bin, above which the metering leaves the weight out.
+    /// </summary>
+    public const float MeteringHighPercentile = 0.9f;
+
     private const float LogLuminanceRange = MaxLogLuminance - MinLogLuminance;
     private const int BinCount = 256;
     private const int ThreadGroupSize = 16;
@@ -107,7 +117,9 @@ public sealed class HistogramExposure : IDisposable
             TimeCoefficient = frame.TimeCoefficient,
             InversePreExposure = frame.InversePreExposure,
             MinEv100 = frame.MinEv100,
-            MaxEv100 = frame.MaxEv100
+            MaxEv100 = frame.MaxEv100,
+            LowPercentile = MeteringLowPercentile,
+            HighPercentile = MeteringHighPercentile
         };
         graph.AddPass(
             "Exposure average",

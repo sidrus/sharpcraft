@@ -47,4 +47,14 @@ public struct ExposureAverageConstants
     /// The darkest exposure permitted, as EV100.
     /// </summary>
     public float MaxEv100;
+
+    /// <summary>
+    /// The fraction of the total histogram weight, counted from the darkest bin, below which weight is left out of the average.
+    /// </summary>
+    public float LowPercentile;
+
+    /// <summary>
+    /// The fraction of the total histogram weight, counted from the darkest bin, above which weight is left out of the average.
+    /// </summary>
+    public float HighPercentile;
 }
