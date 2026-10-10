@@ -26,6 +26,7 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
 {
     private readonly ILogger<LegacyGlGameRenderer> _logger = session.Sdk.LoggerFactory.CreateLogger<LegacyGlGameRenderer>();
     private readonly GameRenderContextBuilder _contextBuilder = new(session.World, session.Sdk);
+    private readonly PostProcessSettings _postProcessSettings = new();
     private GL? _gl;
     private ImGuiController? _imGui;
     private HudManager? _huds;
@@ -100,9 +101,11 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
 
         ApplyVSync();
 
+        ApplyPostProcessSettings(_postProcessing);
+
         var context = _contextBuilder.Build(frame, session.Window.Size) with
         {
-            Atmosphere = new AtmosphereSettings(_postProcessing.RayleighScale, _postProcessing.MieScale, _postProcessing.OzoneScale, _postProcessing.ScatteringG)
+            Atmosphere = _postProcessSettings.Atmosphere
         };
         _gl.ClearColor(context.Fog.FogColor.X, context.Fog.FogColor.Y, context.Fog.FogColor.Z, 1.0f);
 
@@ -114,7 +117,7 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
         _huds.Draw(deltaTime, frame.Hud with
         {
             MeshManager = _pipeline.MeshManager,
-            PostProcessing = _postProcessing,
+            PostProcessing = _postProcessSettings,
             Avatar = _avatarLoader
         });
         _imGui.Render();
@@ -179,6 +182,24 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
             window.FramesPerSecond = 0;
             window.UpdatesPerSecond = 0;
         }
+    }
+
+    private void ApplyPostProcessSettings(PostProcessingRenderer postProcessing)
+    {
+        var settings = _postProcessSettings;
+
+        postProcessing.ScatteringG = settings.MieG;
+        postProcessing.RayleighScale = settings.RayleighScale;
+        postProcessing.MieScale = settings.MieScale;
+        postProcessing.OzoneScale = settings.OzoneScale;
+        postProcessing.DensityMultiplier = settings.VolumetricDensity;
+        postProcessing.ExtinctionMultiplier = settings.VolumetricExtinction;
+        postProcessing.VolumetricEnabled = settings.VolumetricEnabled;
+        postProcessing.VolumetricSamples = settings.VolumetricSamples;
+        postProcessing.VolumetricIntensity = settings.VolumetricIntensity;
+        postProcessing.BloomIntensity = settings.BloomIntensity;
+        postProcessing.BloomThreshold = settings.BloomThreshold;
+        postProcessing.BloomMaxLuminance = settings.BloomMaxLuminance;
     }
 
     private static void InitializeGraphicsState(GL gl)

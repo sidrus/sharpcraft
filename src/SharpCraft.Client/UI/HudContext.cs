@@ -1,7 +1,7 @@
 using SharpCraft.Client.Controllers;
 using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rendering.Lighting;
-using SharpCraft.Engine.Rendering.PostProcessing;
+using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Diagnostics;
 using SharpCraft.Sdk.Lifecycle;
@@ -23,7 +23,7 @@ public record struct HudContext(
         get; init;
     }
 
-    public PostProcessingRenderer? PostProcessing
+    public PostProcessSettings? PostProcessing
     {
         get; init;
     }

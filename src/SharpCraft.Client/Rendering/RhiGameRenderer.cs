@@ -11,6 +11,7 @@ using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
+using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Shadows;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
@@ -35,6 +36,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     private readonly RhiGuiTextureStore _textures = new(device);
     private readonly SwapchainImageStates _imageStates = new();
     private readonly GameRenderContextBuilder _contextBuilder = new(session.World, session.Sdk);
+    private readonly PostProcessSettings _postProcessSettings = new();
     private ISwapchain? _swapchain;
     private ImGuiRenderer? _imGui;
     private nint _imGuiContext;
@@ -156,7 +158,10 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
             SwapchainImageStates.Presented);
 
         IChunk[] loadedChunks = [.. session.World.GetLoadedChunks()];
-        var context = _contextBuilder.Build(frame, framebuffer);
+        var context = _contextBuilder.Build(frame, framebuffer) with
+        {
+            Atmosphere = _postProcessSettings.Atmosphere
+        };
         _scene.AddPasses(graph, new SceneFrame(context, _content.Atlas.Materials, loadedChunks, _staticMeshes), output, _swapchain.Format);
 
         ImGuiInputBridge.PrepareFrame(window, (float)frame.DeltaTime);
@@ -164,6 +169,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _huds.Draw(frame.DeltaTime, frame.Hud with
         {
             MeshManager = _meshManager,
+            PostProcessing = _postProcessSettings,
             Avatar = _avatarLoader
         });
         ImGui.Render();
