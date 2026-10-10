@@ -145,9 +145,9 @@ public sealed class ImGuiGui : IGui
         ImGui.GetForegroundDrawList().AddLine(start, end, ImGui.ColorConvertFloat4ToU32(color), thickness);
     }
 
-    public void DrawImage(IntPtr textureId, Vector2 size, Vector2? uv0 = null, Vector2? uv1 = null, Vector4? tintCol = null, Vector4? borderCol = null)
+    public void DrawImage(GuiTextureId texture, Vector2 size, Vector2? uv0 = null, Vector2? uv1 = null, Vector4? tintCol = null, Vector4? borderCol = null)
     {
-        ImGui.Image(textureId, size, uv0 ?? Vector2.Zero, uv1 ?? Vector2.One, tintCol ?? Vector4.One, borderCol ?? Vector4.Zero);
+        ImGui.Image(texture.Value, size, uv0 ?? Vector2.Zero, uv1 ?? Vector2.One, tintCol ?? Vector4.One, borderCol ?? Vector4.Zero);
     }
 
     public void Panel(string title, Action content)

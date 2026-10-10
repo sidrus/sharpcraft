@@ -10,7 +10,7 @@ namespace SharpCraft.Client.UI;
 /// <summary>
 /// Draws the block palette along the bottom of the screen, highlighting the held block.
 /// </summary>
-public sealed class HotbarHud(Hotbar hotbar, IAtlasUvs atlas, nint atlasTextureId, IBlockRegistry blocks) : IHud
+public sealed class HotbarHud(Hotbar hotbar, IAtlasUvs atlas, GuiTextureId atlasTexture, IBlockRegistry blocks) : IHud
 {
     private static readonly Vector4 _dimmed = new(0.4f, 0.4f, 0.4f, 1f);
     private const float SlotSize = 48f;
@@ -53,7 +53,7 @@ public sealed class HotbarHud(Hotbar hotbar, IAtlasUvs atlas, nint atlasTextureI
         if (IconOf(location) is { } icon && atlas.TryGetUvs(icon, out var uv))
         {
             gui.DrawImage(
-                atlasTextureId,
+                atlasTexture,
                 new Vector2(SlotSize, SlotSize),
                 new Vector2(uv.U, uv.V),
                 new Vector2(uv.U + uv.Width, uv.V + uv.Height),

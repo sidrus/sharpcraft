@@ -16,7 +16,7 @@ public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : 
     }
 
     public string Name => SteamClient.IsValid ? SteamClient.Name : "Unknown";
-    public IntPtr? AvatarTextureId => AvatarTexture.HasValue ? (IntPtr)AvatarTexture.Value : null;
+    public GuiTextureId? AvatarTextureId => AvatarTexture.HasValue ? new GuiTextureId((nint)AvatarTexture.Value) : null;
     public bool IsValid => SteamClient.IsValid;
 
     public void BeginLoadSteamAvatar()
