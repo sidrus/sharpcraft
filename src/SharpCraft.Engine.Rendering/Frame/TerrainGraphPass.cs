@@ -17,7 +17,7 @@ public static class TerrainGraphPass
         "terrain_vs",
         "terrain_ps",
         Format.Rgba16Float,
-        CullMode.Back,
+        CullMode.None,
         BlendMode.Opaque,
         new DepthTest(Format.D32Float, DepthCompare.Greater, true));
 
