@@ -28,6 +28,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\SharpCraft.Engine.Rendering\SharpCraft.Engine.Rendering.csproj" />
     <ProjectReference Include="..\..\src\SharpCraft.Sdk\SharpCraft.Sdk.csproj" />
     <ProjectReference Include="..\..\tools\SharpCraft.ShaderCompiler\SharpCraft.ShaderCompiler.csproj" />
