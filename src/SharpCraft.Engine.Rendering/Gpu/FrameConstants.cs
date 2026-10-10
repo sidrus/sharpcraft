@@ -170,7 +170,7 @@ public struct FrameConstants
     public uint OccupancyIndex;
 
     /// <summary>
-    /// The number of clipmap levels, or 0 when the frame has no clipmap and the sky is fully visible.
+    /// The number of clipmap levels, or 0 when the frame has no clipmap or sky visibility is off.
     /// </summary>
     public uint OccupancyLevelCount;
 
