@@ -20,10 +20,10 @@ internal sealed class ResourceStateTracker
     {
         _description = description;
         _textures = description.Textures
-            .Select(texture => Enumerable.Repeat(InitialState(texture.Import), texture.Desc.MipLevels).ToArray())
+            .Select(texture => Enumerable.Repeat(CreateInitialState(texture.Import), texture.Desc.MipLevels).ToArray())
             .ToArray();
         _buffers = description.Buffers
-            .Select(buffer => buffer.Import is null ? SubresourceTransitions.Transient : SubresourceTransitions.Imported(ToTextureAccess(buffer.Import.Initial)))
+            .Select(buffer => buffer.Import is null ? SubresourceTransitions.Transient : SubresourceTransitions.CreateImportedState(ToTextureAccess(buffer.Import.Initial)))
             .ToArray();
         _lastTextureUses = description.Textures
             .Select(texture => texture.Import?.Initial ?? default)
@@ -78,7 +78,7 @@ internal sealed class ResourceStateTracker
             }
 
             var states = _textures[index]
-                .Select(SubresourceTransitions.Current)
+                .Select(SubresourceTransitions.ResolveCurrentAccess)
                 .Distinct()
                 .ToList();
 
@@ -106,7 +106,7 @@ internal sealed class ResourceStateTracker
                 continue;
             }
 
-            var current = SubresourceTransitions.Current(_buffers[index]);
+            var current = SubresourceTransitions.ResolveCurrentAccess(_buffers[index]);
             bufferEnds.Add(new BufferEndState(index, new BufferAccess(current.Sync, current.Access)));
         }
 
@@ -119,7 +119,7 @@ internal sealed class ResourceStateTracker
         var mips = _textures[index];
         var barriers = new List<GraphTextureBarrier>();
 
-        foreach (var mip in GraphAccess.MipLevels(use.Texture, _description.Textures[index].Desc))
+        foreach (var mip in GraphAccess.ListMipLevels(use.Texture, _description.Textures[index].Desc))
         {
             var change = rule(mips[mip], use.Access);
             mips[mip] = change.Next;
@@ -171,8 +171,8 @@ internal sealed class ResourceStateTracker
         previous.Range.FirstMip + previous.Range.MipCount == next.Range.FirstMip
         && previous with { Range = next.Range } == next;
 
-    private static SubresourceState InitialState(TextureImport? import) =>
-        import is null ? SubresourceTransitions.Transient : SubresourceTransitions.Imported(import.Initial);
+    private static SubresourceState CreateInitialState(TextureImport? import) =>
+        import is null ? SubresourceTransitions.Transient : SubresourceTransitions.CreateImportedState(import.Initial);
 
     private static TextureAccess ToTextureAccess(BufferAccess access) => new(access.Sync, access.Access, TextureLayout.Undefined);
 }

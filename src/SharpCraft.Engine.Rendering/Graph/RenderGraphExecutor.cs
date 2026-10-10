@@ -57,7 +57,7 @@ public sealed class RenderGraphExecutor : IDisposable
             RecordPass(compiled.Passes[index], index, context);
         }
 
-        _pendingNames.Record(commands.FrameNumber, TimedPassNames(compiled));
+        _pendingNames.Record(commands.FrameNumber, ListTimedPassNames(compiled));
         IssueBarriers(commands, compiled.FinalBarriers, resources);
         RecordEndStates(compiled, resources);
         ReleaseStaleImportViews();
@@ -66,13 +66,13 @@ public sealed class RenderGraphExecutor : IDisposable
     /// <summary>
     /// Returns the state the last execution left an imported texture in, when its import had no final state.
     /// </summary>
-    public TextureAccess? EndState(TextureHandle texture) =>
+    public TextureAccess? FindEndState(TextureHandle texture) =>
         _textureEndStates.TryGetValue(texture, out var state) ? state : null;
 
     /// <summary>
     /// Returns the state the last execution left an imported buffer in, when its import had no final state.
     /// </summary>
-    public BufferAccess? EndState(BufferHandle buffer) =>
+    public BufferAccess? FindEndState(BufferHandle buffer) =>
         _bufferEndStates.TryGetValue(buffer, out var state) ? state : null;
 
     /// <summary>
@@ -104,17 +104,17 @@ public sealed class RenderGraphExecutor : IDisposable
         }
     }
 
-    private static HashSet<int> SampledTextures(GraphDescription description) =>
+    private static HashSet<int> FindSampledTextures(GraphDescription description) =>
         description.Passes
             .SelectMany(pass => pass.Textures)
             .Where(use => use.Access.Layout == TextureLayout.ShaderResource)
             .Select(use => use.Texture.Index)
             .ToHashSet();
 
-    private static TextureHandle Texture(GraphResourceTable resources, int index) =>
-        resources.Texture(new TextureRef(index, TextureRef.AllMips));
+    private static TextureHandle ResolveTexture(GraphResourceTable resources, int index) =>
+        resources.ResolveTexture(new TextureRef(index, TextureRef.AllMips));
 
-    private static string[] TimedPassNames(CompiledGraph compiled) =>
+    private static string[] ListTimedPassNames(CompiledGraph compiled) =>
         compiled.Passes
             .Take(MaxTimedPasses)
             .Select(pass => pass.Name)
@@ -133,7 +133,7 @@ public sealed class RenderGraphExecutor : IDisposable
 
         if (pass.Attachments is { } attachments)
         {
-            commands.BeginRendering(Rendering(attachments, context.Resources));
+            commands.BeginRendering(CreateRenderingDesc(attachments, context.Resources));
         }
 
         pass.Execute(context);
@@ -150,13 +150,13 @@ public sealed class RenderGraphExecutor : IDisposable
         commands.EndEvent();
     }
 
-    private static RenderingDesc Rendering(PassAttachments attachments, GraphResourceTable resources)
+    private static RenderingDesc CreateRenderingDesc(PassAttachments attachments, GraphResourceTable resources)
     {
         var colors = attachments.Colors
-            .Select(color => new ColorAttachment(Texture(resources, color.Texture), color.Load, StoreOp.Store, color.ClearColor))
+            .Select(color => new ColorAttachment(ResolveTexture(resources, color.Texture), color.Load, StoreOp.Store, color.ClearColor))
             .ToList();
         var depth = attachments.Depth is { } attachment
-            ? new DepthAttachment(Texture(resources, attachment.Texture), attachment.Load, StoreOp.Store, attachment.ClearDepth, attachment.ReadOnly)
+            ? new DepthAttachment(ResolveTexture(resources, attachment.Texture), attachment.Load, StoreOp.Store, attachment.ClearDepth, attachment.ReadOnly)
             : null;
         return new RenderingDesc(colors, new Rectangle(0, 0, attachments.Size.Width, attachments.Size.Height), depth);
     }
@@ -170,7 +170,7 @@ public sealed class RenderGraphExecutor : IDisposable
 
         var buffers = barriers.Buffers
             .Select(barrier => new BufferBarrier(
-                resources.Buffer(new BufferRef(barrier.Buffer)),
+                resources.ResolveBuffer(new BufferRef(barrier.Buffer)),
                 barrier.SyncBefore,
                 barrier.SyncAfter,
                 barrier.AccessBefore,
@@ -178,7 +178,7 @@ public sealed class RenderGraphExecutor : IDisposable
             .ToArray();
         var textures = barriers.Textures
             .Select(barrier => new TextureBarrier(
-                Texture(resources, barrier.Texture),
+                ResolveTexture(resources, barrier.Texture),
                 barrier.SyncBefore,
                 barrier.SyncAfter,
                 barrier.AccessBefore,
@@ -203,7 +203,7 @@ public sealed class RenderGraphExecutor : IDisposable
     private GraphResourceTable BindResources(GraphDescription description, CompiledGraph compiled)
     {
         var resources = new GraphResourceTable(description);
-        var sampled = SampledTextures(description);
+        var sampled = FindSampledTextures(description);
         for (var index = 0; index < description.Textures.Count; index++)
         {
             if (description.Textures[index] is { Import: { } import } texture)
@@ -270,13 +270,13 @@ public sealed class RenderGraphExecutor : IDisposable
         _textureEndStates.Clear();
         foreach (var end in compiled.TextureEndStates)
         {
-            _textureEndStates[Texture(resources, end.Texture)] = end.State;
+            _textureEndStates[ResolveTexture(resources, end.Texture)] = end.State;
         }
 
         _bufferEndStates.Clear();
         foreach (var end in compiled.BufferEndStates)
         {
-            _bufferEndStates[resources.Buffer(new BufferRef(end.Buffer))] = end.State;
+            _bufferEndStates[resources.ResolveBuffer(new BufferRef(end.Buffer))] = end.State;
         }
     }
 

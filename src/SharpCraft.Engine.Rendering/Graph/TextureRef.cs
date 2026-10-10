@@ -15,5 +15,5 @@ public readonly record struct TextureRef(int Index, int MipLevel)
     /// <summary>
     /// Narrows the reference to one mip level.
     /// </summary>
-    public TextureRef Mip(int level) => this with { MipLevel = level };
+    public TextureRef SelectMip(int level) => this with { MipLevel = level };
 }

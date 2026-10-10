@@ -15,20 +15,20 @@ public sealed class PassContext(ICommandList commands, GraphResourceTable resour
     /// <summary>
     /// The physical resources behind the graph's references.
     /// </summary>
-    public GraphResourceTable Resources { get; } = resources;
+    internal GraphResourceTable Resources { get; } = resources;
 
     /// <summary>
     /// Returns the physical texture behind a reference.
     /// </summary>
-    public TextureHandle Texture(TextureRef texture) => Resources.Texture(texture);
+    public TextureHandle ResolveTexture(TextureRef texture) => Resources.ResolveTexture(texture);
 
     /// <summary>
     /// Returns the physical buffer behind a reference.
     /// </summary>
-    public BufferHandle Buffer(BufferRef buffer) => Resources.Buffer(buffer);
+    public BufferHandle ResolveBuffer(BufferRef buffer) => Resources.ResolveBuffer(buffer);
 
     /// <summary>
     /// Returns the whole-texture shader resource view behind a reference.
     /// </summary>
-    public BindlessIndex Bindless(TextureRef texture) => Resources.Bindless(texture);
+    public BindlessIndex ResolveBindless(TextureRef texture) => Resources.ResolveBindless(texture);
 }

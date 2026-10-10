@@ -56,7 +56,7 @@ internal sealed class PassCulling
             var isWrite = GraphAccess.IsWrite(use.Access.Access);
             writesImport |= isWrite && texture.Import is not null;
 
-            foreach (var mip in GraphAccess.MipLevels(use.Texture, texture.Desc))
+            foreach (var mip in GraphAccess.ListMipLevels(use.Texture, texture.Desc))
             {
                 if (!used.Add((use.Texture.Index, mip)))
                 {
@@ -116,7 +116,7 @@ internal sealed class PassCulling
     {
         foreach (var use in pass.Textures.Where(use => GraphAccess.IsWrite(use.Access.Access)))
         {
-            foreach (var mip in GraphAccess.MipLevels(use.Texture, _description.Textures[use.Texture.Index].Desc))
+            foreach (var mip in GraphAccess.ListMipLevels(use.Texture, _description.Textures[use.Texture.Index].Desc))
             {
                 _textureWriters[use.Texture.Index][mip] = index;
             }

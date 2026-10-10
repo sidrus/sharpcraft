@@ -25,7 +25,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.ReadTexture(texture);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -47,7 +47,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.ReadBuffer(pass.CreateBuffer(bufferName, GraphFakes.BufferDescs.Generate()), BarrierSync.VertexShading);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -69,7 +69,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.ReadTexture(imported);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -105,7 +105,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.WriteColor(pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -134,7 +134,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.ReadTexture(texture);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -176,7 +176,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.ReadTexture(texture);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -206,7 +206,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.ReadTexture(texture);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -234,7 +234,7 @@ public class RenderGraphCompilerTests
             {
                 pass.ReadTexture(texture);
                 pass.WriteColor(texture, LoadOp.Load);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -261,7 +261,7 @@ public class RenderGraphCompilerTests
                 pass.WriteColor(cleared, LoadOp.Clear, clearColor);
                 pass.WriteColor(loaded, LoadOp.Load);
                 pass.WriteDepth(depth, LoadOp.Clear, clearDepth);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -293,7 +293,7 @@ public class RenderGraphCompilerTests
             pass =>
             {
                 pass.ReadDepth(depth);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -313,8 +313,8 @@ public class RenderGraphCompilerTests
             Name(),
             pass =>
             {
-                pass.WriteColor(pass.CreateTexture(Name(), desc).Mip(mip), LoadOp.DontCare);
-                pass.HasSideEffects();
+                pass.WriteColor(pass.CreateTexture(Name(), desc).SelectMip(mip), LoadOp.DontCare);
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -356,7 +356,7 @@ public class RenderGraphCompilerTests
             {
                 pass.ReadTexture(output);
                 pass.ReadBuffer(buffer, BarrierSync.PixelShading);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 

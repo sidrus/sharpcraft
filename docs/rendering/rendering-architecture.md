@@ -925,7 +925,7 @@ graph.AddPass(
 
 ### Declaration
 
-`RenderGraph` owns the texture, buffer, and pass lists. `ImportTexture(name, texture, desc, initial, final)`, `ImportBuffer(name, buffer, desc, initial, final)`, and `PassBuilder.CreateTexture` and `CreateBuffer` append to them, and the returned `TextureRef` or `BufferRef` holds the index into that list. A null final state leaves the import in whatever state the graph ends it in, which the executor reports for the next frame. A new `TextureRef` covers every mip (`MipLevel` is `TextureRef.AllMips`, -1), and `Mip(level)` narrows it to one mip. `Describe()` copies the lists into a `GraphDescription(Textures, Buffers, Passes)`, which is everything the compiler reads.
+`RenderGraph` owns the texture, buffer, and pass lists. `ImportTexture(name, texture, desc, initial, final)`, `ImportBuffer(name, buffer, desc, initial, final)`, and `PassBuilder.CreateTexture` and `CreateBuffer` append to them, and the returned `TextureRef` or `BufferRef` holds the index into that list. A null final state leaves the import in whatever state the graph ends it in, which the executor reports for the next frame. A new `TextureRef` covers every mip (`MipLevel` is `TextureRef.AllMips`, -1), and `SelectMip(level)` narrows it to one mip. `Describe()` copies the lists into a `GraphDescription(Textures, Buffers, Passes)`, which is everything the compiler reads.
 
 | Description type | Contents |
 |---|---|
@@ -950,7 +950,7 @@ graph.AddPass(
 | `CopySource(buffer)` | `Copy` | `CopySource` | | none |
 | `CopyDest(buffer)` | `Copy` | `CopyDest` | | none |
 
-`HasSideEffects()` marks the pass as never culled. Attachment calls bind one mip. `WriteColor` attaches the referenced mip, and mip 0 when the reference covers every mip, so its barrier covers only that mip. `WriteDepth` and `ReadDepth` attach mip 0 and throw `ArgumentOutOfRangeException` for a reference narrowed to any other mip. A second depth call in one pass replaces the first attachment.
+`MarkSideEffects()` marks the pass as never culled. Attachment calls bind one mip. `WriteColor` attaches the referenced mip, and mip 0 when the reference covers every mip, so its barrier covers only that mip. `WriteDepth` and `ReadDepth` attach mip 0 and throw `ArgumentOutOfRangeException` for a reference narrowed to any other mip. A second depth call in one pass replaces the first attachment.
 
 ### Compile
 
@@ -983,7 +983,7 @@ A layout transition counts as the producer, so a later read in the same layout w
 
 ### Execution inputs
 
-`PassContext(Commands, Resources)` hands the execute lambda the command list and a `GraphResourceTable`, and its `Texture`, `Buffer`, and `Bindless` methods read the table. The executor builds the table from the description and fills it with `SetTexture(index, texture, shaderResourceView)` and `SetBuffer(index, buffer)`. `Texture`, `Buffer`, and `Bindless` throw `InvalidOperationException` naming the resource when the entry or the whole-texture view was never set. `Bindless` returns the whole-texture view even for a reference narrowed to one mip.
+`PassContext` hands the execute lambda the command list as `Commands`, and its `ResolveTexture`, `ResolveBuffer`, and `ResolveBindless` methods read the frame's `GraphResourceTable`, which only the executor reads directly. The executor builds the table from the description and fills it with `SetTexture(index, texture, shaderResourceView)` and `SetBuffer(index, buffer)`. The three resolve methods throw `InvalidOperationException` naming the resource when the entry or the whole-texture view was never set. `ResolveBindless` returns the whole-texture view even for a reference narrowed to one mip.
 
 ### Transient pool
 
@@ -1003,7 +1003,7 @@ A layout transition counts as the producer, so a later read in the same layout w
 8. After the last pass it records the final barriers in one more `Barrier` call.
 9. It records the end state of every import listed in `TextureEndStates` and `BufferEndStates`, keyed by the imported handle.
 
-`EndState(TextureHandle)` and `EndState(BufferHandle)` return the state the last `Execute` left an import with a null final state in, and null for any other handle. Each `Execute` replaces the whole set. Callers pass `EndState(handle)` as the next frame's initial state for history and other persistent resources.
+`FindEndState(TextureHandle)` and `FindEndState(BufferHandle)` return the state the last `Execute` left an import with a null final state in, and null for any other handle. Each `Execute` replaces the whole set. Callers pass `FindEndState(handle)` as the next frame's initial state for history and other persistent resources.
 
 `Dispose` destroys every pooled transient with its cached view and releases every cached import view. Releases go through the device's release queue, so disposing while a frame is in flight is safe.
 

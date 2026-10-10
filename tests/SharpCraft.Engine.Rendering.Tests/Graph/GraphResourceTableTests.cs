@@ -18,7 +18,7 @@ public class GraphResourceTableTests
         var table = new GraphResourceTable(description);
         table.SetTexture(texture.Index, new TextureHandle(_faker.Random.UInt(), _faker.Random.UInt(1)), null);
 
-        var bindless = () => table.Bindless(texture);
+        var bindless = () => table.ResolveBindless(texture);
 
         bindless.Should().Throw<InvalidOperationException>();
     }
@@ -29,7 +29,7 @@ public class GraphResourceTableTests
         var (description, texture) = DescribeOneTexture();
         var table = new GraphResourceTable(description);
 
-        var resolve = () => table.Texture(texture);
+        var resolve = () => table.ResolveTexture(texture);
 
         resolve.Should().Throw<InvalidOperationException>();
     }
@@ -42,7 +42,7 @@ public class GraphResourceTableTests
         graph.AddPass(_faker.Random.AlphaNumeric(12), pass => buffer = pass.CreateBuffer(_faker.Random.AlphaNumeric(12), GraphFakes.BufferDescs.Generate()), _noop);
         var table = new GraphResourceTable(graph.Describe());
 
-        var resolve = () => table.Buffer(buffer);
+        var resolve = () => table.ResolveBuffer(buffer);
 
         resolve.Should().Throw<InvalidOperationException>();
     }

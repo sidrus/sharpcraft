@@ -31,21 +31,21 @@ public sealed class GraphResourceTable(GraphDescription description)
     /// <summary>
     /// Returns the physical texture behind a reference.
     /// </summary>
-    public TextureHandle Texture(TextureRef texture) =>
-        _textures[texture.Index] ?? throw Unset("texture", description.Textures[texture.Index].Name);
+    public TextureHandle ResolveTexture(TextureRef texture) =>
+        _textures[texture.Index] ?? throw CreateUnsetException("texture", description.Textures[texture.Index].Name);
 
     /// <summary>
     /// Returns the physical buffer behind a reference.
     /// </summary>
-    public BufferHandle Buffer(BufferRef buffer) =>
-        _buffers[buffer.Index] ?? throw Unset("buffer", description.Buffers[buffer.Index].Name);
+    public BufferHandle ResolveBuffer(BufferRef buffer) =>
+        _buffers[buffer.Index] ?? throw CreateUnsetException("buffer", description.Buffers[buffer.Index].Name);
 
     /// <summary>
     /// Returns the whole-texture shader resource view behind a reference.
     /// </summary>
-    public BindlessIndex Bindless(TextureRef texture) =>
-        _shaderResourceViews[texture.Index] ?? throw Unset("shader resource view", description.Textures[texture.Index].Name);
+    public BindlessIndex ResolveBindless(TextureRef texture) =>
+        _shaderResourceViews[texture.Index] ?? throw CreateUnsetException("shader resource view", description.Textures[texture.Index].Name);
 
-    private static InvalidOperationException Unset(string kind, string resource) =>
+    private static InvalidOperationException CreateUnsetException(string kind, string resource) =>
         new($"The {kind} of '{resource}' was never set.");
 }

@@ -54,7 +54,7 @@ public sealed class PassBuilder
     /// </summary>
     public void WriteColor(TextureRef texture, LoadOp load, Vector4 clearColor = default)
     {
-        var target = AttachedMip(texture);
+        var target = ResolveAttachedMip(texture);
         _textures.Add(new GraphTextureUse(target, new TextureAccess(BarrierSync.RenderTarget, BarrierAccess.RenderTarget, TextureLayout.RenderTarget)));
         _colors.Add(new GraphColorAttachment(target.Index, target.MipLevel, load, clearColor));
     }
@@ -64,7 +64,7 @@ public sealed class PassBuilder
     /// </summary>
     public void WriteDepth(TextureRef texture, LoadOp load, float clearDepth = 0)
     {
-        var target = DepthMip(texture);
+        var target = ResolveDepthMip(texture);
         _textures.Add(new GraphTextureUse(target, new TextureAccess(BarrierSync.DepthStencil, BarrierAccess.DepthStencilWrite, TextureLayout.DepthStencilWrite)));
         _depth = new GraphDepthAttachment(target.Index, load, clearDepth, false);
     }
@@ -74,7 +74,7 @@ public sealed class PassBuilder
     /// </summary>
     public void ReadDepth(TextureRef texture)
     {
-        var target = DepthMip(texture);
+        var target = ResolveDepthMip(texture);
         _textures.Add(new GraphTextureUse(target, new TextureAccess(BarrierSync.DepthStencil, BarrierAccess.DepthStencilRead, TextureLayout.DepthStencilRead)));
         _depth = new GraphDepthAttachment(target.Index, LoadOp.Load, 0, true);
     }
@@ -146,7 +146,7 @@ public sealed class PassBuilder
     /// <summary>
     /// Marks the pass as never culled.
     /// </summary>
-    public void HasSideEffects()
+    public void MarkSideEffects()
     {
         _hasSideEffects = true;
     }
@@ -154,12 +154,12 @@ public sealed class PassBuilder
     internal GraphPass Build(string name, Action<PassContext> execute) =>
         new(name, [.. _textures], [.. _buffers], [.. _colors], _depth, _hasSideEffects, execute);
 
-    private static TextureRef AttachedMip(TextureRef texture) =>
-        texture.MipLevel == TextureRef.AllMips ? texture.Mip(0) : texture;
+    private static TextureRef ResolveAttachedMip(TextureRef texture) =>
+        texture.MipLevel == TextureRef.AllMips ? texture.SelectMip(0) : texture;
 
-    private static TextureRef DepthMip(TextureRef texture)
+    private static TextureRef ResolveDepthMip(TextureRef texture)
     {
-        var target = AttachedMip(texture);
+        var target = ResolveAttachedMip(texture);
         ArgumentOutOfRangeException.ThrowIfNotEqual(target.MipLevel, 0, nameof(texture));
         return target;
     }

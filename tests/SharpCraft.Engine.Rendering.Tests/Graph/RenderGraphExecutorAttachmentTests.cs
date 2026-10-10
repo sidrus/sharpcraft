@@ -24,7 +24,7 @@ public class RenderGraphExecutorAttachmentTests
             GraphFakes.TextureDescs.Generate() with { MipLevels = mip + 1 },
             _rendered,
             null);
-        graph.AddPass(_faker.Lorem.Word(), pass => pass.WriteColor(target.Mip(mip), LoadOp.Clear), _ => { });
+        graph.AddPass(_faker.Lorem.Word(), pass => pass.WriteColor(target.SelectMip(mip), LoadOp.Clear), _ => { });
         using var executor = new RenderGraphExecutor(Substitute.For<IGpuDevice>());
 
         var execute = () => executor.Execute(graph, new RecordingCommandList());

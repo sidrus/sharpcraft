@@ -119,7 +119,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
         var written = first.ImportTexture("History", history, historyDesc, _undefined, null);
         first.AddPass("Write history", pass => pass.WriteColor(written, LoadOp.Clear, color), _ => { });
         ExecuteFrame(device, executor, first);
-        var endState = executor.EndState(history);
+        var endState = executor.FindEndState(history);
         var second = new RenderGraph();
         var read = second.ImportTexture("History", history, historyDesc, endState ?? _undefined, null);
         AddSamplePass(second, read, target, sample);
@@ -203,7 +203,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
                 scratch = pass.CreateTexture("Scratch", target.Desc with { Usage = TextureUsage.RenderTarget | TextureUsage.ShaderResource });
                 pass.WriteColor(scratch, LoadOp.Clear, color);
             },
-            context => onScratch(context.Texture(scratch)));
+            context => onScratch(context.ResolveTexture(scratch)));
         AddSamplePass(graph, scratch, output, sample);
         return graph;
     }
@@ -222,7 +222,7 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
                 pass.ReadTexture(source);
                 pass.WriteColor(output, LoadOp.DontCare);
             },
-            context => DrawQuad(context, sample, new GraphProbeConstants(Vector4.Zero, context.Bindless(source).Value, 0)));
+            context => DrawQuad(context, sample, new GraphProbeConstants(Vector4.Zero, context.ResolveBindless(source).Value, 0)));
 
     private static void DrawQuad(PassContext context, PipelineHandle pipeline, GraphProbeConstants constants)
     {

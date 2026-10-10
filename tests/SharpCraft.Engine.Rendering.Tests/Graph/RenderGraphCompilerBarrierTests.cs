@@ -81,7 +81,7 @@ public class RenderGraphCompilerBarrierTests
             pass =>
             {
                 pass.WriteColor(texture, LoadOp.Load);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -118,7 +118,7 @@ public class RenderGraphCompilerBarrierTests
             pass =>
             {
                 pass.ReadWriteStorage(texture);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -147,7 +147,7 @@ public class RenderGraphCompilerBarrierTests
             pass =>
             {
                 texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate() with { MipLevels = 3 });
-                pass.WriteColor(texture.Mip(0), LoadOp.Clear);
+                pass.WriteColor(texture.SelectMip(0), LoadOp.Clear);
             },
             _noop);
         AddDownsamplePass(graph, texture, 1);
@@ -175,7 +175,7 @@ public class RenderGraphCompilerBarrierTests
             {
                 texture = pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate() with { MipLevels = _faker.Random.Int(1, 5) });
                 pass.WriteColor(texture, LoadOp.DontCare);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -233,7 +233,7 @@ public class RenderGraphCompilerBarrierTests
             pass =>
             {
                 pass.ReadBuffer(buffer, BarrierSync.VertexShading);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
 
@@ -291,7 +291,7 @@ public class RenderGraphCompilerBarrierTests
             pass =>
             {
                 pass.ReadTexture(texture, stage);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
     }
@@ -302,9 +302,9 @@ public class RenderGraphCompilerBarrierTests
             Name(),
             pass =>
             {
-                pass.ReadTexture(texture.Mip(mip - 1));
-                pass.WriteColor(texture.Mip(mip), LoadOp.DontCare);
-                pass.HasSideEffects();
+                pass.ReadTexture(texture.SelectMip(mip - 1));
+                pass.WriteColor(texture.SelectMip(mip), LoadOp.DontCare);
+                pass.MarkSideEffects();
             },
             _noop);
     }

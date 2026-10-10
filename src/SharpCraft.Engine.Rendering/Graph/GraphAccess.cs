@@ -17,7 +17,7 @@ internal static class GraphAccess
     /// <summary>
     /// The mip levels a reference covers.
     /// </summary>
-    public static IEnumerable<int> MipLevels(TextureRef texture, TextureDesc desc) =>
+    public static IEnumerable<int> ListMipLevels(TextureRef texture, TextureDesc desc) =>
         texture.MipLevel == TextureRef.AllMips ? Enumerable.Range(0, desc.MipLevels) : [texture.MipLevel];
 
     /// <summary>

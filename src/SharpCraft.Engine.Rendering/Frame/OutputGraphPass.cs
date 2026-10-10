@@ -34,7 +34,7 @@ public static class OutputGraphPass
                 passContext.Commands.SetConstantBuffer(scene.FrameConstants);
                 passContext.Commands.PushConstants(new OutputConstants
                 {
-                    SceneTextureIndex = passContext.Bindless(draw.SceneColor).Value,
+                    SceneTextureIndex = passContext.ResolveBindless(draw.SceneColor).Value,
                     Exposure = exposure,
                     Underwater = context.IsUnderwater ? 1u : 0u,
                     Time = context.Time,

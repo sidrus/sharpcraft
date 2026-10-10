@@ -19,7 +19,7 @@ public class PassBuilderTests
 
         var add = () => graph.AddPass(
             _faker.Random.AlphaNumeric(12),
-            pass => pass.WriteDepth(pass.CreateTexture(_faker.Random.AlphaNumeric(12), GraphFakes.TextureDescs.Generate() with { MipLevels = mip + 1 }).Mip(mip), LoadOp.Clear),
+            pass => pass.WriteDepth(pass.CreateTexture(_faker.Random.AlphaNumeric(12), GraphFakes.TextureDescs.Generate() with { MipLevels = mip + 1 }).SelectMip(mip), LoadOp.Clear),
             _noop);
 
         add.Should().Throw<ArgumentOutOfRangeException>();

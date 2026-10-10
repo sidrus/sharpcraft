@@ -67,8 +67,8 @@ public class RenderGraphCompilerImportTests
             Name(),
             pass =>
             {
-                pass.ReadTexture(history.Mip(0));
-                pass.WriteColor(history.Mip(1), LoadOp.DontCare);
+                pass.ReadTexture(history.SelectMip(0));
+                pass.WriteColor(history.SelectMip(1), LoadOp.DontCare);
             },
             _noop);
 
@@ -126,7 +126,7 @@ public class RenderGraphCompilerImportTests
             pass =>
             {
                 pass.ReadTexture(texture, BarrierSync.ComputeShading);
-                pass.HasSideEffects();
+                pass.MarkSideEffects();
             },
             _noop);
     }
