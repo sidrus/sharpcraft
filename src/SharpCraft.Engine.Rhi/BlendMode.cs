@@ -13,5 +13,10 @@ public enum BlendMode
     /// <summary>
     /// Straight alpha blending over the attachment.
     /// </summary>
-    AlphaBlend
+    AlphaBlend,
+
+    /// <summary>
+    /// Adds the output to the attachment scaled by the output's alpha, for color and alpha alike.
+    /// </summary>
+    Transmittance
 }

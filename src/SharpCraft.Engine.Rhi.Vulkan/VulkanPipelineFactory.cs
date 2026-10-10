@@ -159,6 +159,17 @@ internal sealed unsafe class VulkanPipelineFactory(VkDeviceApi api, VkPipelineLa
             alphaBlendOp = VkBlendOp.Add,
             colorWriteMask = VkColorComponentFlags.All
         },
+        BlendMode.Transmittance => new VkPipelineColorBlendAttachmentState
+        {
+            blendEnable = true,
+            srcColorBlendFactor = VkBlendFactor.One,
+            dstColorBlendFactor = VkBlendFactor.SrcAlpha,
+            colorBlendOp = VkBlendOp.Add,
+            srcAlphaBlendFactor = VkBlendFactor.One,
+            dstAlphaBlendFactor = VkBlendFactor.SrcAlpha,
+            alphaBlendOp = VkBlendOp.Add,
+            colorWriteMask = VkColorComponentFlags.All
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(blend), blend, null)
     };
 }
