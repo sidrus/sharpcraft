@@ -5,6 +5,7 @@ using SharpCraft.CoreMods.UI;
 using SharpCraft.CoreMods.Universe;
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Assets;
+using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Lifecycle;
 using SharpCraft.Sdk.Rendering;
 using SharpCraft.Sdk.Resources;
@@ -17,6 +18,9 @@ namespace SharpCraft.CoreMods;
 public sealed class CoreMod(ISharpCraftSdk sdk) : IMod
 {
     internal const string Namespace = "sharpcraft";
+
+    private static readonly string[] _materialNames =
+        ["grass_top", "stone", "dirt", "grass_side", "bedrock", "sand", "water", "glowstone"];
 
     public ModManifest Manifest => new(
         Id: Namespace,
@@ -33,6 +37,7 @@ public sealed class CoreMod(ISharpCraftSdk sdk) : IMod
     public void OnEnable()
     {
         LoadTextures();
+        RegisterMaterials();
         RegisterDefaultBlocks();
         RegisterWorldGenerators();
         RegisterHuds();
@@ -93,6 +98,20 @@ public sealed class CoreMod(ISharpCraftSdk sdk) : IMod
         {
             var rl = new ResourceLocation(Namespace, name);
             sdk.Assets.Register(rl, data);
+        }
+    }
+
+    private void RegisterMaterials()
+    {
+        var blocksDir = Path.Combine(BaseDirectory, "Assets", "Textures", "Blocks");
+
+        foreach (var name in _materialNames)
+        {
+            var material = new BlockMaterial(
+                Path.Combine(blocksDir, $"{name}.png"),
+                Path.Combine(blocksDir, $"{name}_n.png"),
+                Path.Combine(blocksDir, $"{name}_s.png"));
+            sdk.Materials.Register(new ResourceLocation(Namespace, name), material);
         }
     }
 

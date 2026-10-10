@@ -13,5 +13,8 @@ public sealed record BlockDefinition(
     FluidProperties? Fluid = null,
     ResourceLocation? TextureTop = null,
     ResourceLocation? TextureBottom = null,
-    ResourceLocation? TextureSides = null
+    ResourceLocation? TextureSides = null,
+    ResourceLocation? MaterialTop = null,
+    ResourceLocation? MaterialBottom = null,
+    ResourceLocation? MaterialSides = null
 );

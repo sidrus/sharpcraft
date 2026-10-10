@@ -69,6 +69,7 @@ public class ModReloadTests
         var sdk = new SharpCraftSdk
         {
             Assets = new Registry<TextureData>(),
+            Materials = new Registry<BlockMaterial>(),
             Blocks = blocks,
             Channels = new ChannelManager(NullLoggerFactory.Instance),
             Commands = new CommandRegistry(NullLogger.Instance),
