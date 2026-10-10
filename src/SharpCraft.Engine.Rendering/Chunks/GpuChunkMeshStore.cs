@@ -1,29 +1,31 @@
-using System.Runtime.InteropServices;
 using SharpCraft.Engine.Rhi;
 
 namespace SharpCraft.Engine.Rendering.Chunks;
 
 /// <summary>
-/// Keeps the opaque mesh of every loaded chunk in GPU buffers, remeshing dirty chunks and staging their uploads.
+/// Keeps the opaque and water meshes of every loaded chunk in GPU buffers, remeshing dirty chunks and staging their uploads.
 /// </summary>
 /// <param name="device">The device that owns the buffers.</param>
 /// <param name="meshManager">Meshes dirty chunks in the background.</param>
 public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshManager) : IDisposable
 {
     private const long MaxUploadBytesPerFrame = 32L * 1024 * 1024;
-    private const int VertexStride = 32;
-    private const int UploadAlignment = 16;
-    private const BufferUsage VertexUsage = BufferUsage.ShaderResource | BufferUsage.CopyDest;
-    private const BufferUsage IndexUsage = BufferUsage.Index | BufferUsage.CopyDest;
+    private const string WaterNamePrefix = "water ";
 
-    private readonly ChunkResidency<GpuChunkMesh> _residency = new();
+    private readonly GpuChunkMeshResidency _opaque = new(device, string.Empty);
+    private readonly GpuChunkMeshResidency _water = new(device, WaterNamePrefix);
     private readonly List<IChunk> _meshed = [];
     private readonly HashSet<IChunk> _awaitingUpload = [];
 
     /// <summary>
-    /// The mesh of every chunk that has GPU data.
+    /// The opaque mesh of every chunk that has opaque GPU data.
     /// </summary>
-    public IReadOnlyCollection<GpuChunkMesh> Meshes => _residency.Values;
+    public IReadOnlyCollection<GpuChunkMesh> Meshes => _opaque.Values;
+
+    /// <summary>
+    /// The water mesh of every chunk that has water GPU data.
+    /// </summary>
+    public IReadOnlyCollection<GpuChunkMesh> WaterMeshes => _water.Values;
 
     /// <summary>
     /// The chunks waiting to be meshed or uploaded.
@@ -37,11 +39,8 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
     public void Update(IReadOnlyCollection<IChunk> loadedChunks)
     {
         var loaded = loadedChunks.ToHashSet();
-        foreach (var mesh in _residency.Retain(loaded))
-        {
-            Release(mesh);
-        }
-
+        _opaque.Retain(loaded);
+        _water.Retain(loaded);
         _meshed.RemoveAll(chunk => !loaded.Contains(chunk));
         _awaitingUpload.IntersectWith(loaded);
         foreach (var chunk in loadedChunks.Where(chunk => chunk.IsDirty))
@@ -67,22 +66,25 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
         }
 
         var meshes = _meshed
-            .Select(ReadOpaqueMesh)
+            .Select(ReadMeshes)
             .ToList();
-        var count = ChunkUploadBudget.CountFitting(meshes.Select(CalculateUploadSize).ToList(), MaxUploadBytesPerFrame);
-        var uploads = new List<ChunkUpload>(count);
+        var sizes = meshes
+            .Select(mesh => CalculateUploadSize(mesh.Opaque) + CalculateUploadSize(mesh.Water))
+            .ToList();
+        var count = ChunkUploadBudget.CountFitting(sizes, MaxUploadBytesPerFrame);
+        var uploads = new List<ChunkUpload>(count * 2);
         for (var index = 0; index < count; index++)
         {
             var chunk = _meshed[index];
             _awaitingUpload.Remove(chunk);
-            var mesh = meshes[index];
-            if (mesh.Indices.Length > 0)
+            if (_opaque.Store(chunk, meshes[index].Opaque) is { } opaque)
             {
-                uploads.Add(Upload(chunk, mesh));
+                uploads.Add(opaque);
             }
-            else if (_residency.Remove(chunk) is { } removed)
+
+            if (_water.Store(chunk, meshes[index].Water) is { } water)
             {
-                Release(removed);
+                uploads.Add(water);
             }
         }
 
@@ -93,48 +95,18 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
     /// <inheritdoc />
     public void Dispose()
     {
-        foreach (var mesh in _residency.Retain([]))
-        {
-            Release(mesh);
-        }
+        _opaque.Retain([]);
+        _water.Retain([]);
     }
 
-    private static IChunkMesh ReadOpaqueMesh(IChunk chunk)
+    private static (IChunkMesh Opaque, IChunkMesh Water) ReadMeshes(IChunk chunk)
     {
         lock (chunk)
         {
-            return chunk.OpaqueMesh;
+            return (chunk.OpaqueMesh, chunk.TransparentMesh);
         }
     }
 
     private static long CalculateUploadSize(IChunkMesh mesh) =>
         ((long)mesh.Vertices.Length * sizeof(float)) + ((long)mesh.Indices.Length * sizeof(uint));
-
-    private ChunkUpload Upload(IChunk chunk, IChunkMesh mesh)
-    {
-        var vertexBytes = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());
-        var indexBytes = MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
-        var vertexUpload = device.AllocateUpload(vertexBytes.Length, UploadAlignment);
-        var indexUpload = device.AllocateUpload(indexBytes.Length, UploadAlignment);
-        vertexBytes.CopyTo(vertexUpload.Span);
-        indexBytes.CopyTo(indexUpload.Span);
-
-        var vertices = device.CreateBuffer(new BufferDesc(vertexBytes.Length, VertexStride, VertexUsage, MemoryKind.DeviceLocal), $"Chunk {chunk.X},{chunk.Z} vertices");
-        var vertexView = device.CreateShaderResourceView(vertices, new BufferViewDesc(BufferViewKind.Raw, 0, vertexBytes.Length));
-        var indices = device.CreateBuffer(new BufferDesc(indexBytes.Length, sizeof(uint), IndexUsage, MemoryKind.DeviceLocal), $"Chunk {chunk.X},{chunk.Z} indices");
-        var gpuMesh = new GpuChunkMesh(vertices, vertexView, indices, mesh.Indices.Length, chunk.WorldPosition);
-        if (_residency.Set(chunk, gpuMesh) is { } replaced)
-        {
-            Release(replaced);
-        }
-
-        return new ChunkUpload(gpuMesh, vertexUpload, indexUpload);
-    }
-
-    private void Release(GpuChunkMesh mesh)
-    {
-        device.Release(mesh.VertexView);
-        device.Release(mesh.Vertices);
-        device.Release(mesh.Indices);
-    }
 }
