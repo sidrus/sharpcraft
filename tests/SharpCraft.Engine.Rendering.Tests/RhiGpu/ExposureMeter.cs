@@ -60,13 +60,14 @@ public sealed class ExposureMeter : IDisposable
     /// </summary>
     /// <param name="scene">The scene.</param>
     /// <param name="timeCoefficient">The fraction of the way the exposure moves toward its target.</param>
-    /// <returns>The adapted exposure as stored and as <c>LoadExposure</c> reads it.</returns>
+    /// <returns>The adapted exposure as stored and as <c>LoadExposure</c> reads it, and the completed exposure read before metering.</returns>
     public ExposureReading Adapt(ExposureScene scene, float timeCoefficient)
     {
         var sceneTexture = _probe.CreateTexture(new TextureDesc(SceneSize, SceneSize, 1, Format.Rgba32Float, TextureUsage.ShaderResource | TextureUsage.CopyDest));
         _probe.WriteTexture(sceneTexture, [CreateTexels(scene)]);
 
         var commands = _device.BeginFrame();
+        var completed = _exposure.ReadCompletedExposure();
         var graph = new RenderGraph();
         var sceneColor = graph.ImportTexture("Scene color", sceneTexture.Handle, sceneTexture.Desc, _copied, null);
         var frame = new ExposureFrame(sceneColor, SceneSize, SceneSize, PhysicalCamera.MinEv100, PhysicalCamera.MaxEv100, 1.0f / scene.PreExposure, timeCoefficient);
@@ -103,7 +104,7 @@ public sealed class ExposureMeter : IDisposable
         _device.WaitIdle();
 
         var exposures = MemoryMarshal.Cast<byte, float>(_device.MapBuffer(_readback));
-        var reading = new ExposureReading(exposures[0], exposures[1]);
+        var reading = new ExposureReading(exposures[0], exposures[1], completed);
         _device.Release(sceneTexture.Handle);
         return reading;
     }

@@ -45,6 +45,7 @@ public sealed class HistogramExposure : IDisposable
     private static readonly BufferAccess _shadingRead = new(BarrierSync.PixelShading, BarrierAccess.ShaderResource);
     private static readonly BufferDesc _histogramDesc = new(HistogramSize, 0, Usage, MemoryKind.DeviceLocal);
     private static readonly BufferDesc _exposureDesc = new(ExposureSize, 0, Usage, MemoryKind.DeviceLocal);
+    private static readonly BufferDesc _readbackDesc = new(ExposureSize, 0, BufferUsage.CopyDest, MemoryKind.Readback);
 
     private readonly IGpuDevice _device;
     private readonly PipelineLibrary _pipelines;
@@ -54,10 +55,11 @@ public sealed class HistogramExposure : IDisposable
     private readonly BindlessIndex _histogramWrite;
     private readonly BindlessIndex _exposureRead;
     private readonly BindlessIndex _exposureWrite;
-    private bool _seeded;
+    private readonly BufferHandle[] _readbacks;
+    private long _addCount;
 
     /// <summary>
-    /// Creates the histogram and exposure buffers with a raw read view and a raw write view each.
+    /// Creates the histogram and exposure buffers with a raw read view and a raw write view each, and two readback buffers for the exposure.
     /// </summary>
     public HistogramExposure(IGpuDevice device, PipelineLibrary pipelines)
     {
@@ -69,20 +71,20 @@ public sealed class HistogramExposure : IDisposable
         _histogramWrite = device.CreateUnorderedAccessView(_histogram, new BufferViewDesc(BufferViewKind.Raw, 0, HistogramSize));
         _exposureRead = device.CreateShaderResourceView(_exposure, new BufferViewDesc(BufferViewKind.Raw, 0, ExposureSize));
         _exposureWrite = device.CreateUnorderedAccessView(_exposure, new BufferViewDesc(BufferViewKind.Raw, 0, ExposureSize));
+        _readbacks = [device.CreateBuffer(_readbackDesc, "Exposure readback 0"), device.CreateBuffer(_readbackDesc, "Exposure readback 1")];
     }
 
     /// <summary>
-    /// Adds the "Exposure histogram" and "Exposure average" compute passes, preceded on the first call by the "Exposure reset" pass that seeds both buffers.
-    /// Call between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
+    /// Adds the "Exposure histogram", "Exposure average", and "Exposure readback" passes, preceded on the first call by the "Exposure reset" pass that seeds
+    /// both buffers. Call between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>, at most once per frame.
     /// </summary>
     public ExposureViews AddPasses(RenderGraph graph, ExposureFrame frame)
     {
         var histogram = graph.ImportBuffer("Exposure histogram", _histogram, _histogramDesc, _computeWrite, _computeWrite);
         var exposure = graph.ImportBuffer("Exposure", _exposure, _exposureDesc, _shadingRead, _shadingRead);
-        if (!_seeded)
+        if (_addCount == 0)
         {
             AddReset(graph, histogram, exposure);
-            _seeded = true;
         }
 
         var histogramConstants = new ExposureHistogramConstants
@@ -135,11 +137,30 @@ public sealed class HistogramExposure : IDisposable
                 context.Commands.Dispatch(1, 1, 1);
             });
 
+        var readback = _readbacks[_addCount % _readbacks.Length];
+        graph.AddPass(
+            "Exposure readback",
+            pass =>
+            {
+                pass.CopySource(exposure);
+                pass.MarkSideEffects();
+            },
+            context => context.Commands.CopyBuffer(_exposure, 0, readback, 0, ExposureSize));
+
+        _addCount++;
         return new ExposureViews(exposure, _exposureRead);
     }
 
     /// <summary>
-    /// Releases both buffers and their views.
+    /// Returns the adapted absolute exposure that <see cref="AddPasses"/> wrote two calls earlier, or null before the second call.
+    /// Call after <see cref="IGpuDevice.BeginFrame"/> and before this frame's <see cref="AddPasses"/>, with at most one <see cref="AddPasses"/> per frame,
+    /// so the frame that wrote the value has completed.
+    /// </summary>
+    public float? ReadCompletedExposure() =>
+        _addCount < _readbacks.Length ? null : MemoryMarshal.Read<float>(_device.MapBuffer(_readbacks[_addCount % _readbacks.Length]));
+
+    /// <summary>
+    /// Releases the buffers and their views.
     /// </summary>
     public void Dispose()
     {
@@ -149,6 +170,10 @@ public sealed class HistogramExposure : IDisposable
         _device.Release(_exposureWrite);
         _device.Release(_histogram);
         _device.Release(_exposure);
+        foreach (var readback in _readbacks)
+        {
+            _device.Release(readback);
+        }
     }
 
     private static int CountGroups(int texels) => (texels + ThreadGroupSize - 1) / ThreadGroupSize;

@@ -184,6 +184,21 @@ public class AutoExposureConvergenceTests(GpuDeviceFixture fixture)
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void ReadCompletedExposure_OverThreeFrames_ShouldReturnTheExposureStoredTwoFramesEarlier(GpuBackend backend)
+    {
+        using var meter = new ExposureMeter(fixture.GetDevice(backend));
+
+        var readings = Enumerable.Range(0, 3)
+            .Select(_ => meter.Adapt(CreateMisexposedScene(), Converged))
+            .ToList();
+
+        readings.Select(reading => reading.CompletedExposure).Should().Equal(null, null, readings[0].StoredExposure);
+        fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
     private static ExposureScene CreateUniformScene(float frame, float preExposure) => new(frame, 0, frame, preExposure);
 
     private static float Display(float frame, ExposureScene scene, ExposureReading reading) => frame * reading.StoredExposure / scene.PreExposure;
