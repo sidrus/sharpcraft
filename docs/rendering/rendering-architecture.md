@@ -73,18 +73,16 @@ The client accepts `--renderer`.
 
 `RendererArguments.Parse` in the client reads `--renderer` into a `RendererChoice` (`LegacyGl`, `D3D12`, `Vulkan`). With no flag it returns `LegacyGl`. A flag with no value or an unknown value throws `ArgumentException`, which `Program.cs` logs before exiting.
 
-For `d3d12` and `vulkan`, `Program.cs` maps the choice to a `RendererRequest`, creates and initializes the window, and asks `RendererSelection.Candidates` for the backends on the current operating system. An empty list logs `RendererUnsupportedOnPlatform` and exits. Otherwise it creates each candidate's device in order with `GpuAdapterKind.Hardware`, validation enabled in Debug builds, and a `SilkPresentationSurface` over the window, and uses the first device that succeeds. Each `GpuDeviceUnavailableException` logs its backend, reason, and missing capabilities through `ProgramLog.GpuDeviceUnavailable`. When every candidate fails the client shuts Steam down and exits. A named backend yields one candidate, so it never falls back.
+For `d3d12` and `vulkan`, `Program.cs` maps the choice to a `RendererRequest`, creates and initializes the window, and asks `RendererSelection.Resolve` for the backend on the current operating system. A null backend logs `RendererUnsupportedOnPlatform` and exits. Otherwise it creates the device with `GpuAdapterKind.Hardware`, validation enabled in Debug builds, and a `SilkPresentationSurface` over the window. A `GpuDeviceUnavailableException` logs its backend, reason, and missing capabilities through `ProgramLog.GpuDeviceUnavailable`, and the client shuts Steam down and exits.
 
-`RendererSelection.Candidates(RendererRequest, OSPlatform)` in `SharpCraft.Engine.Rhi` is a pure function from the requested backend and the operating system to an ordered candidate list, and it is unit tested.
+`RendererSelection.Resolve(RendererRequest, OSPlatform)` in `SharpCraft.Engine.Rhi` is a pure function from the requested backend and the operating system to the backend to create, and it is unit tested.
 
 | Request | Windows | Linux |
 |---|---|---|
-| `RendererRequest.D3D12` | `[D3D12]` | `[]` |
-| `RendererRequest.Vulkan` | `[Vulkan]` | `[Vulkan]` |
+| `RendererRequest.D3D12` | `D3D12` | null |
+| `RendererRequest.Vulkan` | `Vulkan` | `Vulkan` |
 
-`RendererRequest.Auto` joins at the P4 cutover with `[D3D12, Vulkan]` on Windows and `[Vulkan]` on Linux. An empty list means the request cannot run on that platform.
-
-Device creation throws `GpuDeviceUnavailableException`, which carries a `Reason` (`NoAdapter`, `MissingCapabilities`, `CreationFailed`) and the list of missing capabilities. The composition root classifies on that type. Under `auto` it logs the failure through `[LoggerMessage]` and tries the next candidate. An explicitly named backend never falls back.
+At the P4 cutover `RendererRequest.Auto` joins and selection returns an ordered candidate list, `[D3D12, Vulkan]` on Windows and `[Vulkan]` on Linux. The composition root then logs each failed candidate and tries the next one.
 
 ### Game renderer seam
 
@@ -757,7 +755,7 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 
 **Exit.** Both RHI backends draw the HUDs over a clear screen. Resize, minimize, VSync on and off, and tearing work on both. Validation stays clean for five minutes on both. The legacy GL path is unchanged and still the default.
 
-**TDD.** Handle reuse bumps the generation and a stale handle is rejected. The descriptor allocator reuses freed indices and throws at capacity. The upload ring wraps, aligns, and refuses a slice whose fence is pending. The release queue frees only what the completed fence covers. The binding-model validator rejects a stray binding, a counter binding, and an oversized push-constant block. Renderer selection returns the right ordered candidates for each option and operating system. Clip-rectangle to scissor conversion clamps to the framebuffer.
+**TDD.** Handle reuse bumps the generation and a stale handle is rejected. The descriptor allocator reuses freed indices and throws at capacity. The upload ring wraps, aligns, and refuses a slice whose fence is pending. The release queue frees only what the completed fence covers. The binding-model validator rejects a stray binding, a counter binding, and an oversized push-constant block. Renderer selection returns the right backend for each option and operating system. Clip-rectangle to scissor conversion clamps to the framebuffer.
 
 **GPU tests, both backends.** Clear and read back. A compute shader writes a storage texture that reads back correctly. A texture written through the upload ring reads back through a bindless index. Each fixed sampler slot filters as named. A released resource survives until its fence passes.
 

@@ -180,8 +180,7 @@ static RendererRequest ToRendererRequest(RendererChoice choice) => choice switch
 IGpuDevice? CreateRhiDevice(RendererRequest request, IPresentationSurface surface)
 {
     var platform = OperatingSystem.IsWindows() ? OSPlatform.Windows : OSPlatform.Linux;
-    var candidates = RendererSelection.Candidates(request, platform);
-    if (candidates.Count == 0)
+    if (RendererSelection.Resolve(request, platform) is not { } backend)
     {
         ProgramLog.RendererUnsupportedOnPlatform(logger, request, platform);
         return null;
@@ -193,23 +192,19 @@ IGpuDevice? CreateRhiDevice(RendererRequest request, IPresentationSurface surfac
 #endif
     var options = new GpuDeviceOptions(GpuAdapterKind.Hardware, enableValidation, surface);
 
-    foreach (var backend in candidates)
+    try
     {
-        try
+        ProgramLog.CreatingGpuDevice(logger, backend);
+        return backend switch
         {
-            ProgramLog.CreatingGpuDevice(logger, backend);
-            return backend switch
-            {
-                GpuBackend.D3D12 => D3D12Device.Create(options, loggerFactory),
-                GpuBackend.Vulkan => VulkanDevice.Create(options, loggerFactory),
-                _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, null)
-            };
-        }
-        catch (GpuDeviceUnavailableException e)
-        {
-            ProgramLog.GpuDeviceUnavailable(logger, backend, e.Reason, string.Join(", ", e.MissingCapabilities), e);
-        }
+            GpuBackend.D3D12 => D3D12Device.Create(options, loggerFactory),
+            GpuBackend.Vulkan => VulkanDevice.Create(options, loggerFactory),
+            _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, null)
+        };
     }
-
-    return null;
+    catch (GpuDeviceUnavailableException e)
+    {
+        ProgramLog.GpuDeviceUnavailable(logger, backend, e.Reason, string.Join(", ", e.MissingCapabilities), e);
+        return null;
+    }
 }
