@@ -126,11 +126,6 @@ float TraceOccupancy(OccupancyClipmap clipmap, float3 origin, float3 direction)
     return -1.0;
 }
 
-float CalculateInterleavedGradientNoise(float2 position)
-{
-    return frac(52.9829189 * frac(dot(position, float2(0.06711056, 0.00583715))));
-}
-
 void CreateOrthonormalBasis(float3 normal, out float3 tangent, out float3 bitangent)
 {
     float signZ = normal.z >= 0.0 ? 1.0 : -1.0;
