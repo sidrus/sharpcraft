@@ -10,7 +10,7 @@ namespace SharpCraft.Rendering.TestSupport;
 public static class TexelDecoder
 {
     /// <summary>
-    /// Decodes one texel. Float formats return their values and 8-bit formats return normalized values.
+    /// Decodes one texel. Float formats return their values, 8-bit formats return normalized values, and depth returns the depth in red with opaque alpha.
     /// </summary>
     /// <param name="texel">The texel's bytes.</param>
     /// <param name="format">The texel format.</param>
@@ -22,6 +22,7 @@ public static class TexelDecoder
         Format.Bgra8Unorm => new Vector4(texel[2], texel[1], texel[0], texel[3]) / byte.MaxValue,
         Format.Rgba16Float => DecodeHalves(MemoryMarshal.Cast<byte, Half>(texel)),
         Format.Rgba32Float => new Vector4(MemoryMarshal.Cast<byte, float>(texel)),
+        Format.D32Float => new Vector4(MemoryMarshal.Read<float>(texel), 0f, 0f, 1f),
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
     };
 

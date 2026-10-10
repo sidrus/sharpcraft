@@ -21,6 +21,11 @@ public readonly record struct TextureState(BarrierSync Sync, BarrierAccess Acces
     public static TextureState RenderTarget { get; } = new(BarrierSync.RenderTarget, BarrierAccess.RenderTarget, TextureLayout.RenderTarget);
 
     /// <summary>
+    /// A depth attachment that depth tests read and write.
+    /// </summary>
+    public static TextureState DepthStencilWrite { get; } = new(BarrierSync.DepthStencil, BarrierAccess.DepthStencilWrite, TextureLayout.DepthStencilWrite);
+
+    /// <summary>
     /// A storage texture written by compute shaders.
     /// </summary>
     public static TextureState ComputeWrite { get; } = new(BarrierSync.ComputeShading, BarrierAccess.UnorderedAccess, TextureLayout.UnorderedAccess);
