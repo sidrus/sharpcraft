@@ -6,6 +6,7 @@
 #include "Common/Ibl.hlsli"
 #include "Common/LabPbr.hlsli"
 #include "Common/Parallax.hlsli"
+#include "Common/SkyVisibility.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/TerrainConstants.hlsli"
 
@@ -269,6 +270,14 @@ float4 PSMain(TerrainVaryings input) : SV_Target
     {
         ambient = AmbientFallback(albedo, ao);
     }
+
+    OccupancyClipmap clipmap = CreateOccupancyClipmap(
+        g_Frame.OccupancyIndex,
+        g_Frame.OccupancyLevelCount,
+        g_Frame.OccupancyLevel0,
+        g_Frame.OccupancyLevel1,
+        g_Frame.OccupancyLevel2);
+    ambient *= EvaluateSkyVisibility(clipmap, input.WorldPosition, geometricNormal, uint2(input.Position.xy), g_Frame.FrameIndex);
 
     if ((flags & MaterialScreenOcclusion) != 0)
     {

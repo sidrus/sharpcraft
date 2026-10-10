@@ -5,6 +5,7 @@
 #include "Common/Brdf.hlsli"
 #include "Common/Shadows.hlsli"
 #include "Common/Clusters.hlsli"
+#include "Common/SkyVisibility.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/WaterConstants.hlsli"
 
@@ -295,6 +296,14 @@ float4 PSMain(WaterVaryings input) : SV_Target
         float horizonGlow = pow(1.0 - abs(r.y), 4.0);
         skyReflection += float3(0.8, 0.5, 0.3) * horizonGlow * sunHeight * 0.2;
     }
+
+    OccupancyClipmap clipmap = CreateOccupancyClipmap(
+        g_Frame.OccupancyIndex,
+        g_Frame.OccupancyLevelCount,
+        g_Frame.OccupancyLevel0,
+        g_Frame.OccupancyLevel1,
+        g_Frame.OccupancyLevel2);
+    skyReflection *= EvaluateSkyVisibility(clipmap, worldPosition, float3(0.0, 1.0, 0.0), uint2(input.Position.xy), g_Frame.FrameIndex);
 
     if (useSsr)
     {

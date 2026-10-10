@@ -15,6 +15,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="ShadowMap">The sun's cascade texture array, which the pass samples in pixel shading, or null when the frame has no shadow map.</param>
 /// <param name="StaticMeshes">The static meshes drawn after the chunks with the static mesh pipeline.</param>
 /// <param name="AmbientOcclusion">The screen-space ambient occlusion the ambient term multiplies by, or null when the frame has none.</param>
+/// <param name="Occupancy">The clipmap buffer this frame's occupancy upload writes, or null in a frame without an upload.</param>
 public sealed record TerrainDraw(
     SceneTargets Targets,
     TerrainMaterials Materials,
@@ -23,4 +24,5 @@ public sealed record TerrainDraw(
     ClusterLightViews Clusters,
     TextureRef? ShadowMap,
     IReadOnlyList<GpuStaticMesh> StaticMeshes,
-    TextureRef? AmbientOcclusion);
+    TextureRef? AmbientOcclusion,
+    BufferRef? Occupancy = null);
