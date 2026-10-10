@@ -22,11 +22,12 @@ public sealed class GameRenderContextBuilder(World world, ISharpCraftSdk sdk)
     private readonly LightingSystem _lighting = (LightingSystem)sdk.Lighting;
 
     /// <summary>
-    /// Builds the render context for one frame with the default atmosphere.
+    /// Builds the render context for one frame with the default atmosphere, pre-exposed by <paramref name="adaptedExposure"/> when it is positive and finite.
     /// </summary>
     /// <param name="frame">The camera and interpolation alpha.</param>
     /// <param name="screenSize">The render target size in pixels, which also sets the projection's aspect ratio.</param>
-    public RenderContext Build(GameFrame frame, Vector2D<int> screenSize)
+    /// <param name="adaptedExposure">The adapted exposure of the latest completed frame, or null before one exists.</param>
+    public RenderContext Build(GameFrame frame, Vector2D<int> screenSize, float? adaptedExposure)
     {
         var camera = frame.Camera;
         var alpha = frame.InterpolationAlpha;
@@ -58,6 +59,7 @@ public sealed class GameRenderContextBuilder(World world, ISharpCraftSdk sdk)
             atmosphereRayleigh: _defaultAtmosphere.RayleighScale,
             atmosphereMie: _defaultAtmosphere.MieScale,
             atmosphereOzone: _defaultAtmosphere.OzoneScale,
-            atmosphereMieG: _defaultAtmosphere.MieG);
+            atmosphereMieG: _defaultAtmosphere.MieG,
+            adaptedExposure: adaptedExposure);
     }
 }

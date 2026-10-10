@@ -44,7 +44,7 @@ public class GameRenderContextBuilderTests
         _world.SetBlock(block.X, block.Y, block.Z, _water);
         var camera = CreateCameraAt(new Vector3(block.X + 0.5f, block.Y + 0.5f, block.Z + 0.5f));
 
-        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), NextScreenSize());
+        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), NextScreenSize(), null);
 
         context.Fog.FogFar.Should().Be(20f);
     }
@@ -56,7 +56,7 @@ public class GameRenderContextBuilderTests
         var camera = CreateCameraAt(NextVector());
         camera.Zoom = _faker.Random.Float(30f, 110f);
 
-        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), size);
+        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), size, null);
 
         context.Camera.Should().Be(context.Camera with { Projection = camera.GetProjectionMatrix((float)size.X / size.Y), ScreenWidth = size.X, ScreenHeight = size.Y });
     }
@@ -70,9 +70,22 @@ public class GameRenderContextBuilderTests
         var offset = NextVector();
         var alpha = _faker.Random.Float();
 
-        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(new FirstPersonCamera(entity, offset), alpha), NextScreenSize());
+        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(new FirstPersonCamera(entity, offset), alpha), NextScreenSize(), null);
 
         context.Camera.CameraPosition.Should().Be(Vector3.Lerp(entity.PreviousPosition, entity.Position, alpha) + offset);
+    }
+
+    [Fact]
+    public void Build_WhenGivenAnAdaptedExposure_ShouldPreExposeTheSunByIt()
+    {
+        var lighting = new LightingSystem();
+        lighting.Sun.IlluminanceLux = _faker.Random.Float(1f, 120000f);
+        _sdk.Lighting.Returns(lighting);
+        var adaptedExposure = _faker.Random.Float(1e-5f, 50f);
+
+        var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(CreateCameraAt(NextVector()), 1f), NextScreenSize(), adaptedExposure);
+
+        context.Lighting.Sun.Should().Be(new DirectionalLightData(lighting.Sun.Direction, lighting.Sun.Color, lighting.Sun.IlluminanceLux * adaptedExposure));
     }
 
     private GameFrame CreateFrame(ICamera camera, float alpha) =>
