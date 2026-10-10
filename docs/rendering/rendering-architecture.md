@@ -2290,11 +2290,11 @@ The origin of level L on each axis is `(floorDiv(floor(p / c), 8) * 8 - 32) * c`
 
 | Member | Behavior |
 |---|---|
-| `Enqueue(chunks)` | Starts a build for each chunk. |
-| `TakeCompleted()` | Returns the finished builds, at most one per chunk, which is the newest finished build of that chunk. |
-| `PendingCount` | The builds that are not yet taken. |
+| `Enqueue(chunks)` | Starts a `Task.Run` build for each chunk and stamps it with an increasing sequence number. |
+| `TakeCompleted()` | Returns the builds finished since the previous call, at most one per chunk, which is the newest finished build of that chunk. A build that finishes after a newer build of the same chunk is dropped, so a stale result never replaces a newer one. |
+| `PendingCount` | The builds that are not yet finished. |
 
-A build that throws is logged and dropped.
+A build that throws is logged as a warning with the chunk's coordinates and the exception, and counts as finished with no result.
 
 ### GPU buffer and upload pass
 
@@ -2351,7 +2351,7 @@ The pure tests live in `tests/SharpCraft.Engine.Rendering.Tests/SkyVisibility`, 
 | `ChunkOccupancyTests` | pure | Each mip marks a cell occupied exactly when an occluding block lies in its footprint, so air and transparent blocks leave it clear, at the documented bit index. |
 | `OccupancyClipmapLayoutTests` | pure | Each level's origin snaps to 8-cell steps around the camera, the Y origin clamps to the world, and cells map to the documented bit index. |
 | `OccupancyClipmapTests` | pure | `SetChunk`, `Retain`, and `Recenter` set and clear the right cells of every level, `Tops` follows the highest occupied cell, and `TakeDirtyLevels` returns exactly the levels that changed. |
-| `ChunkOccupancyStoreTests` | pure | `TakeCompleted` returns the newest finished build once per chunk, `PendingCount` counts the builds not yet taken, and a failed build is dropped. |
+| `ChunkOccupancyStoreTests` | pure | `TakeCompleted` returns the newest finished build once per chunk, a re-enqueued edited chunk ends on the build that holds the edit, and a failed build finishes with no result. |
 | `SkyVisibilityTraceTests` | GPU | `TraceOccupancy` returns the entry distance of the first occupied cell across levels, hits the world floor, and escapes otherwise, and `EvaluateSkyVisibility` returns 1 in the open and 0 inside a sealed box. |
 | `GpuOccupancyClipmapTests` | GPU | The staged levels, copied by the upload pass, read back from the buffer as the clipmap's words. |
 | `SceneSkyVisibilityTests` | GPU | The cave preset's chamber loses its sky ambient with sky visibility on, open ground keeps it, and a block edit changes the darkening within a few frames. |
