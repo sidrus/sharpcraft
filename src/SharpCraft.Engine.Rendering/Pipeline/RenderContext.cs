@@ -69,7 +69,8 @@ public readonly record struct EffectSettings(
     bool UseSsr,
     bool UseContactShadows,
     bool UseTaa = true,
-    bool UseBloom = true);
+    bool UseBloom = true,
+    bool UseSkyVisibility = true);
 
 /// <summary>
 /// Everything a frame's render pipeline needs, grouped by concern. Built by

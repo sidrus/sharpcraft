@@ -60,7 +60,8 @@ public static class RenderContextBuilder
             Atmosphere: new AtmosphereSettings(atmosphereRayleigh, atmosphereMie, atmosphereOzone, atmosphereMieG),
             Effects: new EffectSettings(
                 settings.UseIbl, settings.UseSsao, settings.SsaoRadius, settings.SsaoIntensity,
-                settings.UseSsr, settings.UseContactShadows),
+                settings.UseSsr, settings.UseContactShadows,
+                UseSkyVisibility: settings.UseSkyVisibility),
             IsUnderwater: isUnderwater,
             Time: time);
     }

@@ -77,6 +77,12 @@ public interface IGraphicsSettings
         get; set;
     }   // AO strength multiplier
 
+    /// <summary>Whether terrain and water darken ambient light by the sky visibility traced through the occupancy clipmap.</summary>
+    bool UseSkyVisibility
+    {
+        get; set;
+    }
+
     bool UseSsr
     {
         get; set;
