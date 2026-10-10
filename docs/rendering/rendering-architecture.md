@@ -197,7 +197,7 @@ The renderer owns the graphics device, ImGui frame begin and end, VSync from `Gr
 
 | Property | Default | Meaning |
 |---|---|---|
-| `MieG` | 0.8 | The Mie phase asymmetry, which the sky, the IBL bake, and the volumetric march read through `RenderContext.Atmosphere.MieG` |
+| `MieG` | 0.8 | The Mie phase asymmetry, which the atmosphere LUTs, the aerial perspective atlas, and the volumetric march read through `RenderContext.Atmosphere.MieG` |
 | `RayleighScale`, `MieScale`, `OzoneScale` | 1 | The scales on Rayleigh scattering, aerosol scattering and extinction, and ozone absorption that the atmosphere LUTs read through `RenderContext.Atmosphere`, as Atmosphere describes |
 | `VolumetricEnabled` | true | Whether the volumetrics draw |
 | `VolumetricDensity` | 0.012 | The volumetric scattering and extinction coefficient at the fog floor |
@@ -791,7 +791,7 @@ The manifest holds these entries, none with defines.
 | `Common/Math.hlsli` | `PI`, `TWO_PI`, `INV_PI`, and `HalfPrecisionSceneCeiling`, 32752, the twin of `Photometry.HalfPrecisionSceneCeiling`. |
 | `Common/Screen.hlsli` | `ScreenUvToNdc` and `NdcToScreenUv` for top-left UVs, so uv (0, 0) is NDC (-1, 1). |
 | `Common/Fullscreen.hlsli` | `FullscreenVaryings`, the `fullscreen_vs` output of `SV_Position`, top-left `Uv` at `TEXCOORD0`, and `Ndc` at `TEXCOORD1`. Pixel shaders on `fullscreen_vs` take this struct, so both backends link the same interface. |
-| `Common/Atmosphere.hlsli` | The atmosphere constants, density and phase functions, `RaySphereIntersect`, `ComputeTransmittance`, `TransmittanceToSun`, `ComputeSkyColor`, `SkyRadiance(viewDir, sunDirection, sunIlluminance, mieG, samples)`, and `NightSkyRadiance(viewDir, nightSkyLuminance)`. The Hillaire model beside them: `SampleAtmosphereMedium`, the LUT parameterizations, `SampleTransmittanceLut`, `SampleMultipleScatteringLut`, `IntegrateTransmittance`, `IntegrateScatteredLuminance`, `IntegrateIsotropicScattering`, and `SampleSkyViewLut`, described in Atmosphere. |
+| `Common/Atmosphere.hlsli` | The atmosphere constants, density and phase functions, and `NightSkyRadiance(viewDir, nightSkyLuminance)`. The Hillaire model: `SampleAtmosphereMedium`, the LUT parameterizations, `SampleTransmittanceLut`, `SampleMultipleScatteringLut`, `IntegrateTransmittance`, `IntegrateScatteredLuminance`, `IntegrateIsotropicScattering`, and `SampleSkyViewLut`, described in Atmosphere. |
 | `Common/Brdf.hlsli` | `DistributionGgx`, `VisibilitySmithGgxCorrelated`, `FresnelSchlick`. |
 | `Common/Lighting.hlsli` | `CalcPbrLighting` and `SpecularAntiAliasing`. |
 | `Common/Clusters.hlsli` | The cluster grid constants, `ClusterSlice`, `ClusterIndex`, `ClusterBounds`, `SphereIntersectsAabb`, `LoadPointLight`, and `PointLightRadiance`, described in Clustered lights. |
@@ -977,17 +977,15 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 84 | `CountsIndex` | `uint` |
 | 88 | `IndicesIndex` | `uint` |
 
-`IblSkyCaptureConstants`, 44 bytes, pass constants of `ibl_sky_capture_cs`.
+`IblSkyCaptureConstants`, 28 bytes, pass constants of `ibl_sky_capture_cs`.
 
 | Offset | Member | Type |
 |---|---|---|
 | 0 | `ToSun` | `float3` |
 | 12 | `OutputIndex` | `uint` |
-| 16 | `SunColor` | `float3` |
-| 28 | `MieG` | `float` |
-| 32 | `SunIlluminance` | `float` |
-| 36 | `NightSkyLuminance` | `float` |
-| 40 | `Size` | `uint` |
+| 16 | `SkyViewIndex` | `uint` |
+| 20 | `NightSkyLuminance` | `float` |
+| 24 | `Size` | `uint` |
 
 `IblDownsampleConstants`, 12 bytes, pass constants of `ibl_downsample_cs`. `Size` is the face size of the mip being written.
 
@@ -1435,17 +1433,17 @@ Each `Execute` records the timed pass names under `commands.FrameNumber` in a `P
 
 ## Atmosphere
 
-`AtmosphereLutGraphPass` in `SharpCraft.Engine.Rendering.Frame` renders the three lookup tables of Hillaire's sky and atmosphere model (Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020). The transmittance LUT holds the transmittance from a point to the top of the atmosphere. The multiple-scattering LUT holds the luminance that all scattering orders above the first add at a point, per unit of sun illuminance. The sky-view LUT holds the pre-exposed sky luminance around the viewer. `SceneRenderer` adds the LUT passes, and the sky pass reads the sky-view LUT and clamps every channel at `HalfPrecisionSceneCeiling`, because the pre-exposure follows the adapted exposure and a dark-adapted view can push the bright sky past half precision. The IBL capture uses `SkyRadiance`.
+`AtmosphereLutGraphPass` in `SharpCraft.Engine.Rendering.Frame` renders the three lookup tables of Hillaire's sky and atmosphere model (Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020). The transmittance LUT holds the transmittance from a point to the top of the atmosphere. The multiple-scattering LUT holds the luminance that all scattering orders above the first add at a point, per unit of sun illuminance. The sky-view LUT holds the pre-exposed sky luminance around the viewer. `SceneRenderer` adds the LUT passes right after it creates the `ScenePass`. The IBL bake follows them and captures the sky-view LUT into the environment cube, so the reflected sky is the drawn sky, as described in Image-based lighting. The sky pass reads the sky-view LUT and clamps every channel at `HalfPrecisionSceneCeiling`, because the pre-exposure follows the adapted exposure and a dark-adapted view can push the bright sky past half precision. The aerial perspective passes run after the terrain and its static meshes and before the sun.
 
 | Decision | Reason |
 |---|---|
 | The transmittance LUT is 256 by 64, the multiple-scattering LUT 32 by 32, and the sky-view LUT 192 by 108, all `Rgba16Float`. | These are Hillaire's sizes. Half precision keeps the transmittance within 1/2048 relative and the pre-exposed luminance within the half-precision range, at half the bandwidth of `Rgba32Float`. |
 | The LUTs are pixel passes on `fullscreen_vs` rather than compute passes. | The executor creates only sampled views for transients and attaches only mip 0 of layer 0, so pixel passes into single-mip transients need no graph change, as the local exposure pyramid already does. |
 | All three LUTs are recomputed every frame. | They cost little, the sky view follows the sun every frame anyway, and edits to the HUD's scales apply at once with no change schedule. |
-| The viewer sits at the fixed altitude `VIEWER_ALTITUDE`, 1 m above `PLANET_RADIUS`. | World heights span 256 m, under a quarter of the 1,200 m aerosol scale height, and `ComputeSkyColor` uses the same origin. |
+| The viewer sits at the fixed altitude `VIEWER_ALTITUDE`, 1 m above `PLANET_RADIUS`. | World heights span 256 m, under a quarter of the 1,200 m aerosol scale height. |
 | The ground albedo is 0. | The ground under the sky is the world's terrain, which the scene draws and lights itself. |
 | The sky view stores luminance times the pre-exposure. | Every texel then stays in the half-precision display range at any sun elevation. |
-| The aerosol scattering coefficient is `BETA_AEROSOL`, 4.996e-5 per meter, rather than `BETA_MIE`. | With `BETA_MIE`'s 0.005 aerosol optical depth the zenith sun outshines the sky 11.7 times, outside conformance test T7. `BETA_AEROSOL` makes the vertical optical depth in green 0.21, the `DaylightModel.ClearSkyOpticalDepth` that sets the sun's direct illuminance, so the sky and the sun describe one atmosphere. The zenith ratio is then 7.3. `BETA_MIE` stays for `ComputeSkyColor`. |
+| The aerosol scattering coefficient is `BETA_AEROSOL`, 4.996e-5 per meter. | An aerosol optical depth of 0.005 lets the zenith sun outshine the sky 11.7 times, outside conformance test T7. `BETA_AEROSOL` makes the vertical optical depth in green 0.21, the `DaylightModel.ClearSkyOpticalDepth` that sets the sun's direct illuminance, so the sky and the sun describe one atmosphere. The zenith ratio is then 7.3. |
 | Every march places its samples at the midpoints of segments whose ends lie at `rayLength * (i / n)^2`. | Short segments near the start resolve the 1,200 m aerosol scale height. Uniform 40-step segments of 2.5 km underestimate the zenith aerosol optical depth by 16%. |
 | Each march segment integrates the in-scattering analytically, `S * (1 - exp(-extinction * length)) / extinction`, with the series `S * length * (1 - x / 2)` below an optical depth of 1e-4. | The analytic form conserves energy at any step length, and the series keeps a vacuum finite. |
 | Ray geometry works on the radius, the zenith cosine, and the altitude, with `r^2 - R^2` computed as `(r - R)(r + R)`. | Squared radii near 4e13 m^2 carry an absolute float error of about 4e6 m^2, a third of `r^2 - R^2` for a viewer 1 m up. |
@@ -1482,7 +1480,7 @@ Each LUT maps its parameters to `[0, 1]` and then to texel centers, `0.5 / size 
 
 ### Atmosphere tests
 
-`AtmosphereLutRig` in `RhiGpu` runs one frame whose graph holds `AtmosphereLutGraphPass` over a context from `RenderContextBuilder` with a white sun in the XY plane at a given elevation, the pre-exposure the builder derives from it, and given atmosphere settings. A compute pass then runs the `AtmosphereLutProbe.hlsl` entry of each query, with `AtmosphereConstants` and the resolved LUT indices bound at `b1`, and stores each `float4` at its own offset of an imported raw buffer, which a last pass copies to a `Readback` buffer. `CSTransmittance` samples the transmittance at a radius and zenith cosine, `CSSkyView` the sky view along a direction, `CSIntegration` runs `IntegrateScatteredLuminance` in 32 steps along a direction times `SunIlluminance`, and `CSIlluminance` integrates `SampleSkyViewLut` over 4096 cosine-weighted Hammersley directions of the upper hemisphere into `PI` times the mean. The mirror is `AtmosphereLutProbeConstants(Direction, OutputIndex, Radius, CosZenith, SkyViewIndex, OutputOffset)`.
+`AtmosphereLutRig` in `RhiGpu` runs one frame whose graph holds `AtmosphereLutGraphPass` over a context from `RenderContextBuilder` with a white sun in the XY plane at a given elevation, the pre-exposure the builder derives from it, and given atmosphere settings. A compute pass then runs the `AtmosphereLutProbe.hlsl` entry of each query, with `AtmosphereConstants` and the resolved LUT indices bound at `b1`, and stores each `float4` at its own offset of an imported raw buffer, which a last pass copies to a `Readback` buffer. `CSTransmittance` samples the transmittance at a radius and zenith cosine, `CSSkyView` the sky view along a direction, `CSIntegration` runs `IntegrateScatteredLuminance` in 32 steps along a direction times `SunIlluminance`, `CSIlluminance` integrates `SampleSkyViewLut` over 4096 cosine-weighted Hammersley directions of the upper hemisphere into `PI` times the mean, and `CSCapture` stores `CaptureSkyRadiance` along a direction with a night sky luminance. The mirror is `AtmosphereLutProbeConstants(Direction, OutputIndex, Radius, CosZenith, SkyViewIndex, OutputOffset, NightSkyLuminance)`. `RecordWithSkyView(context, record)` renders the LUTs the same way and calls `record` with the command list and the sky-view LUT's heap index in a compute pass that reads it, which is how `EnvironmentLightingTests` bakes over a real sky view.
 
 | Test class | Proves | Tolerance |
 |---|---|---|
@@ -1494,7 +1492,7 @@ The integration matches the pass's 32 steps, so the 3% bound measures the sky vi
 
 ### Aerial perspective
 
-`AerialPerspectiveGraphPass` in `SharpCraft.Engine.Rendering.Frame` hazes the scene with Hillaire's aerial perspective volume, stored as a 2D atlas. The atlas is a 1024 by 32 `Rgba16Float` transient named "Aerial perspective" that holds 32 depth slices of 32 by 32 texels side by side. Texel (x, y) belongs to slice `s = x / 32` and to the screen uv `((x % 32 + 0.5) / 32, (y + 0.5) / 32)`. Slice `s` stores the in-scattered luminance, single plus multiple scattering, times `AtmosphereConstants.SunIlluminance` in rgb and the mean of the rgb transmittance in alpha, both from the camera to `(s + 1) * 128` m along the view ray through that uv. No `SceneRenderer` pass calls `Add` yet.
+`AerialPerspectiveGraphPass` in `SharpCraft.Engine.Rendering.Frame` hazes the scene with Hillaire's aerial perspective volume, stored as a 2D atlas. The atlas is a 1024 by 32 `Rgba16Float` transient named "Aerial perspective" that holds 32 depth slices of 32 by 32 texels side by side. Texel (x, y) belongs to slice `s = x / 32` and to the screen uv `((x % 32 + 0.5) / 32, (y + 0.5) / 32)`. Slice `s` stores the in-scattered luminance, single plus multiple scattering, times `AtmosphereConstants.SunIlluminance` in rgb and the mean of the rgb transmittance in alpha, both from the camera to `(s + 1) * 128` m along the view ray through that uv. `SceneRenderer` adds it after the terrain and its static meshes and before the sun, the opaque snapshot, and the water, and hands the atlas to the water through `WaterDraw.AerialPerspective`.
 
 The view ray points from `CameraPosition` to the point that `FrameConstants.InverseViewProjection` maps the uv's NDC at depth 0.5 to, as the volumetric march builds it. The march starts at the viewer origin `(0, VIEWER_RADIUS, 0)` and runs `IntegrateScatteredLuminance` in 32 steps with the slice distance as its maximum distance. A ray below the horizon has its y component clamped to 0 and is renormalized, and a ray straight down marches along +X.
 
@@ -1635,7 +1633,8 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 
 | Decision | Reason |
 |---|---|
-| `AddPasses` calls `EnvironmentLighting.ScheduleBake` while it declares the frame, and the IBL bake is a side-effect pass of its own at the start of the graph, with no resource uses, that calls `EnvironmentLighting.Record` from its execute lambda. | The frame constants are written at declare time and carry the bake's pre-exposure, so the bake decision has to be made before them. The bake records its own barriers and owns its textures, as Image-based lighting describes, so the graph only has to order it before the shading passes. Declaration order does that, and `MarkSideEffects` keeps the pass from being culled. |
+| `AddPasses` calls `EnvironmentLighting.ScheduleBake` while it declares the frame, before the frame constants, and the IBL bake is a side-effect pass of its own directly after the atmosphere LUT passes. It reads the sky-view LUT at `ComputeShading` and calls `EnvironmentLighting.Record` with the LUT's view, resolved in its execute lambda. | The frame constants are written at declare time and carry the bake's pre-exposure, so the bake decision has to be made before them. The capture samples this frame's sky-view LUT, so the pass has to follow the LUT passes, and its read places the barrier from the LUT's render-target write. The bake records its own barriers and owns its textures, as Image-based lighting describes, so the graph only has to order it before the shading passes. Declaration order does that, and `MarkSideEffects` keeps the pass from being culled. |
+| The aerial perspective composite runs after the terrain and its static meshes and before the sun, the opaque snapshot, and the water. | The composite hazes every texel with depth, so it has to follow every opaque draw. The sun disk sits at the far plane, where the composite leaves the color alone, and the water applies the atlas to its own color, so neither may be hazed twice. The snapshot then copies a hazed opaque scene, so the water's reflections and refractions show the haze. |
 | The frame constants always carry the IBL maps, built each frame after `ScheduleBake` with its `BakedPreExposure`, and `FrameConstantsUpload` sets the IBL flag whenever `Effects.UseIbl` is set. | No bake has been recorded when the first frame is declared, but `IblBakeSchedule.FindBakeDirection` returns a direction on its first call, so the first `ScheduleBake` schedules a bake and sets `BakedPreExposure`. The bake pass runs before the terrain in the same command list, so the maps are valid in every frame that reads them. `IblBakeScheduleTests` cover the first-call bake. |
 | The terrain and water passes read the shadow map through an optional graph reference, null in a frame without sun shadows. | Both shaders take every shadow input from the frame constants, and `CascadeCount` 0 leaves the sun unshadowed, so a frame without shadows needs no other change. |
 | The depth prepass binds the frame constants and samples the frame's block albedo array at the unshifted uv. | The frame constants carry the jittered view-projection the terrain draws with, so the prepass depth lands on the same texels as the terrain that reads the occlusion. |
@@ -1650,7 +1649,8 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 | `ShadowDraw(Map, Cascades, Meshes, Uploads)` | The shadow passes' inputs, described in Shadow graph pass. |
 | `DepthPrepassDraw(Meshes, Uploads, Albedo)` | The depth prepass's inputs, described in Ambient occlusion. |
 | `GtaoDraw(Depth, FrameIndex)` | The GTAO pass's inputs, described in Ambient occlusion. |
-| `WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap)` | The water pass's inputs, described in the Water section's Graph passes. |
+| `AerialPerspectiveDraw(Targets, Luts)` | The aerial perspective passes' inputs, described in Aerial perspective. |
+| `WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap, AerialPerspective)` | The water pass's inputs, described in the Water section's Graph passes. |
 | `VolumetricDraw(Targets, ShadowMap, Density, Extinction, Intensity, Samples, FrameIndex)` | The volumetric passes' inputs, described in Volumetrics. |
 | `TaaDraw(SceneColor, SceneDepth, History)` | The resolve's inputs, described in TAA graph pass. |
 | `ExposureFrame(SceneColor, Width, Height, MinEv100, MaxEv100, InversePreExposure, TimeCoefficient)` | The metering passes' inputs, described in Auto-exposure. |
@@ -1661,22 +1661,23 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 
 `AddPasses` takes the frame counter's value for this frame and advances it. With `Effects.UseTaa` it jitters the camera's projection through `TemporalJitter.Apply` with `TemporalJitter.CalculateOffset(frameIndex, width, height)`, and the drawn view-projection is the camera's `View` times that projection. Without TAA the drawn view-projection is the unjittered one.
 
-`AddPasses` first calls `ScheduleBake` with `IblBakeInputs.FromContext(context)` and adds the IBL bake pass. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and unjittered `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. `SunShadowCascades.Compute(context)` returns the cascades from `ShadowCascades.ComputeReversedDepth` with the camera and the sun's direction, or null when the context has no sun or the sun's illuminance is at most 0. `AddPasses` creates the frame constants through `FrameConstantsUpload.Create` with `FrameLighting(shadows, ibl, clusterViews)` and the drawn view-projection, where `shadows` is `ShadowLighting(cascades, shadowMap.View)` or null, and `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, `PrefilterMipCount`, and `BakedPreExposure`, and writes them through `FrameConstantsUpload.Write`. With cascades it adds the shadow passes through `ShadowGraphPass.Add` over a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`, the same snapshot the terrain and depth prepass draw.
+`AddPasses` first calls `ScheduleBake` with `IblBakeInputs.FromContext(context)`. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and unjittered `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. `SunShadowCascades.Compute(context)` returns the cascades from `ShadowCascades.ComputeReversedDepth` with the camera and the sun's direction, or null when the context has no sun or the sun's illuminance is at most 0. `AddPasses` creates the frame constants through `FrameConstantsUpload.Create` with `FrameLighting(shadows, ibl, clusterViews)` and the drawn view-projection, where `shadows` is `ShadowLighting(cascades, shadowMap.View)` or null, and `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, `PrefilterMipCount`, and `BakedPreExposure`, and writes them through `FrameConstantsUpload.Write`. It adds the atmosphere LUT passes and then the IBL bake pass over the sky-view LUT. With cascades it adds the shadow passes through `ShadowGraphPass.Add` over a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`, the same snapshot the terrain and depth prepass draw.
 
-With `Effects.UseSsao` it adds the depth prepass with the albedo view of the frame's `Materials`, and the GTAO pass over the prepass depth with the frame index. It then adds the sky, the terrain with the frame's static meshes and the occlusion or null, the sun, and the water through `WaterGraphPass.Add` with `GpuChunkMeshStore.WaterMeshes`. When `PostProcessing.VolumetricEnabled` is set and `VolumetricIntensity` is above 0, it adds the volumetrics with the settings' density, extinction, intensity, and samples and the frame index. With `Effects.UseTaa` it adds the TAA resolve over the scene color and depth with the history, and the resolved texture replaces the scene color for every later pass. Without TAA it calls `TemporalHistory.Invalidate`.
+With `Effects.UseSsao` it adds the depth prepass with the albedo view of the frame's `Materials`, and the GTAO pass over the prepass depth with the frame index. It then adds the sky, the terrain with the frame's static meshes and the occlusion or null, the aerial perspective passes over the scene targets and the atmosphere LUTs, the sun, and the water through `WaterGraphPass.Add` with `GpuChunkMeshStore.WaterMeshes` and the aerial perspective atlas. When `PostProcessing.VolumetricEnabled` is set and `VolumetricIntensity` is above 0, it adds the volumetrics with the settings' density, extinction, intensity, and samples and the frame index. With `Effects.UseTaa` it adds the TAA resolve over the scene color and depth with the history, and the resolved texture replaces the scene color for every later pass. Without TAA it calls `TemporalHistory.Invalidate`.
 
 It adds the auto-exposure passes through `HistogramExposure.AddPasses` with the resolved color, the camera's screen size, `Exposure.MinEv100` and `MaxEv100`, `1 / Lighting.PreExposure`, and `ExposureAdaptation.CalculateTimeCoefficient(DeltaSeconds, Exposure.AutoExposureSpeed)`. When `Exposure.LocalExposureStrength` is above 0 it adds the local exposure pyramid over the resolved color. With `Effects.UseBloom` and `PostProcessing.BloomIntensity` above 0 it adds the bloom pyramid over the resolved color with `BloomThreshold` and `BloomMaxLuminance`. Last it adds the output with the exposure views, the bloom or null with `BloomIntensity` as its strength, and the local exposure levels or null. The terrain, water, and volumetric passes take the shadow map reference `ShadowGraphPass.Add` returned, or null. Every drawing pass that reads the frame binds the frame constants with `SetConstantBuffer` after `SetPipeline`. `SunShadowCascadesTests` cover the frame without a sun and the sun without light.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
-| IBL bake | None, with `MarkSideEffects`. | Set by `EnvironmentLighting.Record` | `EnvironmentLighting.Record`, which bakes the DFG table on its first call and the cubes when `ScheduleBake` scheduled a bake this frame, which it does whenever the sun has moved about 1 degree. |
 | Chunk upload | Imports every buffer `PrepareUploads` returned, with no access and no stages as the initial state and a null final state, and declares each `CopyDest`. | none | `ChunkUpload.Record` for each upload. |
 | Light clusters | Imports the cluster count and index buffers and declares `WriteBuffer` on both, as described in LightClusters. | `cluster_cull_cs` | 54 thread groups with `ClusterCullConstants`. |
 | Atmosphere transmittance, Atmosphere multiple scattering, and Atmosphere sky view | As Atmosphere LUT passes describes. | `fullscreen_vs`, `atmosphere_transmittance_ps`, `atmosphere_multiple_scattering_ps`, then `atmosphere_sky_view_ps`, no depth | One full-screen triangle into each LUT with `AtmosphereConstants`. |
+| IBL bake | `ReadTexture` at `ComputeShading` on the sky-view LUT, with `MarkSideEffects`. | Set by `EnvironmentLighting.Record` | `EnvironmentLighting.Record` with the sky-view LUT's view, which bakes the DFG table on its first call and the cubes when `ScheduleBake` scheduled a bake this frame, which it does whenever the sun has moved about 1 degree. |
 | Shadow cascade 0 to 3 | As Shadow graph pass describes, only in a frame with sun shadows. | `shadow_vs`, `shadow_ps`, depth-only | Every resident opaque mesh into the cascade's layer. |
 | Depth prepass and GTAO | As Ambient occlusion describes, only with `Effects.UseSsao`. | `terrain_vs`, `depth_prepass_ps`, depth-only, then `fullscreen_vs`, `gtao_ps` | Every resident opaque mesh into the prepass depth, then the occlusion. |
 | Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` and `ShaderResource` usage, because the water, volumetric, and resolve passes sample it). `ReadTexture` on the sky-view LUT, `WriteColor` with `Clear` to (0, 0, 0, 1), and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`, whose `SkyViewIndex` is the sky-view LUT's view, resolved in the execute lambda. |
 | Terrain | `ReadBuffer` at `VertexShading` on each uploaded vertex buffer and `ReadIndexBuffer` on each uploaded index buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` at `PixelShading` on `ShadowMap` and on `AmbientOcclusion` when each is set, then `WriteColor` and `WriteDepth` with `Load`. | `terrain_vs`, `terrain_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, Greater, true)`, then `static_mesh_vs`, `static_mesh_ps` with the same target, cull, blend, and depth state | Per visible chunk, `TerrainConstants`, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. Then the static mesh pipeline, the frame constants again, and `GpuStaticMesh.Record` for each static mesh. |
+| Aerial perspective LUT and Aerial perspective | As Aerial perspective describes. | `fullscreen_vs`, `aerial_perspective_lut_ps`, then `fullscreen_vs`, `aerial_perspective_ps` | The atlas, then its composite into the scene color. |
 | Sun | `WriteColor` with `Load` and `ReadDepth`. | `sun_vs`, `sun_ps`, `CullMode.None`, `AlphaBlend`, `DepthTest(D32Float, GreaterEqual, false)` | Six billboard vertices with `SunConstants`, or nothing when `SunDiskConstants.Compute` returns null. |
 | Opaque snapshot and Water | As the Water section's Graph passes describes, only when a water mesh is in the frustum. The snapshot needs `Effects.UseSsr`. | `fullscreen_vs`, `copy_ps`, then `water_vs`, `water_ps` | The scene color copy, then every visible water mesh. |
 | Volumetric march and Volumetric composite | As Volumetrics describes, only when the volumetrics are enabled with an intensity above 0. | `fullscreen_vs`, `volumetric_march_ps`, then `fullscreen_vs`, `volumetric_composite_ps` | The half-resolution in-scatter, then its composite into the scene color. |
@@ -1690,24 +1691,25 @@ The terrain's buffer reads tie the upload pass to the terrain pass, so the uploa
 
 The passes run in declaration order.
 
-1. IBL bake.
-2. Chunk upload.
-3. Light clusters.
-4. Atmosphere transmittance, Atmosphere multiple scattering, and Atmosphere sky view.
+1. Chunk upload.
+2. Light clusters.
+3. Atmosphere transmittance, Atmosphere multiple scattering, and Atmosphere sky view.
+4. IBL bake.
 5. Shadow cascades 0 to 3, in a frame with sun shadows.
 6. Depth prepass and GTAO, with SSAO.
 7. Sky.
 8. Terrain, with the static meshes after the chunks.
-9. Sun.
-10. Opaque snapshot, with SSR and a visible water mesh.
-11. Water, with a visible water mesh.
-12. Volumetric march and Volumetric composite, with the volumetrics enabled and an intensity above 0.
-13. TAA resolve, with TAA.
-14. Exposure histogram and Exposure average.
-15. Log luminance and its levels, with a local exposure strength above 0.
-16. Bloom down and Bloom up, with bloom and a bloom intensity above 0.
-17. Output.
-18. ImGui, added by the caller in the game.
+9. Aerial perspective LUT and Aerial perspective.
+10. Sun.
+11. Opaque snapshot, with SSR and a visible water mesh.
+12. Water, with a visible water mesh.
+13. Volumetric march and Volumetric composite, with the volumetrics enabled and an intensity above 0.
+14. TAA resolve, with TAA.
+15. Exposure histogram and Exposure average.
+16. Log luminance and its levels, with a local exposure strength above 0.
+17. Bloom down and Bloom up, with bloom and a bloom intensity above 0.
+18. Output.
+19. ImGui, added by the caller in the game.
 
 ### Frame and pass constants
 
@@ -1744,7 +1746,7 @@ The scene test classes in `RhiGpu` run on both backends.
 |---|---|---|
 | `SceneShadowTests` | With an 8-block stone pillar placed 8 meters in front of the camera and the sun at 30, 45, and 70 degrees, the mean scene luminance within 1 pixel of the ground 1.6 meters from the pillar's center away from the sun is less than half that of the ground mirrored across the camera's X, which lies at the same distance in open sun, and the graph declares "Shadow cascade 0" to "Shadow cascade 3". | 2 times |
 | `SceneWaterTests` | With repeatable frames, a 5 by 4 block water pool placed on the ground in front of the camera changes the display texels within 3 pixels of its center by a mean largest-channel difference above 0.02 against the same scene without it, leaves one resident water mesh, adds the "Opaque snapshot" and "Water" passes, and keeps every scene color texel finite. | 0.02 |
-| `ScenePostProcessingTests` | A default frame declares the depth prepass, GTAO, sky, terrain, volumetric, TAA resolve, exposure, log luminance, bloom, and output passes in that order, with the level counts of `LocalExposurePyramid.CalculateLevelSizes` and `BloomPyramid.CalculateLevelSizes`. | exact |
+| `ScenePostProcessingTests` | A default frame declares the atmosphere LUT, IBL bake, depth prepass, GTAO, sky, terrain, aerial perspective LUT, aerial perspective, sun, volumetric, TAA resolve, exposure, log luminance, bloom, and output passes in that order, with the level counts of `LocalExposurePyramid.CalculateLevelSizes` and `BloomPyramid.CalculateLevelSizes`. | exact |
 | `SceneExposureTests` | With TAA and the volumetrics off, once the exposure has converged, the mean display channel within 4 pixels of open ground at (8, 1, -9) lies between the display values `output_ps` gives middle gray one stop darker and one stop brighter, through `OutputTransformProbe`. | 1 stop |
 
 `SceneExposureTests` meters the ground top, which is a uniform middle-gray texture (sRGB 118) with no shading. The histogram is center-weighted and includes the brighter horizon sky, so the ground displays about 0.6 stop below middle gray, at 0.155 against the 0.236 of middle gray, inside the measured bounds of 0.127 to 0.396 on hardware devices. One stop holds that offset with margin and fails an exposure that is off by more than a stop. The exposure buffer's seed of 0 displays black, so metering that never writes the buffer fails the test.
@@ -2008,7 +2010,7 @@ The GPU tests in `RhiGpu` run on both backends.
 
 ## Image-based lighting
 
-`EnvironmentLighting` in `SharpCraft.Engine.Rendering.IBL` bakes the sky into image-based lighting with compute shaders. It captures the sky into an environment cube, builds the cube's mips, convolves the diffuse irradiance cube, prefilters the GGX specular cube, and bakes the DFG lookup table once.
+`EnvironmentLighting` in `SharpCraft.Engine.Rendering.IBL` bakes the sky into image-based lighting with compute shaders. It captures the frame's sky-view LUT into an environment cube, builds the cube's mips, convolves the diffuse irradiance cube, prefilters the GGX specular cube, and bakes the DFG lookup table once.
 
 The top Decisions table holds the bake's ownership of its textures and barriers and the DFG table's format.
 
@@ -2018,6 +2020,8 @@ The top Decisions table holds the bake's ownership of its textures and barriers 
 | `EnvironmentLighting` creates every view at construction. | Views live as long as their textures, so the bake allocates no descriptor per frame. |
 | No dispatch reads and writes the same subresource. | Each dispatch writes one mip through a `Texture2DArray` unordered-access view and reads only mips that an earlier barrier left in `ShaderResource`. |
 | The bake is decided at declare time by `ScheduleBake`, and `Record` only records what was scheduled. | `FrameConstantsUpload.Create` runs before any execute lambda and must know which pre-exposure the cubes hold during the frame. Deciding in `ScheduleBake` sets `BakedPreExposure` before the frame constants are written. |
+| The capture samples the frame's sky-view LUT, the one the sky pass draws, plus `NightSkyRadiance`, rather than marching the atmosphere itself. | The reflected and ambient sky then equals the drawn sky, as section 3.3 of `docs/rendering/physical-units-spec.md` requires, and the HUD's atmosphere scales reach the IBL with no second model. The LUT is pre-exposed by the bake frame's pre-exposure, which `BakedPreExposure` records. |
+| `IblBakeInputs.ToSun` comes from `FrameConstantsUpload.ResolveSunDirection`, the direction the sky-view LUT is rendered for. | The LUT is parameterized by the azimuth from the sun, so the capture has to sample it with the same sun direction. Without a sun the fallback points straight down, the LUT is black, and the capture holds the night sky. |
 | The cubes keep the pre-exposure of their bake frame, and shading multiplies `EvaluateIbl` by `IblExposureScale`, the frame's pre-exposure over `BakedPreExposure`. | The cubes are rebaked only when the sun moves about 1 degree, while the pre-exposure can change without a sun move, for example when the exposure adapts in a cave. A rescale per pixel costs one multiply, where rebaking on every pre-exposure change would cost the whole bake. |
 
 ### Textures and views
@@ -2037,11 +2041,11 @@ Every texture is `Rgba16Float` with `ShaderResource` and `UnorderedAccess` usage
 
 `ScheduleBake(inputs)` asks `IblBakeSchedule.FindBakeDirection(inputs.ToSun)`. When that returns a direction, it keeps the inputs as the pending bake and sets `BakedPreExposure` to `inputs.PreExposure`. `BakedPreExposure` is the pre-exposure the cubes hold once the pending bake is recorded, and 0 before the first bake is scheduled.
 
-`Record(commands)` runs outside a rendering scope between `BeginFrame` and `EndFrame`.
+`Record(commands, skyViewIndex)` runs outside a rendering scope between `BeginFrame` and `EndFrame`. `skyViewIndex` is the heap index of the frame's sky-view LUT, already readable by compute shaders.
 
 1. On the first call it moves the DFG table from `Undefined` to unordered access, dispatches `ibl_dfg_cs` with (32, 32, 1) groups, and moves the table to the read state.
 2. It records nothing more without a pending bake. Otherwise it clears the pending bake and records it with the pending inputs.
-3. It moves the three cubes to unordered access, from `Undefined` on the first bake and from the read state after it, and dispatches `ibl_sky_capture_cs` into environment mip 0.
+3. It moves the three cubes to unordered access, from `Undefined` on the first bake and from the read state after it, and dispatches `ibl_sky_capture_cs` over the sky-view LUT into environment mip 0.
 4. For each environment mip from 1 to 7 it moves the previous mip to `ShaderResource` for compute and dispatches `ibl_downsample_cs` into the mip. It then moves mip 7 to `ShaderResource`.
 5. It dispatches `ibl_irradiance_cs` and then `ibl_prefilter_cs` once per prefiltered mip, all reading the environment's `Cube` view.
 6. It moves all three cubes to the read state.
@@ -2052,7 +2056,7 @@ The bake is wrapped in the `IBL bake` event and the DFG bake in `IBL DFG`.
 
 `IblBakeSchedule.FindBakeDirection(toSun)` returns the normalized direction on its first call and whenever the dot product of that direction with the last baked direction is at most 0.99985, which is about 1 degree, and null otherwise. It records the direction only when it returns one, so slow movement still triggers a bake once it adds up to a degree.
 
-`IblBakeInputs(ToSun, SunColor, MieG, SunIlluminance, NightSkyLuminance, PreExposure)` holds what the sky capture reads and the pre-exposure its values are scaled by. `FromContext(context)` builds it from the render context. `ToSun` is the normalized negated sun direction, or the negation of normalize(0.8, -0.5, 0.1) without a sun. `SunColor` is the sun's color, or (1, 0.95, 0.8) without a sun. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `NightSkyLuminance` is `Photometry.NightSkyLuminance` times the pre-exposure, `MieG` is `AtmosphereSettings.MieG`, and `PreExposure` is `Lighting.PreExposure`.
+`IblBakeInputs(ToSun, NightSkyLuminance, PreExposure)` holds what the sky capture reads beside the sky-view LUT and the pre-exposure its values are scaled by. The sun's color, illuminance, and Mie asymmetry reach the capture through the LUT. `FromContext(context)` builds it from the render context. `ToSun` is the normalized negated `FrameConstantsUpload.ResolveSunDirection`, which is straight up without a sun. `NightSkyLuminance` is `Photometry.NightSkyLuminance` times the pre-exposure, and `PreExposure` is `Lighting.PreExposure`.
 
 ### Common/Ibl.hlsli
 
@@ -2064,7 +2068,7 @@ The bake is wrapped in the `IBL bake` event and the DFG bake in `IBL DFG`.
 | `GeometrySchlickGgxIbl(nDotV, roughness)`, `GeometrySmithIbl(nDotV, nDotL, roughness)` | Smith geometry with the IBL remap `k = roughness^2 / 2`. |
 | `FresnelSchlickRoughness(cosTheta, f0, roughness)` | Schlick Fresnel with the roughness-limited grazing reflectance. |
 | `SpecularOcclusion(nDotV, ao, roughness)` | Lagarde's specular occlusion, `saturate(pow(nDotV + ao, exp2(-16 * roughness - 1)) - 1 + ao)`. |
-| `CaptureSkyRadiance(direction, toSun, sunColor, mieG, sunIlluminance, nightSkyLuminance)` | `SkyRadiance` with 16 view samples and an illuminance of `sunColor * sunIlluminance`, plus `NightSkyRadiance`. The sun disk and stars are left out. |
+| `CaptureSkyRadiance(direction, skyViewIndex, toSun, nightSkyLuminance)` | `SampleSkyViewLut` along the normalized direction plus `NightSkyRadiance`, the sky pass's radiance without the stars and the moon. The sun disk is a separate pass, so the capture leaves it out too. |
 | `EvaluateIbl(n, geometricNormal, v, albedo, f0, metallic, roughness, ao, irradianceIndex, prefilterIndex, dfgIndex, prefilterMaxMip)` | The split-sum IBL with multi-scatter compensation, specular occlusion, and the horizon fade. It samples the irradiance cube and the DFG table through `SamplerLinearClamp` and the prefiltered cube through `SamplerTrilinearClamp` at mip `roughness * prefilterMaxMip`, all with `SampleLevel`. |
 
 ### Compute passes
@@ -2094,8 +2098,8 @@ The GPU tests in `RhiGpu` run on both backends.
 |---|---|---|
 | `CubeConventionTests` | `CubeConvention.hlsl`'s `CSWrite` writes `CubeDirection` of every texel center of a Faker-sized `Rgba16Float` cube through a `Texture2DArray` view, and point-sampling the `Cube` view at that direction returns the texel's direction for Faker texels on every face. | 1e-3 |
 | `FurnaceTests` | `Furnace.hlsl` evaluates `EvaluateIbl` with N = V = +Z against uniform 32-texel irradiance and prefiltered cubes filled through `GpuProbe.WriteLayers` and a DFG table baked by `ibl_dfg_cs`. Dielectrics and metals at six roughnesses return the furnace radiance, the result scales with radiances of 0.001 and 1000, and absorbing dielectrics never return more than they receive. | 1% |
-| `IblSkyCaptureTests` | `CaptureSkyRadiance` through `IblSkyCaptureProbe.hlsl` matches `SkyProbe`'s `SkyRadiance` for six sun elevations and view directions, and with the sun 30 degrees below the horizon it adds `NightSkyLuminance` times the night zenith tint (0.45, 0.70, 1.40). | 1%, with a 1e-6 floor |
-| `EnvironmentLightingTests` | Each case calls `ScheduleBake` and then `Record` in a frame. After a bake with the sun at 45 degrees, every irradiance texel is finite and non-negative and the +Y face center is brighter than the -Y face center. A second bake with the same inputs leaves the irradiance unchanged. After the first bake at a Faker pre-exposure, `BakedPreExposure` is that pre-exposure. A second bake with the same direction at another Faker pre-exposure records nothing, so the irradiance and `BakedPreExposure` keep the first bake's values, and a bake after a Faker move of 2 to 30 degrees takes the new pre-exposure. | 1e-6 for the irradiance |
+| `IblSkyCaptureTests` | `CaptureSkyRadiance` through `AtmosphereLutRig`'s `CSCapture` equals the rig's sky view plus `NightSkyRadiance` for six sun elevations from 3 to 90 degrees and view directions, and with the sun 30 degrees below the horizon it adds `NightSkyLuminance` times the night zenith tint (0.45, 0.70, 1.40) at the zenith. | 1%, with a 1e-6 floor |
+| `EnvironmentLightingTests` | Each case calls `ScheduleBake` and then `Record` inside `AtmosphereLutRig.RecordWithSkyView`, so the bake captures a real sky-view LUT for the inputs' sun elevation. After a bake with the sun at 45 degrees, every irradiance texel is finite and non-negative and the +Y face center is brighter than the -Y face center. A second bake with the same inputs leaves the irradiance unchanged. After the first bake at a Faker pre-exposure, `BakedPreExposure` is that pre-exposure. A second bake with the same direction at another Faker pre-exposure records nothing, so the irradiance and `BakedPreExposure` keep the first bake's values, and a bake after a Faker move of 2 to 30 degrees takes the new pre-exposure. | 1e-6 for the irradiance |
 | `IblExposureScaleTests` | With repeatable frames and `UseIbl` on, the sun starts at a Faker twilight elevation of -6 to -2 degrees, where the ground gets no sunlight, and then rises 0.5 degrees, which changes the pre-exposure without a rebake. The mean scene luminance within 3 pixels of a Faker ground point changes by the ratio of the two pre-exposures. | 1% |
 
 `CubeTexelReader` reads a cube through its `Cube` view, because a cube view cannot be loaded or copied by texel. It runs `CubeConvention.hlsl`'s `CSSample`, which point-samples mip 0 at `CubeDirection` of each texel center into an `Rgba32Float` array, and reads each layer back. The furnace cases hold for any DFG values at an albedo of 1, because the multi-scatter term makes a white surface conserve energy exactly, so they prove the energy balance of `EvaluateIbl` rather than the table's contents.
@@ -2636,25 +2640,23 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `Triangle.hlsl` | `VSMain`, `PSMain` | `TriangleConstants(Color, A, B, C)` | Draws one triangle whose three vertices are NDC positions in the pass constants, in the pass color. |
 | `ScreenMapping.hlsl` | `CSMain` | `ScreenMappingConstants(Uv, OutputIndex)` | Stores `float4(NdcToScreenUv(ScreenUvToNdc(Uv)), ScreenUvToNdc(Uv))` from `Common/Screen.hlsli`. |
 | `MatrixOrder.hlsl` | `CSMain` | `MatrixOrderConstants(Vector, OutputIndex)` | Binds `FrameConstants` at `b1` and stores `mul(float4(Vector, 1), ViewProjection)`. |
-| `SkyRadiance.hlsl` | `CSRadiance`, `CSIlluminance` | `SkyProbeConstants(SunDirection, OutputIndex, SunIlluminance, MieG, ViewDirection)` | `CSRadiance` stores `SkyRadiance` along `ViewDirection` with 16 view samples. `CSIlluminance` integrates `SkyRadiance` with 8 view samples over 4096 cosine-weighted Hammersley directions of the upper hemisphere and stores `PI` times the mean, the sky's horizontal illuminance. `SunDirection` points toward the sun. |
 | `SunDisk.hlsl` | `VSDiskCenter` | `SunConstants` | Includes `Passes/Sun.hlsl` and emits a full-screen triangle with `SunVaryings`, so the built `sun_ps` links against the same struct. `TexCoord` is 0.5 at the center of the target and `WorldDir` points straight up. |
 | `GraphProbe.hlsl` | `VSMain`, `PSFill`, `PSSample` | `GraphProbeConstants` | Draws a full-screen triangle at the depth in its pass constants. `PSFill` writes the constant color and `PSSample` loads the texture at the bindless index in its constants at the pixel position. |
 | `DefinedColor.hlsl` | `PSMain` | none | Returns its `FILL_COLOR` define times a `float4` pass constant. WARP leaves 4-pixel blocks of the target unwritten for a pixel shader whose output is a compile-time constant, and reading the constant makes it fill every pixel. |
 | `Penumbra.hlsl`, `ShadowSample.hlsl`, `CascadeSelection.hlsl` | `CSMain` | `PenumbraConstants`, `ShadowSampleConstants`, `CascadeSelectionConstants` | Described in Shadow tests. |
 | `ClusterMath.hlsl` | `CSIndex`, `CSMinimum`, `CSMaximum` | `ClusterMathConstants` | Described in the Clustered lights section's Tests. |
-| `CubeConvention.hlsl`, `Furnace.hlsl`, `IblSkyCaptureProbe.hlsl` | Described in IBL tests | `CubeConventionConstants`, `FurnaceConstants`, `IblSkyCaptureProbeConstants` | Described in IBL tests. |
+| `CubeConvention.hlsl`, `Furnace.hlsl` | Described in IBL tests | `CubeConventionConstants`, `FurnaceConstants` | Described in IBL tests. |
 | `ExposureLoad.hlsl` | `CSMain` | `ExposureLoadConstants` | Described in Auto-exposure tests. |
 | `LocalExposureGain.hlsl`, `BaseLayerSample.hlsl` | `CSMain` | `LocalExposureGainConstants`, `BaseLayerSampleConstants` | Described in Local exposure tests. |
-| `AtmosphereLutProbe.hlsl` | `CSTransmittance`, `CSSkyView`, `CSIntegration`, `CSIlluminance` | `AtmosphereLutProbeConstants` | Described in Atmosphere tests. |
+| `AtmosphereLutProbe.hlsl` | `CSTransmittance`, `CSSkyView`, `CSIntegration`, `CSIlluminance`, `CSCapture` | `AtmosphereLutProbeConstants` | Described in Atmosphere tests. |
 | `AerialPerspectiveProbe.hlsl` | `CSSample`, `CSIntegration` | `AerialPerspectiveProbeConstants` | Described in Aerial perspective. |
 
-`SkyRadiance.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits`. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
+`AtmosphereLutProbe.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits`. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
 
 | Support type | Role |
 |---|---|
 | `StorageReadback(device)` | `Read(record)` creates a 16-byte raw storage buffer, lets the caller record the dispatch with the buffer's heap index, copies the buffer to a readback buffer, waits idle, and returns the `float4` stored at byte 0. |
 | `ProbeRenderTarget(probe, ProbeTargetSize)` | A render target of the given size and format. `Draw(pipeline, constants)` clears it to `ClearColor`, draws vertices 0 to 2 in one frame, and reads every texel back in row-major order. |
-| `SkyProbe(device)` | Runs `CSRadiance` and `CSIlluminance` for a `SkySun(ToSun, Illuminance)` with a Mie asymmetry of 0.8. `SkySun.AtElevation` puts the sun in the XY plane. |
 | `BackendTheoryData.CrossWith(values)` | Theory rows for every backend and value, for theories with a data column of their own. |
 | `SyntheticScene` | A fixed world from the real `World`, `Chunk`, and `BlockRegistry` types. It holds three by three chunks, a ground layer at Y 0 with a uniform middle-gray top and dirt sides, and five stone pillars, with three uniform 4 by 4 block materials built by `BlockTextureArrayBuilder` and uploaded through `GpuBlockTextures`. The default camera sits at (8, 6, -14) looking at (8, 3.5, 0) with a 70 degree reversed-Z infinite projection, and the sun stands at 30 degrees azimuth and `SunElevationDegrees` elevation, 45 by default. It renders through `SceneRenderer` into a 160 by 96 `Rgba8Unorm` target. `RenderUntilMeshed` renders frames until two consecutive frames find no dirty chunk and no pending mesh, and returns the second. `MakeFramesRepeatable` and `RenderUntilConverged` are described in Scene tests. `SyntheticScene(device, preset)` builds a `SyntheticPreset` scene. |
 | `SyntheticPreset` | The synthetic versions of the game's scene presets, each at the sun elevation `GameSun.CalculateElevationDegrees` gives for the game preset's hour. `Noon` (12:00, 90 degrees), `Dawn` (5:30, -7.5 degrees), and `Night` (22:00, -60 degrees) keep the default camera. `Cave` (12:00) builds a stone shell from (2, 1, -4) to (14, 6, 4) with a solid roof at Y 6 on the ground layer, places the camera at (4, 3, 0.5) looking at (13, 2, 0.5) along the shell, and lights it with the game's torch light at (8.5, 1.55, 0.5) with color (1, 0.55, 0.2), intensity 3, and attenuation (1, 0.18, 0.10). `Underwater` (12:00) fills every non-solid block from (-4, 1, -16) to (20, 4, 12) with `SyntheticScene.Water`, so the surface is at Y 5, and places the camera at (8, 3, -12) looking at (8, 2, 0), inside the water. |
@@ -2790,9 +2792,28 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 
 **Visual.** Block materials, parallax occlusion, and glowstone and torch light on both backends.
 
+### P6: Atmosphere LUTs and exposure
+
+**Scope**
+
+- Atmosphere LUTs. `AtmosphereLutGraphPass` renders Hillaire's transmittance, multiple-scattering, and sky-view LUTs every frame from the HUD's Rayleigh, Mie, and ozone scales and Mie asymmetry, as Atmosphere describes. `Common/Atmosphere.hlsli` holds only the Hillaire model and the night sky.
+- Sky. The sky pass draws the sky-view LUT plus the night sky, the stars, and the moon, clamped at `HalfPrecisionSceneCeiling`.
+- IBL capture. The bake follows the LUT passes and captures the sky-view LUT plus `NightSkyRadiance`, so the reflected sky is the drawn sky.
+- Aerial perspective. The 1024 by 32 atlas of 32 depth slices, the full-screen composite after the terrain and its static meshes, and `water_ps` applying the atlas to its own color.
+- Metering. The histogram average keeps only the weight between the 10th and 90th percentiles.
+- Adapted exposure. The exposure buffer holds the absolute exposure, and `HistogramExposure.ReadCompletedExposure` returns the copy from two frames earlier without a stall.
+- Pre-exposure. `RenderContextBuilder` pre-exposes by the adapted exposure through `PreExposureSelection`, with `DaylightModel.PreExposure` as the fallback, and the game and the synthetic scene pass it the read-back exposure. The TAA resolve rescales its history by the pre-exposure ratio, shading rescales the IBL cubes by `IblExposureScale`, and the sky and sun passes clamp at `HalfPrecisionSceneCeiling`.
+
+**Exit.** Both backends draw the sky, its reflections, and the distant haze from one set of LUTs, the exposure follows the scene from daylight into a cave with no pre-exposure step visible, and validation stays clean.
+
+**TDD.** `PreExposureSelectionTests` and `RenderContextBuilderTests` cover the pre-exposure choice and its fallbacks. `TemporalHistoryTests` cover the recorded pre-exposure and the history scale. `FrameConstantsUploadTests` cover `IblExposureScale`. `IblBakeScheduleTests` and `IblBakeInputsTests` cover the bake schedule and its inputs, and `SunDiskConstantsTests` the disk under the scene ceiling.
+
+**GPU tests, both backends.** `AtmosphereLutTests`, `SkyViewLutTests`, and `SkyPassTests` cover the LUTs, the sky view against the daylight model, and the drawn sky. `AerialPerspectiveTests` and the aerial perspective cases of `WaterPassTests` cover the atlas, the composite, and the water. `IblSkyCaptureTests` and `EnvironmentLightingTests` cover the capture from the sky view and the bake over a real LUT, and `IblExposureScaleTests` the IBL rescale. `AutoExposureConvergenceTests` cover the percentile metering, the absolute exposure, and the readback, `TemporalAaTests` the history rescale, and `SunPassTests` the disk under the ceiling. `ScenePostProcessingTests` cover the pass order, and `CrossBackendEquivalenceTests` the five presets.
+
+**Visual.** The sky at dawn, noon, and dusk, distant terrain haze, and walking from daylight into a cave, on both backends.
+
 ### Later phases
 
-- **P6: Atmosphere LUTs and exposure.** Hillaire sky and aerial-perspective LUTs, percentile metering, and previous-frame pre-exposure.
 - **P7: Sky visibility.** The occupancy clipmap and traced sky visibility that darkens caves and interiors.
 - **P8: Temporal and screen-space.** Velocity and normal-roughness targets, TAAU with render scale, full GTAO, Hi-Z SSR, contact shadows, and physical water.
 - **P9: HDR output.** scRGB on Direct3D 12, scRGB or HDR10 on Vulkan, paper-white UI scaling, and the HDR output transform.

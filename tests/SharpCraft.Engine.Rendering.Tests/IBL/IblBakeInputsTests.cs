@@ -14,7 +14,7 @@ public class IblBakeInputsTests
     private readonly Faker _faker = new();
 
     [Fact]
-    public void FromContext_WhenThereIsNoSun_ShouldBakeANormalizedSunAboveTheHorizonWithoutIlluminance()
+    public void FromContext_WhenThereIsNoSun_ShouldBakeANormalizedSunAboveTheHorizon()
     {
         var context = CreateContext(null);
 
@@ -22,11 +22,10 @@ public class IblBakeInputsTests
 
         inputs.ToSun.Length().Should().BeApproximately(1.0f, Precision);
         inputs.ToSun.Y.Should().BeGreaterThan(0.0f);
-        inputs.SunIlluminance.Should().Be(0.0f);
     }
 
     [Fact]
-    public void FromContext_WhenThereIsASun_ShouldBakeTowardItWithThePreExposedExtraterrestrialIlluminance()
+    public void FromContext_WhenThereIsASun_ShouldBakeTowardIt()
     {
         var direction = new Vector3(_faker.Random.Float(-1.0f, 1.0f), _faker.Random.Float(-1.0f, -0.1f), _faker.Random.Float(-1.0f, 1.0f));
         var context = CreateContext(new DirectionalLightData(direction, Vector3.One, _faker.Random.Float(1.0f, 1000.0f)));
@@ -37,7 +36,6 @@ public class IblBakeInputsTests
         inputs.ToSun.X.Should().BeApproximately(expected.X, Precision);
         inputs.ToSun.Y.Should().BeApproximately(expected.Y, Precision);
         inputs.ToSun.Z.Should().BeApproximately(expected.Z, Precision);
-        inputs.SunIlluminance.Should().BeApproximately(DaylightModel.ExtraterrestrialIlluminanceLux * context.Lighting.PreExposure, 1.0f);
     }
 
     private RenderContext CreateContext(DirectionalLightData? sun) =>

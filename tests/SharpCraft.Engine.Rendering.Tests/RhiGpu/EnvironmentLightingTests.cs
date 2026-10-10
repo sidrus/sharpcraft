@@ -4,6 +4,7 @@ using Bogus;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Rendering.TestSupport;
 
@@ -21,6 +22,7 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
 
     private static readonly string _shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
     private static readonly Vector3 _luminanceWeights = new(0.2126f, 0.7152f, 0.0722f);
+    private static readonly AtmosphereSettings _earth = new(1.0f, 1.0f, 1.0f, 0.8f);
 
     private readonly Faker _faker = new();
 
@@ -122,19 +124,16 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
         var elevation = float.DegreesToRadians(elevationDegrees);
         return new IblBakeInputs(
             new Vector3(MathF.Cos(elevation), MathF.Sin(elevation), 0.0f),
-            Vector3.One,
-            0.8f,
-            DaylightModel.ExtraterrestrialIlluminanceLux * preExposure,
             Photometry.NightSkyLuminance * preExposure,
             preExposure);
     }
 
     private static void Bake(IGpuDevice device, EnvironmentLighting lighting, IblBakeInputs inputs)
     {
+        var context = AtmosphereLutRig.CreateContext(float.RadiansToDegrees(MathF.Asin(inputs.ToSun.Y)), _earth);
         lighting.ScheduleBake(inputs);
-        var commands = device.BeginFrame();
-        lighting.Record(commands);
-        device.EndFrame(commands);
+        using var rig = new AtmosphereLutRig(device);
+        rig.RecordWithSkyView(context, lighting.Record);
     }
 
     private static float CalculateLuminance(Vector4 texel) => Vector3.Dot(new Vector3(texel.X, texel.Y, texel.Z), _luminanceWeights);

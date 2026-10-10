@@ -10,9 +10,9 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Adds the image-based lighting bake, chunk uploads, light clusters, atmosphere LUTs, shadow cascades, ambient occlusion, sky, terrain with the
-/// static meshes, sun, water, volumetrics, temporal antialiasing, auto-exposure, local exposure, bloom, and output transform to a
-/// frame's render graph.
+/// Adds the chunk uploads, light clusters, atmosphere LUTs, image-based lighting bake, shadow cascades, ambient occlusion, sky, terrain
+/// with the static meshes, aerial perspective, sun, water, volumetrics, temporal antialiasing, auto-exposure, local exposure, bloom,
+/// and output transform to a frame's render graph.
 /// </summary>
 /// <param name="device">The device the frame constants are allocated on.</param>
 /// <param name="pipelines">The pipeline cache the passes draw with.</param>
@@ -57,7 +57,8 @@ public sealed class SceneRenderer(
             : camera.Projection;
         var viewProjection = camera.View * projection;
 
-        var ibl = AddIblBake(graph, IblBakeInputs.FromContext(context));
+        environment.ScheduleBake(IblBakeInputs.FromContext(context));
+        var ibl = new IblMaps(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount, environment.BakedPreExposure);
         chunks.Update(frame.LoadedChunks);
         var uploaded = ChunkUploadGraphPass.Add(graph, chunks.PrepareUploads());
         GpuChunkMesh[] meshes = [.. chunks.Meshes];
@@ -67,6 +68,7 @@ public sealed class SceneRenderer(
         var frameConstants = FrameConstantsUpload.Write(device, constants);
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         var atmosphereLuts = AtmosphereLutGraphPass.Add(scene);
+        AddIblBake(graph, atmosphereLuts.SkyView);
         TextureRef? shadowRef = shadows is null ? null : ShadowGraphPass.Add(scene, new ShadowDraw(shadowMap, shadows.Cascades, meshes, uploaded));
         TextureRef? ambientOcclusion = null;
         if (effects.UseSsao)
@@ -77,8 +79,9 @@ public sealed class SceneRenderer(
 
         var targets = SkyGraphPass.Add(scene, atmosphereLuts);
         TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion));
+        var aerialPerspective = AerialPerspectiveGraphPass.Add(scene, new AerialPerspectiveDraw(targets, atmosphereLuts));
         SunGraphPass.Add(scene, targets);
-        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef));
+        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef, aerialPerspective));
         if (postProcessing.VolumetricEnabled && postProcessing.VolumetricIntensity > 0.0f)
         {
             VolumetricGraphPass.Add(
@@ -120,10 +123,13 @@ public sealed class SceneRenderer(
         return targets;
     }
 
-    private IblMaps AddIblBake(RenderGraph graph, IblBakeInputs inputs)
-    {
-        environment.ScheduleBake(inputs);
-        graph.AddPass("IBL bake", pass => pass.MarkSideEffects(), context => environment.Record(context.Commands));
-        return new IblMaps(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount, environment.BakedPreExposure);
-    }
+    private void AddIblBake(RenderGraph graph, TextureRef skyView) =>
+        graph.AddPass(
+            "IBL bake",
+            pass =>
+            {
+                pass.ReadTexture(skyView, BarrierSync.ComputeShading);
+                pass.MarkSideEffects();
+            },
+            context => environment.Record(context.Commands, context.ResolveBindless(skyView).Value));
 }

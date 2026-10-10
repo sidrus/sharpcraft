@@ -5,7 +5,7 @@ using RhiTextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 namespace SharpCraft.Engine.Rendering.IBL;
 
 /// <summary>
-/// Owns the image-based lighting textures and records the compute bake that captures the sky into an environment cube,
+/// Owns the image-based lighting textures and records the compute bake that captures the frame's sky-view LUT into an environment cube,
 /// builds its mips, and convolves the diffuse irradiance cube, the GGX-prefiltered specular cube, and the DFG lookup table.
 /// </summary>
 public sealed class EnvironmentLighting : IDisposable
@@ -158,7 +158,9 @@ public sealed class EnvironmentLighting : IDisposable
     /// Every texture ends in the shader-resource layout, readable by pixel and compute shaders.
     /// Call outside a rendering scope, between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
     /// </summary>
-    public void Record(ICommandList commands)
+    /// <param name="commands">The command list to record into.</param>
+    /// <param name="skyViewIndex">The heap index of this frame's sky-view LUT, readable by compute shaders, which the sky capture samples.</param>
+    public void Record(ICommandList commands, uint skyViewIndex)
     {
         if (!_dfgBaked)
         {
@@ -183,7 +185,7 @@ public sealed class EnvironmentLighting : IDisposable
                 toWrite with { Texture = _irradianceCube, Range = _irradianceRange },
                 toWrite with { Texture = _prefilterCube, Range = _prefilterRange }
             ]);
-        CaptureSky(commands, inputs);
+        CaptureSky(commands, new IblSkyCaptureConstants { ToSun = inputs.ToSun, SkyViewIndex = skyViewIndex, NightSkyLuminance = inputs.NightSkyLuminance });
         DownsampleEnvironment(commands);
         ConvolveIrradiance(commands);
         PrefilterSpecular(commands);
@@ -242,19 +244,10 @@ public sealed class EnvironmentLighting : IDisposable
         commands.EndEvent();
     }
 
-    private void CaptureSky(ICommandList commands, IblBakeInputs inputs)
+    private void CaptureSky(ICommandList commands, IblSkyCaptureConstants capture)
     {
         commands.SetPipeline(_pipelines.Get(_skyCapture));
-        commands.PushConstants(new IblSkyCaptureConstants
-        {
-            ToSun = inputs.ToSun,
-            OutputIndex = _environmentMipWrites[0].Value,
-            SunColor = inputs.SunColor,
-            MieG = inputs.MieG,
-            SunIlluminance = inputs.SunIlluminance,
-            NightSkyLuminance = inputs.NightSkyLuminance,
-            Size = EnvironmentSize
-        });
+        commands.PushConstants(capture with { OutputIndex = _environmentMipWrites[0].Value, Size = EnvironmentSize });
         commands.Dispatch(CountGroups(EnvironmentSize), CountGroups(EnvironmentSize), Faces);
     }
 

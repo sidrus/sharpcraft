@@ -4,8 +4,6 @@
 #include "Common/Math.hlsli"
 #include "Common/Samplers.hlsli"
 
-static const int IblSkyCaptureSamples = 16;
-
 float3 CubeDirection(uint face, float2 uv)
 {
     float2 st = uv * 2.0 - 1.0;
@@ -72,11 +70,10 @@ float SpecularOcclusion(float nDotV, float ao, float roughness)
     return saturate(pow(nDotV + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao);
 }
 
-float3 CaptureSkyRadiance(float3 direction, float3 toSun, float3 sunColor, float mieG, float sunIlluminance, float nightSkyLuminance)
+float3 CaptureSkyRadiance(float3 direction, uint skyViewIndex, float3 toSun, float nightSkyLuminance)
 {
     float3 v = normalize(direction);
-    float3 sky = SkyRadiance(v, normalize(toSun), sunColor * sunIlluminance, mieG, IblSkyCaptureSamples);
-    return sky + NightSkyRadiance(v, nightSkyLuminance);
+    return SampleSkyViewLut(skyViewIndex, v, toSun) + NightSkyRadiance(v, nightSkyLuminance);
 }
 
 float3 EvaluateIbl(
