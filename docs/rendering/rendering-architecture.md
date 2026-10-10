@@ -807,6 +807,7 @@ The manifest holds these entries, none with defines.
 | `Common/Ibl.hlsli` | `CubeDirection`, `RadicalInverseVdc`, `Hammersley`, `ImportanceSampleGgx`, `GeometrySchlickGgxIbl`, `GeometrySmithIbl`, `FresnelSchlickRoughness`, `SpecularOcclusion`, `CaptureSkyRadiance`, and `EvaluateIbl`, described in Image-based lighting. |
 | `Common/Exposure.hlsli` | `LoadExposure(exposureIndex)`, which returns the adapted gain at byte 0 of the `ByteAddressBuffer` at `exposureIndex`, described in Auto-exposure. |
 | `Common/LocalExposure.hlsli` | `LocalExposureMinGain`, `LocalExposureMaxGain`, `LocalExposureEdgeStop`, `SampleBaseLayer`, and `CalculateLocalExposureGain`, described in Local exposure. |
+| `Common/SkyVisibility.hlsli` | The `OccupancyClipmap` struct, `CreateOccupancyClipmap`, `TraceOccupancy`, and `EvaluateSkyVisibility`, described in Sky visibility. |
 
 HLSL functions use PascalCase.
 
