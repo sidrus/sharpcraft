@@ -1,0 +1,309 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using AwesomeAssertions;
+using Bogus;
+using SharpCraft.Engine.Rendering.Chunks;
+using SharpCraft.Engine.Rendering.Frame;
+using SharpCraft.Engine.Rendering.Gpu;
+using SharpCraft.Engine.Rendering.Graph;
+using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rendering.Meshes;
+using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rhi;
+using SharpCraft.Rendering.TestSupport;
+using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
+
+namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
+
+[Collection(RenderingGpuCollection.Name)]
+[Trait("Category", "Gpu")]
+public class WaterPassTests
+{
+    private const int Size = 64;
+    private const float WaterLevel = 1.0f;
+    private const float WaterHalfExtent = 64.0f;
+    private const float ChunkCenter = 8.0f;
+    private const float MinimumAlpha = 0.4f;
+    private const float MaximumAlpha = 0.97f;
+    private const float AlphaTolerance = 1e-3f;
+    private const float BlendTolerance = 3e-3f;
+    private const float UnchangedTolerance = 1e-3f;
+    private const float NearPlane = 0.1f;
+    private const float ReflectionGain = 1.5f;
+    private const int VertexStride = 32;
+    private const int UploadAlignment = 16;
+
+    private static readonly string _shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
+    private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
+    private static readonly TextureAccess _copySource = new(BarrierSync.Copy, BarrierAccess.CopySource, TextureLayout.CopySource);
+    private static readonly uint[] _quadIndices = [0, 1, 2, 0, 2, 3];
+    private static readonly GraphicsPipelineKey _opaquePipeline = new(
+        "static_mesh_vs",
+        "static_mesh_ps",
+        Format.Rgba16Float,
+        CullMode.None,
+        BlendMode.Opaque,
+        new DepthTest(Format.D32Float, DepthCompare.Greater, true));
+
+    private readonly GpuDeviceFixture _fixture;
+    private readonly Faker _faker = new();
+    private readonly Vector3 _origin;
+    private readonly Vector3 _sunDirection;
+    private readonly float _sunIlluminance;
+    private readonly float _time;
+    private readonly float _normalStrength;
+
+    public WaterPassTests(GpuDeviceFixture fixture)
+    {
+        _fixture = fixture;
+        _origin = new Vector3(_faker.Random.Int(-8, 8) * 16.0f, _faker.Random.Int(0, 64), _faker.Random.Int(-8, 8) * 16.0f);
+        var azimuth = _faker.Random.Float(0.0f, MathF.Tau);
+        var elevation = float.DegreesToRadians(_faker.Random.Float(20.0f, 40.0f));
+        _sunDirection = -new Vector3(MathF.Cos(elevation) * MathF.Cos(azimuth), MathF.Sin(elevation), MathF.Cos(elevation) * MathF.Sin(azimuth));
+        _sunIlluminance = _faker.Random.Float(0.5f, 3.0f);
+        _time = _faker.Random.Float(0.0f, 100.0f);
+        _normalStrength = _faker.Random.Float(0.5f, 1.5f);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Add_OverAClearedSky_ShouldBlendTheWaterOverTheSceneByItsAlpha(GpuBackend backend)
+    {
+        var first = CreateClearColor(0.0f, 1.0f, 0.0f);
+        var second = CreateClearColor(0.0f, 1.0f, 0.0f);
+        var scene = CreateTopDownScene(first);
+
+        var overFirst = Render(backend, scene);
+        var overSecond = Render(backend, scene with { ClearColor = second });
+
+        overFirst.Select(texel => texel.W).Should().AllSatisfy(alpha => alpha.Should().BeInRange(MinimumAlpha - AlphaTolerance, MaximumAlpha + AlphaTolerance));
+        var differences = overFirst.Zip(overSecond, (a, b) => a - b).ToList();
+        var expected = overFirst.Select(texel => (first - second) * new Vector4(1.0f - texel.W, 1.0f - texel.W, 1.0f - texel.W, 0.0f)).ToList();
+        differences.ShouldBeApproximately(expected, BlendTolerance);
+        _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Add_WhereOpaqueGeometryIsNearerThanTheWater_ShouldLeaveThoseTexelsUnchanged(GpuBackend backend)
+    {
+        var scene = CreateTopDownScene(CreateClearColor(0.0f, 1.0f, 0.0f));
+        var height = scene.Eye.Y - _origin.Y - WaterLevel;
+        var occluder = new OpaqueQuad(
+            CreateHorizontalQuad(height * 0.2f),
+            scene.Target + new Vector3(0.0f, height * 0.5f, 0.0f),
+            CreateColor());
+        scene = scene with { Opaque = occluder };
+
+        var baseline = Render(backend, scene with { WaterOrigins = [] });
+        var withWater = Render(backend, scene);
+
+        var covered = Enumerable.Range(0, baseline.Length).Where(index => baseline[index].W > 0.5f).ToList();
+        var uncovered = Enumerable.Range(0, baseline.Length).Except(covered).ToList();
+        covered.Should().NotBeEmpty();
+        uncovered.Should().NotBeEmpty();
+        covered.Select(index => withWater[index]).ToList().ShouldBeApproximately(covered.Select(index => baseline[index]).ToList(), UnchangedTolerance);
+        uncovered.Select(index => withWater[index].W).Should().AllSatisfy(alpha => alpha.Should().BeInRange(MinimumAlpha - AlphaTolerance, MaximumAlpha + AlphaTolerance));
+        _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Add_WithSsrAndABrightWallInTheReflectedDirection_ShouldBrightenTheReflection(GpuBackend backend)
+    {
+        var wall = new OpaqueQuad(
+            CreateWall(),
+            _origin + new Vector3(ChunkCenter, WaterLevel, 20.0f),
+            [.. _faker.Make(3, () => _faker.Random.Byte(150, 255))]);
+        var scene = new WaterScene(
+            _origin + new Vector3(ChunkCenter, WaterLevel + 3.0f, -4.0f),
+            _origin + new Vector3(ChunkCenter, WaterLevel, ChunkCenter),
+            Vector3.UnitY,
+            CreateClearColor(0.0f, 0.1f, 1.0f),
+            wall,
+            [_origin],
+            false);
+
+        var withoutSsr = MeanLowerHalfRadiance(Render(backend, scene));
+        var withSsr = MeanLowerHalfRadiance(Render(backend, scene with { UseSsr = true }));
+
+        withSsr.Should().BeGreaterThan(withoutSsr * ReflectionGain);
+        _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    private static float MeanLowerHalfRadiance(Vector4[] texels) =>
+        texels
+            .Skip(Size * Size / 2)
+            .Average(texel => texel.X + texel.Y + texel.Z);
+
+    private static float[] CreateHorizontalQuad(float halfExtent) => CreateQuad(
+        [
+            new(-halfExtent, 0.0f, -halfExtent),
+            new(halfExtent, 0.0f, -halfExtent),
+            new(halfExtent, 0.0f, halfExtent),
+            new(-halfExtent, 0.0f, halfExtent)
+        ],
+        new Vector2(0.5f, 0.25f),
+        Vector3.UnitY);
+
+    private static float[] CreateWall() => CreateQuad(
+        [
+            new(-28.0f, 0.0f, 0.0f),
+            new(28.0f, 0.0f, 0.0f),
+            new(28.0f, 11.0f, 0.0f),
+            new(-28.0f, 11.0f, 0.0f)
+        ],
+        new Vector2(0.5f, 1.0f),
+        -Vector3.UnitZ);
+
+    private static float[] CreateQuad(Vector3[] corners, Vector2 uv, Vector3 normal) =>
+    [
+        .. _quadIndices.SelectMany(index => new[]
+        {
+            corners[index].X,
+            corners[index].Y,
+            corners[index].Z,
+            uv.X,
+            uv.Y,
+            normal.X,
+            normal.Y,
+            normal.Z
+        })
+    ];
+
+    private WaterScene CreateTopDownScene(Vector4 clearColor)
+    {
+        var target = _origin + new Vector3(ChunkCenter, WaterLevel, ChunkCenter);
+        return new WaterScene(
+            target + new Vector3(0.0f, _faker.Random.Float(3.0f, 8.0f), 0.0f),
+            target,
+            Vector3.UnitZ,
+            clearColor,
+            null,
+            [_origin],
+            false);
+    }
+
+    private Vector4 CreateClearColor(float minimum, float maximum, float alpha) => new(
+        _faker.Random.Float(minimum, maximum),
+        _faker.Random.Float(minimum, maximum),
+        _faker.Random.Float(minimum, maximum),
+        alpha);
+
+    private byte[] CreateColor() => [.. _faker.Make(3, () => _faker.Random.Byte(20, 255))];
+
+    private RenderContext CreateContext(WaterScene scene) => new(
+        new CameraData(
+            Matrix4x4.CreateLookAt(scene.Eye, scene.Target, scene.Up),
+            ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), 1.0f, NearPlane),
+            scene.Eye,
+            Size,
+            Size),
+        default,
+        new SceneLighting(new DirectionalLightData(_sunDirection, Vector3.One, _sunIlluminance), []),
+        new PbrSettings(true, _normalStrength, false, 0.0f, false, 0.0f, false, 0.0f),
+        default,
+        new AtmosphereSettings(1.0f, 1.0f, 1.0f, 0.8f),
+        new EffectSettings(false, false, 0.0f, 0.0f, scene.UseSsr, false),
+        false,
+        _time);
+
+    private Vector4[] Render(GpuBackend backend, WaterScene scene)
+    {
+        var device = _fixture.GetDevice(backend);
+        var probe = new GpuProbe(device);
+        var target = probe.CreateTexture(new TextureDesc(Size, Size, 1, Format.Rgba16Float, TextureUsage.RenderTarget | TextureUsage.ShaderResource | TextureUsage.CopySource));
+        var depthDesc = new TextureDesc(Size, Size, 1, Format.D32Float, TextureUsage.DepthStencil | TextureUsage.ShaderResource);
+        var context = CreateContext(scene);
+        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
+        using var executor = new RenderGraphExecutor(device);
+        using var clusters = new LightClusters(device, pipelines);
+
+        var commands = device.BeginFrame();
+        var opaque = scene.Opaque is { } quad ? UploadOpaque(commands, device, quad) : null;
+        var water = scene.WaterOrigins.Select(origin => StageWaterQuad(device, origin)).ToList();
+        var graph = new RenderGraph();
+        var uploads = ChunkUploadGraphPass.Add(graph, water);
+        var clusterViews = clusters.AddPass(graph, new LightClusterFrame(context.Camera.View, context.Camera.Projection, []));
+        var scenePass = new ScenePass(graph, pipelines, FrameConstantsUpload.Write(device, context, new FrameLighting(null, null, clusterViews)), context);
+        var color = graph.ImportTexture("Scene color", target.Handle, target.Desc, _undefined, _copySource);
+        var depth = default(TextureRef);
+        graph.AddPass(
+            "Opaque",
+            pass =>
+            {
+                depth = pass.CreateTexture("Scene depth", depthDesc);
+                pass.WriteColor(color, LoadOp.Clear, scene.ClearColor);
+                pass.WriteDepth(depth, LoadOp.Clear);
+            },
+            passContext =>
+            {
+                if (opaque is null)
+                {
+                    return;
+                }
+
+                passContext.Commands.SetPipeline(pipelines.Get(_opaquePipeline));
+                passContext.Commands.SetConstantBuffer(scenePass.FrameConstants);
+                opaque.Record(passContext.Commands);
+            });
+        WaterGraphPass.Add(scenePass, new WaterDraw(new SceneTargets(color, depth), [.. water.Select(upload => upload.Mesh)], uploads, clusterViews, null));
+        executor.Execute(graph, commands);
+        device.EndFrame(commands);
+        _ = target.TransitionTo(TextureState.CopySource);
+        var texels = probe.ReadTexture(target, new TextureRegion(0, 0, 0, Size, Size));
+
+        opaque?.Release();
+        foreach (var upload in water)
+        {
+            device.Release(upload.Mesh.VertexView);
+            device.Release(upload.Mesh.Vertices);
+            device.Release(upload.Mesh.Indices);
+        }
+
+        device.Release(target.Handle);
+        return texels;
+    }
+
+    private static GpuStaticMesh UploadOpaque(ICommandList commands, IGpuDevice device, OpaqueQuad quad)
+    {
+        var mesh = GpuStaticMesh.Upload(commands, device, quad.Vertices, new RgbaImage(1, 1, [.. quad.Color, 255]), "Water test opaque quad");
+        mesh.Place(quad.Position);
+        return mesh;
+    }
+
+    private static ChunkUpload StageWaterQuad(IGpuDevice device, Vector3 origin)
+    {
+        var vertices = CreateQuadVertices();
+        var vertexBytes = MemoryMarshal.AsBytes(vertices.AsSpan());
+        var indexBytes = MemoryMarshal.AsBytes(_quadIndices.AsSpan());
+
+        var vertexBuffer = device.CreateBuffer(new BufferDesc(vertexBytes.Length, VertexStride, BufferUsage.ShaderResource | BufferUsage.CopyDest, MemoryKind.DeviceLocal), "Water test vertices");
+        var vertexView = device.CreateShaderResourceView(vertexBuffer, new BufferViewDesc(BufferViewKind.Raw, 0, vertexBytes.Length));
+        var indexBuffer = device.CreateBuffer(new BufferDesc(indexBytes.Length, sizeof(uint), BufferUsage.Index | BufferUsage.CopyDest, MemoryKind.DeviceLocal), "Water test indices");
+        var stagedVertices = device.AllocateUpload(vertexBytes.Length, UploadAlignment);
+        vertexBytes.CopyTo(stagedVertices.Span);
+        var stagedIndices = device.AllocateUpload(indexBytes.Length, UploadAlignment);
+        indexBytes.CopyTo(stagedIndices.Span);
+
+        return new ChunkUpload(new GpuChunkMesh(vertexBuffer, vertexView, indexBuffer, _quadIndices.Length, origin), stagedVertices, stagedIndices);
+    }
+
+    private static float[] CreateQuadVertices()
+    {
+        Vector3[] corners =
+        [
+            new(ChunkCenter - WaterHalfExtent, WaterLevel, ChunkCenter - WaterHalfExtent),
+            new(ChunkCenter + WaterHalfExtent, WaterLevel, ChunkCenter - WaterHalfExtent),
+            new(ChunkCenter + WaterHalfExtent, WaterLevel, ChunkCenter + WaterHalfExtent),
+            new(ChunkCenter - WaterHalfExtent, WaterLevel, ChunkCenter + WaterHalfExtent)
+        ];
+        return
+        [
+            .. corners.SelectMany(corner => new[] { corner.X, corner.Y, corner.Z, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f })
+        ];
+    }
+}

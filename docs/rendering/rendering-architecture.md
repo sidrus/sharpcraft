@@ -673,6 +673,8 @@ The manifest holds these entries, none with defines.
 | `ibl_irradiance_cs` | `Passes/IblIrradiance.hlsl` | `CSMain` | Compute |
 | `ibl_prefilter_cs` | `Passes/IblPrefilter.hlsl` | `CSMain` | Compute |
 | `ibl_dfg_cs` | `Passes/IblDfg.hlsl` | `CSMain` | Compute |
+| `water_vs`, `water_ps` | `Passes/Water.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
+| `copy_ps` | `Passes/Copy.hlsl` | `PSMain` | Pixel |
 
 `sky_ps` and `output_ps` run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`. `output_ps` reads no frame constants.
 
@@ -1572,6 +1574,92 @@ The GPU tests in `RhiGpu` run on both backends.
 | `EnvironmentLightingTests` | After `Record` with the sun at 45 degrees, every irradiance texel is finite and non-negative and the +Y face center is brighter than the -Y face center. A second `Record` with the same direction leaves `IsReady` true and the irradiance unchanged. | 1e-6 for the repeat |
 
 `CubeTexelReader` reads a cube through its `Cube` view, because a cube view cannot be loaded or copied by texel. It runs `CubeConvention.hlsl`'s `CSSample`, which point-samples mip 0 at `CubeDirection` of each texel center into an `Rgba32Float` array, and reads each layer back. The furnace cases hold for any DFG values at an albedo of 1, because the multi-scatter term makes a white surface conserve energy exactly, so they prove the energy balance of `EvaluateIbl` rather than the table's contents.
+
+## Water
+
+`WaterGraphPass` in `SharpCraft.Engine.Rendering.Frame` blends the water meshes of `GpuChunkMeshStore.WaterMeshes` into the scene color as forward transparent geometry with screen-space reflections (SSR) of the opaque scene. It ports the legacy `SsrSnapshotPass`, `WaterPass`, `WaterRenderer`, `water.vert`, and `water.frag`. The water passes go after the sun pass and before the output pass, which is where the legacy pipeline draws them, so the snapshot holds the sky, terrain, and sun disk.
+
+| Decision | Reason |
+|---|---|
+| The water pass binds no depth attachment. It declares `ReadTexture` on the scene depth and its pixel shader discards a fragment whose `SV_Position.z` is at most the opaque depth at its pixel. | The pass samples the opaque depth for SSR and the bed depth, and one pass cannot sample a texture it also binds as its depth attachment. Under reversed-Z a greater depth is nearer, so the discard is the legacy `GL_GREATER` test with depth writes off. |
+| With SSR enabled, an "Opaque snapshot" pass copies the scene color into a transient `Rgba16Float` texture, and the water pass samples the snapshot. | A pass cannot sample the color target it draws into. |
+| The snapshot is a full-screen `copy_ps` draw on `fullscreen_vs` that loads the source at `SV_Position`. | The RHI has no texture-to-texture copy, and a pixel copy needs no new command on either backend. |
+| The water pass uses `CullMode.None`, `BlendMode.AlphaBlend`, and `LoadOp.Load` on the scene color. | The water mesh has no bottom faces, so its top faces must draw from below, and the legacy pass blends straight alpha over the opaque scene. |
+| `NormalStrength` is `PbrSettings.NormalStrength` whether or not `UseNormalMap` is set. | `WaterRenderer` sets `normalStrength` unconditionally and `water.frag` never reads `useNormalMap`. |
+| The bed depth is computed only when the SSR flag is set. | The legacy shader computes it only under `useSSR`, so water without SSR keeps the legacy look even though the RHI pass always has the depth. |
+| `Add` adds no pass, not even the snapshot, when no water mesh is in the frustum. | Neither pass has anything to draw. |
+
+### Passes/Water.hlsl and Passes/Copy.hlsl
+
+`VSMain` pulls the 32-byte vertex from the `ByteAddressBuffer` at `VertexBufferIndex`, at `SV_VertexID * 32`, adds `ChunkOrigin`, raises the world Y by the legacy three-sine wave of `FrameConstants.Time`, builds the legacy per-face tangent and bitangent, and passes them with the world position and the normal.
+
+`PSMain` ports `water.frag` with PascalCase names (`getWaterNormal` is `WaterNormal`, `traceSSR` is `TraceSsr`, `ssrSceneDist` is `SsrSceneDistance`, `fresnelWater` is `FresnelWater`).
+
+- It loads the opaque depth at `SV_Position` from `SceneDepthIndex` and discards as described above.
+- The animated normal, the water Fresnel, the moonlight, the subsurface tint, the depth-factor color, and the GGX sun specular follow the legacy shader. The sun radiance is `SunColor * SunIlluminance`, the legacy `dirLight.color`.
+- When `CascadeCount` is above 0 and the sun radiance is nonzero, the shadow is `CalcShadowCsm` on layer 0 of the map at `ShadowMapIndex` with `ShadowMatrix0`, `PenumbraScales.x`, `DepthRanges.x`, and `ShadowMapTexelSize`. Otherwise the water is unshadowed.
+- The moon specular adds `DistributionGgx` times 0.1 times the moonlight. Each light of the fragment's cluster adds `DistributionGgx` times 0.5 times `PointLightRadiance`, read through `ClusterIndex` at `SV_Position.xy` and the count and index buffers as Clustered lights describes.
+- When bit 0 of `LightingFlags` is set, the reflection samples the prefiltered cube at `PrefilterIndex` through `SamplerTrilinearClamp` at LOD 1 and mixes in 25% of a sample along the direction distorted by 0.05 of the normal. Otherwise it is the legacy analytic sky with the sun glint and the horizon glow.
+- With the SSR flag, `TraceSsr` runs the legacy world-space march of 48 steps growing from 0.4 by 1.2 up to 8, skipping sky texels, with a 5-step binary refine. It compares camera distances, reconstructing the opaque surface from the depth through `InverseViewProjection`, reads the snapshot at the hit, and mixes it over the sky reflection by the screen-edge fade.
+- With the SSR flag and an opaque depth above 0, the bed depth is the distance from the water to the opaque surface reconstructed at the pixel, and it darkens and thickens the water as the legacy `depthOpacity` does.
+- The output is the legacy color and alpha, with alpha clamped to [0.4, 0.97].
+
+`Copy.hlsl`'s `PSMain` takes `FullscreenVaryings` and returns the texel of the texture at `SourceIndex` loaded at `SV_Position`.
+
+| Deviation from the GLSL | Reason |
+|---|---|
+| The SSR march projects with `NdcToScreenUv` and reconstructs with `ScreenUvToNdc`, and the bed depth's uv is `SV_Position.xy * InverseScreenSize`. | The legacy uvs have a bottom-left origin. The helpers move them to the top-left convention of both backends, and the screen-edge fade is symmetric in both axes, so the result is unchanged. |
+| The depth test and the bed depth `Load` the opaque depth at `SV_Position` instead of sampling at `gl_FragCoord.xy * invScreenSize`. | The legacy depth texture uses nearest filtering, so the pixel center reads the same texel. |
+| The SSR march samples the depth through `SamplerPointClamp` and the snapshot through `SamplerLinearClamp`, both with `SampleLevel`. | They match the legacy nearest depth and linear color filtering, and `SampleLevel` is required inside the march's non-uniform control flow. |
+| The Fresnel reflectance at normal incidence is the square of `(1 - 1.333) / (1 + 1.333)` instead of `pow` of that negative base. | `pow` of a negative base is undefined in GLSL and HLSL. The square is the 0.0204 that the legacy drivers produce. |
+| The direct-lighting `GeometrySchlickGGX` and `GeometrySmith`, with `k = (roughness + 1)^2 / 8`, live in `Water.hlsl` as `GeometrySchlickGgxDirect` and `GeometrySmithDirect`. | Water is their only user. |
+| Point lights come from the RHI cluster grid's fixed 100-index slots, and a light past its range adds `PointLightRadiance`'s 0 instead of being skipped. | The RHI clusters replace the legacy light grid, and adding 0 leaves the sum unchanged. |
+| The shadow also requires `CascadeCount` above 0. | A frame without a shadow map has no map to sample, and the legacy lit result is a shadow of 0. |
+| The `TexCoord`, `FragDistance`, and `ClipSpace` interpolants, the refraction and total internal reflection test, `WATER_ABSORPTION`, `WATER_EXTINCTION_COEFF`, `WATER_SUBSURFACE_DEPTH`, the unused `NoH` terms, and the `textureAtlas`, `normalMap`, and `useNormalMap` uniforms are not ported. | The legacy shader computes or declares them and never uses them. |
+
+### Shared structs
+
+`WaterConstants`, 32 bytes, pass constants of `water_vs` and `water_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ChunkOrigin` | `float3` |
+| 12 | `VertexBufferIndex` | `uint` |
+| 16 | `SceneColorIndex` | `uint` |
+| 20 | `SceneDepthIndex` | `uint` |
+| 24 | `NormalStrength` | `float` |
+| 28 | `Flags` | `uint` |
+
+`SceneColorIndex` is the snapshot's view, or 0 without SSR. Bit 0 of `Flags` enables SSR and the bed depth.
+
+`CopyConstants`, 4 bytes, pass constants of `copy_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+
+### Graph passes
+
+`WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap)` holds the scene targets, every resident water mesh, this frame's uploaded chunk buffers, the frame's `ClusterLightViews`, and the cascade array the frame constants index, or null without one. The scene depth needs `ShaderResource` usage beside `DepthStencil`, because the water pass samples it.
+
+`WaterGraphPass.Add(scene, draw)` selects the frustum-visible meshes with `ChunkVisibility.SelectVisible` and returns when there are none. With `Effects.UseSsr` it calls `OpaqueSnapshotGraphPass.Add(scene, Targets.Color)`, then it adds the water pass.
+
+| Pass | Uses | Pipeline | Draw |
+|---|---|---|---|
+| Opaque snapshot | Creates the `Rgba16Float` snapshot at the camera's screen size with `RenderTarget` and `ShaderResource` usage, `ReadTexture` on the scene color, and `WriteColor` on the snapshot with `DontCare`. | `fullscreen_vs`, `copy_ps`, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `CopyConstants`. |
+| Water | `ReadBuffer` at `VertexShading` and `ReadIndexBuffer` on every uploaded chunk buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` on the snapshot when there is one, on the scene depth, and on the shadow map when there is one, and `WriteColor` on the scene color with `Load`. | `water_vs`, `water_ps`, `CullMode.None`, `AlphaBlend`, no depth | Per visible mesh, `WaterConstants` with the resolved snapshot and depth views, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. |
+
+### Water tests
+
+`WaterGraphPassTests` in `tests/SharpCraft.Engine.Rendering.Tests/Frame` need no GPU. With SSR enabled, `Add` leaves the graph with no pass when the draw has no water mesh and when its only water mesh lies behind the camera.
+
+`WaterPassTests` in `RhiGpu` run on both backends. Each graph imports a 64 by 64 `Rgba16Float` scene color, creates a `D32Float` depth with `ShaderResource` usage in an "Opaque" pass that clears both, uploads a flat 128 by 128 water quad at a Faker chunk origin through `ChunkUploadGraphPass`, culls no lights through `LightClusters`, and writes the frame constants through `FrameConstantsUpload` with a Faker sun at 20 to 40 degrees elevation, time, and normal strength. Opaque quads draw in the "Opaque" pass through `GpuStaticMesh` with the `static_mesh_vs` and `static_mesh_ps` pipeline.
+
+| Case | Proves | Tolerance |
+|---|---|---|
+| Over a sky cleared to a Faker color with alpha 0, seen from above | Every texel's alpha is in [0.4, 0.97], and rendering over a second Faker clear color changes each color channel by exactly `(1 - alpha)` times the change in the clear color, so each texel lies between the clear color and the water's color in the ratio its alpha implies. | 1e-3 for the alpha bounds, 3e-3 for the color differences |
+| An opaque quad between the camera and the water | The texels the quad covers equal the same frame rendered without water, and every other texel has a water alpha. | 1e-3 |
+| A bright emissive wall standing on the water across from an oblique camera | The mean radiance of the lower half of the image, which holds the water and the wall's reflection, is more than 1.5 times higher with SSR than without. The measured gain is 2.5 to 3. | 1.5 times |
 
 ## GPU testing
 

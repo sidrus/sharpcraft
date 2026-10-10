@@ -1,0 +1,19 @@
+using SharpCraft.Engine.Rendering.Graph;
+using SharpCraft.Engine.Rendering.Lighting;
+
+namespace SharpCraft.Engine.Rendering.Frame;
+
+/// <summary>
+/// What the water pass draws and reads.
+/// </summary>
+/// <param name="Targets">The scene color it blends into and the opaque depth it tests and samples, which needs <c>ShaderResource</c> usage.</param>
+/// <param name="Meshes">Every resident water mesh, culled against the frustum by the pass.</param>
+/// <param name="Uploads">The buffers this frame's upload pass writes, which the pass waits on.</param>
+/// <param name="Clusters">The frame's per-cluster light lists.</param>
+/// <param name="ShadowMap">The cascade array the frame constants index, or null when the frame has no shadow map.</param>
+public sealed record WaterDraw(
+    SceneTargets Targets,
+    IReadOnlyCollection<GpuChunkMesh> Meshes,
+    IReadOnlyList<ChunkUploadBuffers> Uploads,
+    ClusterLightViews Clusters,
+    TextureRef? ShadowMap);
