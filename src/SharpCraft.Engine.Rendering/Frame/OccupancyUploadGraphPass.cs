@@ -9,15 +9,16 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// </summary>
 public static class OccupancyUploadGraphPass
 {
-    private static readonly BufferAccess _untouched = new(BarrierSync.None, BarrierAccess.NoAccess);
+    private static readonly BufferAccess _shadingRead = new(BarrierSync.PixelShading, BarrierAccess.ShaderResource);
 
     /// <summary>
-    /// Imports the clipmap buffer, declares it as a copy destination, and records the upload.
+    /// Imports the clipmap buffer in the pixel shader read state it starts and ends every frame in, declares it as a copy
+    /// destination, and records the upload.
     /// </summary>
     /// <returns>The graph reference of the clipmap buffer, for the passes that read it.</returns>
     public static BufferRef Add(RenderGraph graph, GpuOccupancyClipmap clipmap, OccupancyUpload upload)
     {
-        var buffer = graph.ImportBuffer("Occupancy clipmap", clipmap.Buffer, clipmap.Desc, _untouched, null);
+        var buffer = graph.ImportBuffer("Occupancy clipmap", clipmap.Buffer, clipmap.Desc, _shadingRead, _shadingRead);
         graph.AddPass(
             "Occupancy upload",
             pass => pass.CopyDest(buffer),
