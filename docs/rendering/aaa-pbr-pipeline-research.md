@@ -5,12 +5,8 @@
 > ignores SharpCraft's current shaders/pipeline — the goal is to establish the *correct*
 > target architecture before we scrap and rebuild.
 >
-> **API dimension:** §§2–11 establish the API-agnostic theory. **§12 is the OpenGL reality
-> check** — what specifically changes when the target is OpenGL 4.5 core (SharpCraft's actual
-> backend, via Silk.NET, GLSL `#version 450 core`). OpenGL keeps almost all of the theory
-> intact but breaks a handful of load-bearing assumptions (HDR display output, depth-buffer
-> layout, async streaming, the cubemap coordinate convention). Where an assumption breaks
-> mid-section, a **▶ OpenGL** callout flags it and points at §12.
+> **API dimension:** the theory here is API-agnostic. How SharpCraft implements it on Direct3D 12
+> and Vulkan is specified in [Rendering Architecture](rendering-architecture.md).
 >
 > **Units:** this document explains the architecture. [Physical Units
 > Specification](physical-units-spec.md) is normative for what the numbers mean, and owns the
@@ -64,8 +60,7 @@ floating-point depth buffer's dense exponent range near 0 with the perspective p
 compressed far range, giving near-uniform precision across the whole frustum. This needs a
 `GREATER` depth test and a far-plane clear of 0.0. It is essentially free and should be designed
 in from day one (it interacts with the projection matrix, the depth pre-pass, and any
-depth-reconstruction in screen-space passes). **▶ OpenGL:** reversed-Z is the single biggest
-OpenGL gotcha here — see §12.2.
+depth-reconstruction in screen-space passes).
 
 ---
 
@@ -106,10 +101,6 @@ light's bounding sphere/cone, and surviving light indices are packed into a glob
 that the shading pass reads via a per-cluster `(offset,count)`. With reversed-Z the depth→slice
 math must account for the flipped mapping (reconstruct linear view-Z first, don't index off the
 raw depth value).
-
-**▶ OpenGL:** clustered shading leans entirely on **compute shaders + SSBOs**, both core only in
-**GL 4.3**. SharpCraft's 4.5 target is fine, but there is no bindless-texture or descriptor-set
-equivalent in core GL, which changes how per-material data is fed to the shading pass — see §12.4.
 
 ---
 
@@ -326,9 +317,7 @@ highlights. Options, roughly in order of modern preference:
   sRGB framebuffer the GPU does this for you — don't double-encode.
 - **HDR displays:** skip the tonemap-to-SDR; instead map to the display via **PQ (HDR10)** or
   **scRGB**, in **Rec.2020** primaries, scaled to the display's nit range. This is where
-  wide-gamut color management lives. **▶ OpenGL:** this is the assumption OpenGL breaks hardest —
-  desktop GL has **no standard HDR swapchain at all** (no colorspace signaling), so HDR10
-  output in practice requires DXGI/Vulkan interop. See §12.1.
+  wide-gamut color management lives.
 
 ### 5.5 Dithering — the last step before 8-bit
 
@@ -341,9 +330,7 @@ and immediately before quantization:
 outColor += (blueNoise(gl_FragCoord.xy) - blueNoise(gl_FragCoord.xy + offset)) / 255.0;
 ```
 This trades imperceptible noise for the elimination of contouring and is mandatory for a clean
-look at 8-bit. (A true 10-bit/HDR output path mostly removes the need; 10-bit GL output is
-possible on modern drivers but the default swapchain is 8-bit — see §12.1 — so for SharpCraft
-dithering is not optional.)
+look at 8-bit. (A true 10-bit/HDR output path mostly removes the need.)
 
 ### 5.6 Bloom (HDR energy bleed)
 
@@ -405,10 +392,7 @@ shadow maps.
   clipping** (in YCoCg) to reject ghosting; bicubic history sampling; apply a **negative mip
   bias** so textures aren't over-blurred, then a light sharpen pass.
   TAA *requires* motion vectors and sub-pixel jitter to be designed in from the start — it is
-  not a bolt-on. This is the single most architecture-invasive AA choice. **▶ OpenGL:** the
-  jitter is applied by perturbing the projection matrix in clip space, which on GL must respect
-  the `[-1,1]` (or clip-control-adjusted) NDC convention and the bottom-left origin when sampling
-  the history buffer — see §12.2/§12.3.
+  not a bolt-on. This is the single most architecture-invasive AA choice.
 - **MSAA** — clean but expensive and awkward with deferred; viable with forward+.
 - **FXAA / SMAA** — cheap spatial fallback, often applied to UI or as a TAA complement.
 - **Upscalers** (DLSS/FSR/XeSS/TSR) are temporal-AA supersets and the current frontier; they
@@ -423,21 +407,15 @@ shadow maps.
   SDR; Rec.2020 for HDR output).
 - Only the final OETF/output transform converts to display encoding.
 
-**▶ OpenGL:** GL gives you sRGB conversion *for free in hardware* and it's easy to
-double-apply by accident — see §12.3. Sample albedo from `GL_SRGB8_ALPHA8` textures (auto-decode
-to linear), keep normal/roughness/metallic as `GL_RGBA8`/`GL_RG8` (linear), and let
-`GL_FRAMEBUFFER_SRGB` do the final encode — but then your tonemap shader must output *linear*, not
-sRGB, or you gamma the image twice.
-
 ---
 
 ## 11. Minimum viable AAA pipeline — recommended build order
 
 A pragmatic sequence to stand this up without boiling the ocean:
 
-0. **Device & depth foundation** — fp16 render targets, **reversed-Z + `glClipControl` (§12.2)**,
-   `GL_FRAMEBUFFER_SRGB` policy decided (§12.3), DSA + a KHR_debug callback wired up (§12.5).
-   These are cheap to set up first and *very* expensive to retrofit.
+0. **Device & depth foundation** — fp16 render targets, **reversed-Z with a `[0,1]` depth range**,
+   the sRGB encode policy decided, and a validation-layer callback wired up. These are cheap to
+   set up first and *very* expensive to retrofit.
 1. **Linear HDR core** — sRGB texture sampling, a tonemap (ACES/AgX) + sRGB output, dither
    before quantization (§5.5). *Get linear-light correctness before anything else.*
 2. **Core metallic-roughness BRDF** — GGX D + Smith-correlated V + Schlick F + Lambert diffuse,
@@ -457,125 +435,6 @@ Each step is independently shippable and visually validates the one before it.
 
 ---
 
-## 12. The OpenGL dimension — how it changes the assumptions
-
-§§2–11 are written API-agnostically, the way the reference literature (Filament, Frostbite, the
-SIGGRAPH courses) is. Almost all of it ports to OpenGL unchanged: the BRDF math, IBL, clustered
-culling, TAA, tonemapping, and color management are GLSL-portable and GPU-feature-driven, not
-API-driven. SharpCraft targets **OpenGL 4.5 core** (Silk.NET, GLSL `#version 450 core`), which is
-a *good* GL baseline — it has compute shaders, SSBOs, image load/store, Direct State Access, and
-clip control all in core. The pieces below are the assumptions that **do** change, ordered by how
-much they bite.
-
-### 12.1 HDR display output — the assumption that genuinely breaks (§5.4)
-
-This is the one place the theory simply does not hold on OpenGL. The whole "§5.4 → PQ/HDR10 or
-scRGB in Rec.2020" path **does not exist in desktop OpenGL**: there is no standard HDR swapchain
-and no `DXGI_COLOR_SPACE` equivalent — no way to tell the OS/compositor the framebuffer is PQ or
-scRGB. (Plain **10-bit** `R10G10B10A2` output is no longer the blocker it once was: it was
-historically Quadro/FirePro-only, but NVIDIA enabled 30-bit OpenGL on GeForce/TITAN with the
-431.70 Studio driver in July 2019 and AMD followed on Radeon. Extra buffer depth without
-colorspace signaling is still SDR, though — not HDR.) Practical consequences:
-
-- **SDR is the only first-class GL output.** Tonemap to `[0,1]`, encode sRGB (let
-  `GL_FRAMEBUFFER_SRGB` do it), dither to 8-bit (§5.5). Everything *upstream* (fp16 linear HDR
-  pipeline, exposure, tonemap) is unchanged and worth building — only the final display hop is
-  capped.
-- **To actually light up an HDR monitor** you must hand the final fp16 image to a different API
-  that owns the swapchain: **GL↔D3D interop** (`WGL_NV_DX_interop2` — share a DXGI flip-model
-  scRGB/HDR10 backbuffer) or render in GL and present via Vulkan. This is a real,
-  ship-it-later option, not a fantasy, but it is a separate subsystem.
-- **Decision for SharpCraft:** treat HDR10 output as out of scope for the core rebuild. Build the
-  full HDR-linear interior pipeline (it's the 95% that gives the look), output SDR sRGB+dither,
-  and leave a clean seam at the present step for a future interop path.
-
-### 12.2 Depth: NDC range & reversed-Z (§1 depth, §7 SSR/SSAO, §9 TAA)
-
-OpenGL's default clip space is **`z ∈ [-1, 1]`** (D3D/Vulkan use `[0,1]`). Naively flipping to
-reversed-Z on top of `[-1,1]` *gains nothing* — the precision you want near the far plane is
-destroyed when depth is mapped through `-1`. You must switch the convention:
-
-```c
-glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);   // core in GL 4.5 (ARB_clip_control)
-// then: reversed projection (near→1, far→0), glDepthFunc(GL_GREATER), glClearDepth(0.0)
-```
-
-Knock-on effects that touch the rest of the pipeline:
-- The projection matrix changes (custom reversed-Z perspective, infinite-far variant is popular).
-- Every screen-space pass that **reconstructs view/world position from depth** (SSAO, SSR,
-  volumetrics, contact shadows) must use the reversed mapping.
-- `GL_LOWER_LEFT` keeps GL's native bottom-left framebuffer origin (see §12.3); changing only the
-  Z range and not the origin is the usual intent.
-- Depth clamping (`GL_DEPTH_CLAMP`) is still useful to keep shadow casters from clipping the near
-  plane.
-
-For a voxel world with a multi-hundred-block view distance, this is not optional polish — it's the
-difference between clean distant geometry and z-fighting.
-
-### 12.3 Coordinate-origin & sRGB conventions (§10, IBL §4.2, §9 TAA)
-
-- **Texture origin is bottom-left** in GL (D3D is top-left). This flips: UV `v` on loaded images,
-  reads of the framebuffer/G-buffer in screen-space passes, and TAA history sampling. Pick one
-  convention and apply it consistently; most engines flip images at load and treat `(0,0)` as
-  bottom-left everywhere.
-- **`GL_FRAMEBUFFER_SRGB`** makes the GPU encode linear→sRGB on write to an sRGB-format default
-  framebuffer/attachment. Free and correct — but the #1 source of "everything looks washed out /
-  too dark" bugs is **double gamma**: tonemap shader outputting sRGB *and* the framebuffer
-  encoding again. Rule: if `GL_FRAMEBUFFER_SRGB` is on and the target is sRGB-format, your shader
-  writes **linear**.
-- **Cubemap face convention.** GL cubemaps follow the legacy RenderMan **left-handed** convention,
-  so the six faces and especially `+Y/−Y` are oriented differently than you'd expect from a
-  right-handed world. This is the classic "my IBL irradiance/prefilter map is flipped or rotated"
-  bug. Get the sampling/face-render directions right once in the IBL bake (§4.2) and verify
-  against a known HDRI.
-
-### 12.4 No bindless / no descriptor sets — feeding materials (§2 clustered, §3 materials)
-
-Core GL 4.5 has **no bindless textures** (it's the `ARB_bindless_texture` extension, well
-supported on desktop NVIDIA/AMD but not guaranteed) and no Vulkan-style descriptor sets. For a
-voxel game with many block materials this shapes the data path:
-- **Texture arrays / array-of-2D (`GL_TEXTURE_2D_ARRAY`)** are the portable answer: pack all block
-  albedo/normal/MRA into a few arrays and index by layer — perfect for uniform-size voxel tiles.
-- Per-draw/per-material constants go in **UBOs** (small, fast, `std140`) or **SSBOs** (large,
-  flexible, `std430`); clustered light lists live in SSBOs.
-- **Mind `std140` packing:** `vec3` aligns to 16 bytes and array elements pad to `vec4` — the most
-  common GL uniform bug. Prefer `std430` (SSBO) or hand-pack to `vec4` to avoid surprises. (This is
-  a likely culprit in any "uniform data is garbage" issue.)
-- **AZDO** (Approaching Zero Driver Overhead): persistent-mapped buffers (`GL_MAP_PERSISTENT_BIT`),
-  multi-draw-indirect, and instancing are how GL closes the draw-call gap with modern APIs — the
-  relevant pattern for pushing many chunks.
-
-### 12.5 Threading, state, and tooling
-
-- **Single-threaded context.** GL commands must run on the thread owning the context. Background
-  chunk meshing/streaming can build CPU-side vertex data on worker threads, but the actual buffer
-  uploads must be marshaled to the GL thread (or done through a **shared context** with its own
-  caveats). This matches SharpCraft's existing "delete GL resources on the GL thread" notes and is
-  a real constraint on the streaming design — Vulkan/D3D12's free-threaded resource creation
-  doesn't exist here.
-- **Use Direct State Access (DSA, core 4.5):** `glCreateTextures`/`glTextureStorage2D`/
-  `glNamedBufferData` etc. avoid the bind-to-edit state-machine dance, fewer bugs, cleaner code.
-- **Explicit binding points:** prefer `layout(binding=N)` in GLSL 4.2+ for samplers/UBOs/SSBOs so
-  binding is declared in-shader, not chased in C#.
-- **Debugging:** wire up a **`KHR_debug`** callback for synchronous, human-readable driver errors
-  (vastly better than polling `glGetError`), and use **RenderDoc** for frame capture. GLSL has no
-  offline bytecode at the 4.5 target (SPIR-V ingestion only entered core with GL 4.6 /
-  `ARB_gl_spirv`), so shaders compile per-driver — expect
-  **driver-specific GLSL quirks** (NVIDIA is lenient, Mesa/AMD stricter) and test across vendors.
-- **Precision qualifiers** (`highp` etc.) are no-ops on desktop GL — ignore them unless a GLES
-  path is ever added.
-
-### 12.6 What does *not* change (so you don't over-worry)
-
-The BRDF (§3), IBL split-sum + DFG LUT (§4.2/§6), analytic light units (§4.1), clustered culling
-math (§2), HDR-linear interior + exposure + tonemap (§5.1–5.3), GTAO/SSR (§7), CSM (§8), and TAA
-neighborhood-clipping (§9) are all **GPU-capability features, not API features** — they're as
-available in GL 4.5 compute/fragment shaders as in D3D12. The GL-specific work is concentrated in
-*setup and plumbing* (depth convention, sRGB/origin, output, resource binding, threading), not in
-the shading algorithms themselves.
-
----
-
 ## Sources
 
 - [Physically Based Rendering in Filament (google.github.io)](https://google.github.io/filament/Filament.md.html) — BRDF formulas, remaps, energy compensation, clear coat/aniso/cloth, defaults
@@ -591,12 +450,9 @@ the shading algorithms themselves.
 - [Cascaded Shadow Maps with Soft Shadows — Alex Tardif](https://alextardif.com/shadowmapping.html)
 - [Virtual Shadow Maps in Unreal Engine 5](https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine)
 
-**OpenGL dimension (§12) & gap-fills:**
-- [Reversed-Z in OpenGL — nlguillemot](https://nlguillemot.wordpress.com/2016/12/07/reversed-z-in-opengl/) and [Reverse Z (and why it's so awesome) — Tom Hulton-Harrop](https://tomhultonharrop.com/posts/reverse-z/) — `glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE)`, why `[-1,1]` NDC breaks naive reversed-Z
-- [How to render to HDR displays on Windows 10 — pyromuffin](https://www.pyromuffin.com/2018/07/how-to-render-to-hdr-displays-on.html) and [Programming HDR monitor support in Direct3D — asawicki](https://www.asawicki.info/news_1703_programming_hdr_monitor_support_in_direct3d) — scRGB/HDR10 swapchains live in DXGI; desktop GL has no colorspace-signaling equivalent
-- [WGL_NV_DX_interop2 spec](https://registry.khronos.org/OpenGL/extensions/NV/WGL_NV_DX_interop2.txt) — share a DXGI HDR backbuffer with a GL renderer (the GL→HDR-output escape hatch)
-- [Khronos OpenGL Wiki — Direct State Access](https://www.khronos.org/opengl/wiki/Direct_State_Access), [Interface Block / std140 & std430 layout](https://www.khronos.org/opengl/wiki/Interface_Block_(GLSL)#Memory_layout), [KHR_debug](https://www.khronos.org/opengl/wiki/Debug_Output)
-- [Approaching Zero Driver Overhead (AZDO) — Cass Everitt et al., GDC 2014](https://www.khronos.org/assets/uploads/developers/library/2014-gdc/Khronos-OpenGL-Efficiency-GDC-Mar14.pdf) — persistent-mapped buffers, MDI, instancing
+**Gap-fills:**
+- [Reverse Z (and why it's so awesome) — Tom Hulton-Harrop](https://tomhultonharrop.com/posts/reverse-z/) — reversed-Z depth precision
+- [How to render to HDR displays on Windows 10 — pyromuffin](https://www.pyromuffin.com/2018/07/how-to-render-to-hdr-displays-on.html) and [Programming HDR monitor support in Direct3D — asawicki](https://www.asawicki.info/news_1703_programming_hdr_monitor_support_in_direct3d) — scRGB/HDR10 swapchains in DXGI
 - [Improved Geometric Specular Antialiasing — Tokuyoshi & Kaplanyan (2019)](https://www.activision.com/cdn/research/Improved_Geometric_Specular_AA_2019.pdf) and [Filament §4.10 specular AA](https://google.github.io/filament/Filament.md.html#materialsystem/specularantialiasing)
 - [Next Generation Post Processing in Call of Duty: Advanced Warfare — Jorge Jimenez, SIGGRAPH 2014](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/) — dual-filter bloom + Karis average firefly suppression
 - [Moving Frostbite to PBR (Lagarde) — specular occlusion & physical light unit reference values](https://seblagarde.files.wordpress.com/2015/07/course_notes_moving_frostbite_to_pbr_v32.pdf)

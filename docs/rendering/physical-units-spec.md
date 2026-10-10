@@ -260,8 +260,10 @@ The point of the spec. Each test states a number that must come out, so correctn
 matter of opinion about a screenshot.
 
 T1, T2, T3, T7, T8, T9, and T10 are arithmetic over the lighting model and run as plain unit tests.
-T4, T5, T6, and the GPU halves of T1 and T7 run against a hidden-window OpenGL context through
-`ShaderProbe`, which compiles the shipped GLSL and reads back a floating-point pixel.
+T4, T5, T6, and the GPU halves of T1 and T7 run as GPU tests on Direct3D 12 and Vulkan through
+`GpuProbe`, which compiles probe shaders against the shipped HLSL headers and reads back
+floating-point values. They are `FurnaceTests`, `SunDiskTests`, `AutoExposureConvergenceTests`, and
+`SkyIlluminanceTests`.
 
 | ID | Test | Expected |
 |---|---|---|
@@ -287,7 +289,7 @@ Where the implementation stands against this spec, with evidence.
 
 | ID | Divergence | Location |
 |---|---|---|
-| D1 | The bloom threshold is a constant 1.0 in pre-exposed luminance. Pre-exposure normalizes the frame, so this is close to a threshold in stops, but it still drifts by the residual display gain whenever metering disagrees with the daylight model. | `PostProcessingRenderer.cs:42`, `bloom_down.frag:13` |
+| D1 | The bloom threshold is a constant 1.0 in pre-exposed luminance. Pre-exposure normalizes the frame, so this is close to a threshold in stops, but it still drifts by the residual display gain whenever metering disagrees with the daylight model. | `PostProcessSettings.cs:39`, `BloomDown.hlsl:15` |
 
 ---
 
