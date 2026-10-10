@@ -18,7 +18,7 @@ public class SwapchainImageStatesTests
 
         var initial = states.ResolveInitialState(image);
 
-        initial.Should().Be(new TextureAccess(BarrierSync.RenderTarget, BarrierAccess.NoAccess, TextureLayout.Undefined));
+        initial.Should().Be(new TextureAccess(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined));
     }
 
     [Fact]
@@ -30,7 +30,7 @@ public class SwapchainImageStatesTests
 
         var initial = states.ResolveInitialState(image);
 
-        initial.Should().Be(new TextureAccess(BarrierSync.RenderTarget, BarrierAccess.NoAccess, TextureLayout.Present));
+        initial.Should().Be(new TextureAccess(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Present));
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class SwapchainImageStatesTests
 
         var initial = states.ResolveInitialState(second);
 
-        initial.Should().Be(new TextureAccess(BarrierSync.RenderTarget, BarrierAccess.NoAccess, TextureLayout.Undefined));
+        initial.Should().Be(new TextureAccess(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined));
     }
 
     private TextureHandle NextImage() => new(_faker.Random.UInt(0, 1024), _faker.Random.UInt(1, 1024));
