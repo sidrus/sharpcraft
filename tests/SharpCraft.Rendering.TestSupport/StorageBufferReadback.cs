@@ -1,7 +1,8 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using SharpCraft.Engine.Rhi;
 
-namespace SharpCraft.Engine.Rhi.Tests.Gpu;
+namespace SharpCraft.Rendering.TestSupport;
 
 /// <summary>
 /// Reads back the <c>float4</c> values a compute probe stores into a raw storage buffer.
