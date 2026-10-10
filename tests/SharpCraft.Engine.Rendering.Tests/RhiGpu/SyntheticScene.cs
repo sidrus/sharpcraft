@@ -7,7 +7,9 @@ using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
+using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
@@ -53,18 +55,27 @@ public sealed class SyntheticScene : IDisposable
     private static readonly (int X, int Z, int Height)[] _pillars = [(4, 6, 5), (12, 10, 3), (-6, 14, 7), (20, 4, 4), (2, 24, 9)];
     private static readonly Vector3 _cameraPosition = new(8.0f, 6.0f, -14.0f);
     private static readonly Vector3 _cameraTarget = new(8.0f, 3.5f, 0.0f);
+    private static readonly Matrix4x4 _view = Matrix4x4.CreateLookAt(_cameraPosition, _cameraTarget, Vector3.UnitY);
+    private static readonly Matrix4x4 _projection = ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), (float)Width / Height, 0.1f);
+    private static readonly float _sunElevation = float.DegreesToRadians(45.0f);
+    private static readonly float _sunAzimuth = float.DegreesToRadians(30.0f);
     private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
     private static readonly TextureAccess _copySource = new(BarrierSync.Copy, BarrierAccess.CopySource, TextureLayout.CopySource);
+    private static readonly ShaderManifestEntry _captureVertex = new("graph_probe_vs", "GraphProbe.hlsl", "VSMain", ShaderStage.Vertex, []);
+    private static readonly ShaderManifestEntry _capturePixel = new("graph_probe_sample_ps", "GraphProbe.hlsl", "PSSample", ShaderStage.Pixel, []);
 
     private readonly IGpuDevice _device;
     private readonly GpuProbe _probe;
     private readonly ProbeTexture _target;
+    private readonly ProbeTexture _sceneColor;
+    private readonly PipelineHandle _capture;
     private readonly PipelineLibrary _pipelines;
     private readonly RenderGraphExecutor _executor;
     private readonly GpuBlockAtlas _atlas;
     private readonly LightClusters _clusters;
+    private readonly EnvironmentLighting _environment;
     private readonly SceneRenderer _renderer;
-    private readonly RenderContext _context;
+    private readonly List<GpuStaticMesh> _staticMeshes = [];
 
     /// <summary>
     /// Builds the world and uploads the atlas on <paramref name="device"/>.
@@ -86,15 +97,24 @@ public sealed class SyntheticScene : IDisposable
         Chunks = new GpuChunkMeshStore(device, new ChunkMeshManager(World, new BlockAtlas(atlas, blocks).ResolveUvs, NullLogger<ChunkMeshManager>.Instance));
         _pipelines = new PipelineLibrary(device, new ShaderLibrary(Path.Combine(AppContext.BaseDirectory, "Shaders"), device.Backend));
         _clusters = new LightClusters(device, _pipelines);
-        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters);
+        _environment = new EnvironmentLighting(device, _pipelines);
+        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment);
         _executor = new RenderGraphExecutor(device);
         _target = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba8Unorm, TextureUsage.RenderTarget | TextureUsage.CopySource));
-        _context = CreateContext();
+        _sceneColor = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
+        _capture = device.CreateGraphicsPipeline(
+            new GraphicsPipelineDesc(_probe.CompileShader(_captureVertex), _probe.CompileShader(_capturePixel), [Format.Rgba32Float], CullMode.None, BlendMode.Opaque),
+            _capturePixel.Name);
 
         var commands = device.BeginFrame();
         _atlas = GpuBlockAtlas.Upload(commands, device, atlas);
         device.EndFrame(commands);
     }
+
+    /// <summary>
+    /// The illuminance of the scene's sun in lux, before pre-exposure.
+    /// </summary>
+    public static float SunIlluminance => DaylightModel.DirectNormalIlluminance(_sunElevation);
 
     /// <summary>
     /// The scene's world.
@@ -107,6 +127,39 @@ public sealed class SyntheticScene : IDisposable
     public GpuChunkMeshStore Chunks { get; }
 
     /// <summary>
+    /// The graphics settings every later frame is built with.
+    /// </summary>
+    public GraphicsSettings Settings { get; } = new();
+
+    /// <summary>
+    /// The point lights every later frame culls and shades, before pre-exposure.
+    /// </summary>
+    public PointLightData[] PointLights { get; set; } = [];
+
+    /// <summary>
+    /// Uploads a static mesh in a frame of its own and draws it in every later frame. The scene releases it.
+    /// </summary>
+    /// <returns>The mesh, with no placements.</returns>
+    public GpuStaticMesh AddStaticMesh(float[] vertices, RgbaImage texture)
+    {
+        var commands = _device.BeginFrame();
+        var mesh = GpuStaticMesh.Upload(commands, _device, vertices, texture, "Test static mesh");
+        _device.EndFrame(commands);
+        _staticMeshes.Add(mesh);
+        return mesh;
+    }
+
+    /// <summary>
+    /// Returns the pixel position, from the top-left corner of the target, that a world position projects to.
+    /// </summary>
+    public static Vector2 ProjectToPixel(Vector3 world)
+    {
+        var clip = Vector4.Transform(new Vector4(world, 1.0f), _view * _projection);
+        var ndc = new Vector2(clip.X, clip.Y) / clip.W;
+        return new Vector2((ndc.X + 1.0f) * 0.5f * Width, (1.0f - ndc.Y) * 0.5f * Height);
+    }
+
+    /// <summary>
     /// Renders one frame and reads back the display-referred texels in row-major order.
     /// </summary>
     public Vector4[] RenderFrame()
@@ -114,11 +167,41 @@ public sealed class SyntheticScene : IDisposable
         var commands = _device.BeginFrame();
         var graph = new RenderGraph();
         var output = graph.ImportTexture("Output", _target.Handle, _target.Desc, _undefined, _copySource);
-        _renderer.AddPasses(graph, new SceneFrame(_context, _atlas.Materials, [.. World.GetLoadedChunks()]), output, Format.Rgba8Unorm);
+        _renderer.AddPasses(graph, CreateFrame(), output, Format.Rgba8Unorm);
         _executor.Execute(graph, commands);
         _device.EndFrame(commands);
-        _ = _target.TransitionTo(TextureState.CopySource);
-        return _probe.ReadTexture(_target, new TextureRegion(0, 0, 0, Width, Height));
+        return ReadDisplay();
+    }
+
+    /// <summary>
+    /// Renders one frame that also copies the scene color before the output transform, and reads both back.
+    /// </summary>
+    public SyntheticFrame CaptureFrame()
+    {
+        var commands = _device.BeginFrame();
+        var graph = new RenderGraph();
+        var output = graph.ImportTexture("Output", _target.Handle, _target.Desc, _undefined, _copySource);
+        var sceneColor = graph.ImportTexture("Scene color capture", _sceneColor.Handle, _sceneColor.Desc, _undefined, _copySource);
+        var targets = _renderer.AddPasses(graph, CreateFrame(), output, Format.Rgba8Unorm);
+        var passNames = graph.Describe().Passes.Select(pass => pass.Name).ToList();
+        graph.AddPass(
+            "Scene color capture",
+            pass =>
+            {
+                pass.ReadTexture(targets.Color);
+                pass.WriteColor(sceneColor, LoadOp.DontCare);
+            },
+            context =>
+            {
+                context.Commands.SetPipeline(_capture);
+                context.Commands.PushConstants(new GraphProbeConstants(Vector4.Zero, context.ResolveBindless(targets.Color).Value, 0.0f));
+                context.Commands.Draw(3, 1, 0, 0);
+            });
+        _executor.Execute(graph, commands);
+        _device.EndFrame(commands);
+        var display = ReadDisplay();
+        _ = _sceneColor.TransitionTo(TextureState.CopySource);
+        return new SyntheticFrame(display, _probe.ReadTexture(_sceneColor, new TextureRegion(0, 0, 0, Width, Height)), passNames);
     }
 
     /// <summary>
@@ -151,9 +234,17 @@ public sealed class SyntheticScene : IDisposable
         _executor.Dispose();
         Chunks.Dispose();
         _clusters.Dispose();
+        _environment.Dispose();
+        foreach (var mesh in _staticMeshes)
+        {
+            mesh.Release();
+        }
+
+        _device.Release(_capture);
         _pipelines.Dispose();
         _atlas.Release();
         _device.Release(_target.Handle);
+        _device.Release(_sceneColor.Handle);
         foreach (var chunk in World.GetLoadedChunks())
         {
             chunk.Dispose();
@@ -205,25 +296,31 @@ public sealed class SyntheticScene : IDisposable
         return new TextureData(TextureSize, TextureSize, pixels);
     }
 
-    private static RenderContext CreateContext()
+    private Vector4[] ReadDisplay()
     {
-        var elevation = float.DegreesToRadians(45.0f);
-        var azimuth = float.DegreesToRadians(30.0f);
-        var toSun = new Vector3(MathF.Cos(elevation) * MathF.Cos(azimuth), MathF.Sin(elevation), MathF.Cos(elevation) * MathF.Sin(azimuth));
+        _ = _target.TransitionTo(TextureState.CopySource);
+        return _probe.ReadTexture(_target, new TextureRegion(0, 0, 0, Width, Height));
+    }
+
+    private SceneFrame CreateFrame() => new(CreateContext(), _atlas.Materials, [.. World.GetLoadedChunks()], _staticMeshes);
+
+    private RenderContext CreateContext()
+    {
+        var toSun = new Vector3(MathF.Cos(_sunElevation) * MathF.Cos(_sunAzimuth), MathF.Sin(_sunElevation), MathF.Cos(_sunElevation) * MathF.Sin(_sunAzimuth));
 
         return RenderContextBuilder.Build(
-            view: Matrix4x4.CreateLookAt(_cameraPosition, _cameraTarget, Vector3.UnitY),
-            projection: ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), (float)Width / Height, 0.1f),
+            view: _view,
+            projection: _projection,
             cameraPosition: _cameraPosition,
             fogColor: Vector3.One,
             viewDistance: 48.0f,
             screenWidth: Width,
             screenHeight: Height,
-            sun: new DirectionalLightData(-toSun, Vector3.One, DaylightModel.DirectNormalIlluminance(elevation)),
-            pointLights: [],
+            sun: new DirectionalLightData(-toSun, Vector3.One, SunIlluminance),
+            pointLights: PointLights,
             isUnderwater: false,
             time: 0.0f,
-            settings: new GraphicsSettings(),
+            settings: Settings,
             atmosphereRayleigh: 1.0f,
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,

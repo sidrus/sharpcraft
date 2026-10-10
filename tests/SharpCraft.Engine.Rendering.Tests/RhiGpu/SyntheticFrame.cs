@@ -1,0 +1,11 @@
+using System.Numerics;
+
+namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
+
+/// <summary>
+/// One captured frame of <see cref="SyntheticScene"/>.
+/// </summary>
+/// <param name="Display">The display-referred texels in row-major order.</param>
+/// <param name="SceneColor">The pre-exposed scene radiance before the output transform, in row-major order.</param>
+/// <param name="PassNames">The names of the passes the frame's graph declared, in order.</param>
+public sealed record SyntheticFrame(Vector4[] Display, Vector4[] SceneColor, IReadOnlyList<string> PassNames);

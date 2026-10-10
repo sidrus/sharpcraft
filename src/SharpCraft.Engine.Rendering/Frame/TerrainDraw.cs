@@ -1,3 +1,7 @@
+using SharpCraft.Engine.Rendering.Graph;
+using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rendering.Meshes;
+
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
@@ -7,8 +11,14 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="Materials">The block atlas views.</param>
 /// <param name="Meshes">Every resident chunk mesh, culled against the frustum by the pass.</param>
 /// <param name="Uploads">The buffers this frame's upload pass writes, which the pass waits on.</param>
+/// <param name="Clusters">The frame's clustered light lists, which the pass reads in pixel shading.</param>
+/// <param name="ShadowMap">The sun's cascade texture array, which the pass samples in pixel shading, or null when the frame has no shadow map.</param>
+/// <param name="StaticMeshes">The static meshes drawn after the chunks with the static mesh pipeline.</param>
 public sealed record TerrainDraw(
     SceneTargets Targets,
     TerrainMaterials Materials,
     IReadOnlyCollection<GpuChunkMesh> Meshes,
-    IReadOnlyList<ChunkUploadBuffers> Uploads);
+    IReadOnlyList<ChunkUploadBuffers> Uploads,
+    ClusterLightViews Clusters,
+    TextureRef? ShadowMap,
+    IReadOnlyList<GpuStaticMesh> StaticMeshes);
