@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Shadows;
+using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Rhi;
 
 namespace SharpCraft.Engine.Rendering.Frame;
@@ -13,7 +14,6 @@ public static class FrameConstantsUpload
 {
     private const int ConstantBufferAlignment = 256;
     private const uint IblFlag = 1;
-    private const int MaxOccupancyLevels = 3;
 
     /// <summary>
     /// Writes the constants into a constant-buffer-aligned upload allocation.
@@ -91,7 +91,7 @@ public static class FrameConstantsUpload
         {
             var levels = occupancy.Levels;
             constants.OccupancyIndex = occupancy.View.Value;
-            constants.OccupancyLevelCount = (uint)Math.Min(levels.Count, MaxOccupancyLevels);
+            constants.OccupancyLevelCount = (uint)Math.Min(levels.Count, OccupancyClipmapLayout.LevelCount);
             constants.OccupancyLevel0 = levels.ElementAtOrDefault(0);
             constants.OccupancyLevel1 = levels.ElementAtOrDefault(1);
             constants.OccupancyLevel2 = levels.ElementAtOrDefault(2);

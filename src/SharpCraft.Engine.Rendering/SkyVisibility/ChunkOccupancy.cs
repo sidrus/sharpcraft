@@ -1,3 +1,5 @@
+using static SharpCraft.Engine.Rendering.SkyVisibility.OccupancyClipmapLayout;
+
 namespace SharpCraft.Engine.Rendering.SkyVisibility;
 
 /// <summary>
@@ -10,9 +12,6 @@ public sealed class ChunkOccupancy
     /// The number of mips.
     /// </summary>
     public const int MipCount = 3;
-
-    private const int Size = 16;
-    private const int Height = 256;
 
     private readonly uint[][] _mips;
 
@@ -70,16 +69,16 @@ public sealed class ChunkOccupancy
     private static uint[] ReadBlocks(IChunk chunk)
     {
         var words = new uint[CalculateWordCount(0)];
-        for (var y = 0; y < Height; y++)
+        for (var y = 0; y < WorldHeight; y++)
         {
-            for (var z = 0; z < Size; z++)
+            for (var z = 0; z < ChunkSize; z++)
             {
-                for (var x = 0; x < Size; x++)
+                for (var x = 0; x < ChunkSize; x++)
                 {
                     var block = chunk.GetBlock(x, y, z);
                     if (!block.IsAir && !block.IsTransparent)
                     {
-                        SetBit(words, (((y * Size) + z) * Size) + x);
+                        SetBit(words, (((y * ChunkSize) + z) * ChunkSize) + x);
                     }
                 }
             }
@@ -90,8 +89,8 @@ public sealed class ChunkOccupancy
 
     private static uint[] ReduceMip(uint[] finer, int mip)
     {
-        var size = Size >> mip;
-        var height = Height >> mip;
+        var size = ChunkSize >> mip;
+        var height = WorldHeight >> mip;
         var finerSize = size * 2;
         var words = new uint[CalculateWordCount(mip)];
         for (var y = 0; y < height; y++)
@@ -133,5 +132,5 @@ public sealed class ChunkOccupancy
 
     private static void SetBit(uint[] words, int bit) => words[bit >> 5] |= 1u << (bit & 31);
 
-    private static int CalculateWordCount(int mip) => (Size >> mip) * (Height >> mip) * (Size >> mip) / 32;
+    private static int CalculateWordCount(int mip) => (ChunkSize >> mip) * (WorldHeight >> mip) * (ChunkSize >> mip) / 32;
 }
