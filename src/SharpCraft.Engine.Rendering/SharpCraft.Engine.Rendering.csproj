@@ -1,12 +1,19 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
+    <PropertyGroup Label="Shaders">
+        <ShaderSourceRoot>$(MSBuildProjectDirectory)\Assets\Shaders</ShaderSourceRoot>
+        <ShaderManifest>$(ShaderSourceRoot)\shaders.json</ShaderManifest>
+        <ShaderCompilerProject>$(MSBuildProjectDirectory)\..\..\tools\SharpCraft.ShaderCompiler\SharpCraft.ShaderCompiler.csproj</ShaderCompilerProject>
+    </PropertyGroup>
+
     <ItemGroup>
         <ProjectReference Include="..\SharpCraft.Sdk\SharpCraft.Sdk.csproj" />
         <ProjectReference Include="..\SharpCraft.Engine.Rhi\SharpCraft.Engine.Rhi.csproj" />
+        <ProjectReference Include="$(ShaderCompilerProject)" ReferenceOutputAssembly="false" />
     </ItemGroup>
 
     <ItemGroup>
@@ -16,5 +23,38 @@
         <PackageReference Include="Microsoft.Extensions.Logging" />
         <PackageReference Include="StbImageSharp" />
     </ItemGroup>
+
+    <ItemGroup Label="Shaders">
+        <ShaderSource Include="$(ShaderSourceRoot)\**\*.hlsl;$(ShaderSourceRoot)\**\*.hlsli;$(ShaderManifest)" />
+        <None Remove="Assets\Shaders\shaders.json" />
+        <Content Include="Assets\Shaders\shaders.json">
+            <Link>Shaders\shaders.json</Link>
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
+    </ItemGroup>
+
+    <Target Name="ResolveShaderCompiler" DependsOnTargets="ResolveProjectReferences">
+        <PropertyGroup>
+            <ShaderOutputDirectory>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)Shaders</ShaderOutputDirectory>
+        </PropertyGroup>
+        <MSBuild Projects="$(ShaderCompilerProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="Platform;TargetFramework;RuntimeIdentifier">
+            <Output TaskParameter="TargetOutputs" ItemName="ShaderCompilerAssembly" />
+        </MSBuild>
+    </Target>
+
+    <Target Name="CompileShaders" DependsOnTargets="ResolveShaderCompiler" Inputs="@(ShaderSource);@(ShaderCompilerAssembly)" Outputs="$(ShaderOutputDirectory)\shaders.stamp" Condition="'$(DesignTimeBuild)' != 'true'">
+        <Exec Command="dotnet &quot;@(ShaderCompilerAssembly)&quot; &quot;$(ShaderManifest)&quot; &quot;$(ShaderSourceRoot)&quot; &quot;$(ShaderOutputDirectory)&quot; $(Configuration)" />
+    </Target>
+
+    <Target Name="IncludeCompiledShaders" DependsOnTargets="CompileShaders" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <ItemGroup>
+            <CompiledShader Include="$(ShaderOutputDirectory)\Dxil\*.dxil" Folder="Dxil" />
+            <CompiledShader Include="$(ShaderOutputDirectory)\Spirv\*.spv" Folder="Spirv" />
+            <Content Include="@(CompiledShader)">
+                <Link>Shaders\%(CompiledShader.Folder)\%(CompiledShader.Filename)%(CompiledShader.Extension)</Link>
+                <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            </Content>
+        </ItemGroup>
+    </Target>
 
 </Project>

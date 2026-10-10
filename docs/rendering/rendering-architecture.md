@@ -388,7 +388,7 @@ Both backends expose exactly one binding model, and every shader uses it.
   | `TrilinearClamp` | 5 | Linear minification, magnification, and mip | Clamp |
 - The frame constants buffer lives in its own Vulkan set because Vulkan forbids dynamic uniform buffers in an update-after-bind set.
 
-DXC's SPIR-V backend implements `ResourceDescriptorHeap` as one unbounded runtime array per loaded type, all aliased at the same binding, which is legal only with `VK_EXT_mutable_descriptor_type`. The build pins the heaps with `-fvk-bind-resource-heap 0 0` and `-fvk-bind-sampler-heap 1 0`. UAV counters would add a third binding, so `Append`/`Consume` buffers and `IncrementCounter` are not used, and counters are explicit atomics on a `RWByteAddressBuffer`. Buffers in the heap are always `StructuredBuffer` or `ByteAddressBuffer` (and their `RW` forms). Typed `Buffer<T>` and heap-loaded `ConstantBuffer<T>` are not used, because texel and uniform buffers are outside the mutable type list. The shader compiler reflects every SPIR-V module and fails the build on any binding outside this table. That validator is pure logic in the RHI and is unit tested.
+DXC's SPIR-V backend implements `ResourceDescriptorHeap` as one unbounded runtime array per loaded type, all aliased at the same binding, which is legal only with `VK_EXT_mutable_descriptor_type`. The build pins the heaps with `-fvk-bind-resource-heap 0 0` and `-fvk-bind-sampler-heap 1 0`. UAV counters would add a third binding, so `Append`/`Consume` buffers and `IncrementCounter` are not used, and counters are explicit atomics on a `RWByteAddressBuffer`. Buffers in the heap are always `StructuredBuffer` or `ByteAddressBuffer` (and their `RW` forms). Typed `Buffer<T>` and heap-loaded `ConstantBuffer<T>` are not used, because texel and uniform buffers are outside the mutable type list. The shader compiler reflects every SPIR-V module with SPIRV-Reflect into a `ShaderBindingLayout` and fails the build on any binding outside this table. `BindingModelValidator.Validate` in the RHI is pure logic and is unit tested. It accepts set 0 binding 0 as a sampled image, storage image, or storage buffer (DXC's aliased heap arrays), set 0 binding 1 as a sampler, set 1 binding 0 as a uniform buffer, and a push-constant block of at most 64 bytes. DXC names a UAV counter's binding `counter.var.<resource>`, which is `counter.var.ResourceDescriptorHeap` for a buffer loaded from the heap, so the validator reports any binding with the `counter.var.` prefix as a `CounterBinding` wherever it sits. Every other binding is a `StrayBinding`, and a larger push-constant block is `OversizedPushConstants` with the block's name.
 
 `VK_EXT_descriptor_heap` with DXC's `-fspv-use-descriptor-heap` is the native replacement for the emulated heap. It replaces the emulation in P12 once the Steam Deck's stable Mesa enables it by default.
 
@@ -417,10 +417,40 @@ DXC's SPIR-V backend implements `ResourceDescriptorHeap` as one unbounded runtim
 
 HLSL lives in `src/SharpCraft.Engine.Rendering/Assets/Shaders/`.
 
-- `Common/` holds shared functions, `Bindless.hlsli`, `Samplers.hlsli`, and the screen-space helpers.
+- `Common/` holds shared functions, `Bindless.hlsli`, `Samplers.hlsli`, and the screen-space helpers. `Samplers.hlsli` declares a `static const uint` per `SamplerSlot`, named `SamplerPointClamp` through `SamplerTrilinearClamp`.
 - `Shared/` holds one `.hlsli` per GPU struct. Each struct has exactly one C# mirror declared `[StructLayout(LayoutKind.Sequential, Pack = 4)]`.
 - `Passes/` holds the entry-point files.
-- `shaders.json` is the manifest. Each entry names the output, the source file, the entry point, the stage, and its defines. The runtime loads shaders by manifest name.
+- `shaders.json` is the manifest, loaded by `ShaderManifest.Load` in the RHI. The runtime loads shaders by manifest name.
+- Every header starts with `#pragma once`.
+- An `#include` resolves relative to the including file first and then against each include directory. The build passes the source root as its only include directory, so sources include shared headers as `Common/Bindless.hlsli` and `Shared/ImGuiConstants.hlsli`.
+
+```json
+{
+  "shaders": [
+    { "name": "imgui_vs", "source": "Passes/ImGui.hlsl", "entryPoint": "VSMain", "stage": "Vertex", "defines": [] }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Output name, used for the `.dxil` and `.spv` files and by `ShaderLibrary.Load`. |
+| `source` | Entry-point file relative to the source root. |
+| `entryPoint` | Entry function. |
+| `stage` | `Vertex`, `Pixel`, or `Compute`. |
+| `defines` | Required list of `NAME` or `NAME=VALUE` strings, passed to DXC as `-D`. |
+
+`Passes/ImGui.hlsl` holds `VSMain` (`imgui_vs`) and `PSMain` (`imgui_ps`). Its pass constants are `ImGuiConstants` from `Shared/ImGuiConstants.hlsli`, 28 bytes with no padding.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `Scale` | `float2` |
+| 8 | `Translate` | `float2` |
+| 16 | `VertexBufferIndex` | `uint` |
+| 20 | `VertexByteOffset` | `uint` |
+| 24 | `TextureIndex` | `uint` |
+
+The vertex shader pulls the 20-byte `ImDrawVert` (position `float2`, uv `float2`, RGBA8 color with red in the low byte) from the `ByteAddressBuffer` at `VertexBufferIndex`, at `VertexByteOffset + SV_VertexID * 20`, and outputs `position * Scale + Translate`. The pixel shader multiplies the vertex color by the `Texture2D<float4>` at `TextureIndex`, sampled with `SamplerLinearClamp`.
 
 `Bindless.hlsli` is the only file with Vulkan attributes. It keys them on `__spirv__`, which DXC defines when targeting SPIR-V, because DXIL compilation with `-WX` rejects ignored `vk::` attributes.
 
@@ -461,7 +491,26 @@ DXC validates SPIR-V with SPIRV-Tools as part of every compile, and DXIL is vali
 
 ### Offline build
 
-`SharpCraft.Engine.Rendering` runs `SharpCraft.ShaderCompiler` from an MSBuild target with `Inputs` (every `.hlsl`, `.hlsli`, the manifest, the compiler assembly) and `Outputs` (a stamp file), so unchanged shaders do not recompile. The tool compiles every manifest entry to both `Shaders/Dxil/<name>.dxil` and `Shaders/Spirv/<name>.spv`, validates the SPIR-V binding model, and reports errors in MSBuild's `file(line,col): error SC0001: message` format so a shader error fails the build at the right line. The outputs flow to the client's output directory as content.
+`SharpCraft.ShaderCompiler` is a console tool over `DxcShaderCompiler`, the `IShaderCompiler` implementation on Vortice.Dxc.
+
+```
+dotnet SharpCraft.ShaderCompiler.dll <manifest> <sourceRoot> <outputDir> <Debug|Release>
+```
+
+- It compiles every manifest entry for both targets into `<outputDir>/Dxil/<name>.dxil` and `<outputDir>/Spirv/<name>.spv`.
+- For SPIR-V it reflects the module, runs `BindingModelValidator`, and turns each violation into an error at the entry's source file.
+- `DxcDiagnosticParser` turns DXC's `path:line:col: error: message` and `warning:` lines into `ShaderDiagnostic` records. `MsBuildDiagnosticFormatter` writes each one to standard output as `file(line,col): error SC0001: message` or `file(line,col): warning SC0002: message`. A message with no location points at the entry's source file with line and column 0.
+- It writes `<outputDir>/shaders.stamp` only when every entry compiled, and exits with 1 on any error.
+
+`SharpCraft.Engine.Rendering` references the tool with `ReferenceOutputAssembly="false"` for build order. Its `CompileShaders` target has `Inputs` (every `.hlsl`, every `.hlsli`, `shaders.json`, and the compiler assembly) and `Outputs` (the stamp), so a build with no shader change skips the tool. The target runs the tool with `dotnet` into `obj/<Configuration>/net10.0/Shaders`. MSBuild reads the tool's canonical lines, so a shader error fails the build at the file and line. The generated files and the manifest are linked as content with `PreserveNewest`, so every project that references `SharpCraft.Engine.Rendering` gets them.
+
+| Output path | Contents |
+|---|---|
+| `Shaders/shaders.json` | The manifest. |
+| `Shaders/Dxil/<name>.dxil` | Signed DXIL. |
+| `Shaders/Spirv/<name>.spv` | Validated SPIR-V. |
+
+`ShaderLibrary(shaderRoot, backend)` in `SharpCraft.Engine.Rendering.Gpu` reads the manifest from that `Shaders` directory, and `Load(name)` returns the backend's bytecode with the entry's entry point. GPU probe shaders are not in the manifest. GPU tests compile them at test time through `DxcShaderCompiler`, passing the shader source root and any probe header directories as include directories.
 
 ### Debug hot reload
 
