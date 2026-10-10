@@ -58,6 +58,11 @@ internal static class VulkanFormats
             flags |= VkImageUsageFlags.TransferDst;
         }
 
+        if (usage.HasFlag(TextureUsage.DepthStencil))
+        {
+            flags |= VkImageUsageFlags.DepthStencilAttachment;
+        }
+
         return flags;
     }
 
@@ -109,6 +114,16 @@ internal static class VulkanFormats
         StoreOp.Store => VkAttachmentStoreOp.Store,
         StoreOp.DontCare => VkAttachmentStoreOp.DontCare,
         _ => throw new ArgumentOutOfRangeException(nameof(store), store, null)
+    };
+
+    /// <summary>
+    /// Returns the Vulkan compare operation for a reversed-Z depth comparison.
+    /// </summary>
+    public static VkCompareOp ToVk(DepthCompare compare) => compare switch
+    {
+        DepthCompare.Greater => VkCompareOp.Greater,
+        DepthCompare.GreaterEqual => VkCompareOp.GreaterOrEqual,
+        _ => throw new ArgumentOutOfRangeException(nameof(compare), compare, null)
     };
 
     /// <summary>

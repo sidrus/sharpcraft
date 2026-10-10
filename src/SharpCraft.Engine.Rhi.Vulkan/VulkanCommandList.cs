@@ -77,6 +77,19 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
             };
         }
 
+        var depthAttachment = new VkRenderingAttachmentInfo();
+        if (rendering.Depth is { } depth)
+        {
+            depthAttachment = new VkRenderingAttachmentInfo
+            {
+                imageView = device.Resolve(depth.Texture).AttachmentView,
+                imageLayout = VkImageLayout.DepthAttachmentOptimal,
+                loadOp = VulkanFormats.ToVk(depth.Load),
+                storeOp = VulkanFormats.ToVk(depth.Store),
+                clearValue = new VkClearValue { depthStencil = new VkClearDepthStencilValue(depth.ClearDepth, 0) }
+            };
+        }
+
         fixed (VkRenderingAttachmentInfo* attachmentsPointer = attachments)
         {
             var renderingInfo = new VkRenderingInfo
@@ -84,7 +97,8 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
                 renderArea = ToVk(rendering.Area),
                 layerCount = 1,
                 colorAttachmentCount = (uint)attachments.Length,
-                pColorAttachments = attachmentsPointer
+                pColorAttachments = attachmentsPointer,
+                pDepthAttachment = rendering.Depth is null ? null : &depthAttachment
             };
             _api.vkCmdBeginRendering(Handle, &renderingInfo);
         }

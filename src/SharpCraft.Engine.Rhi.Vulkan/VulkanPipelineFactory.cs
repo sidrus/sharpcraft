@@ -61,10 +61,12 @@ internal sealed unsafe class VulkanPipelineFactory(VkDeviceApi api, VkPipelineLa
                     dynamicStateCount = (uint)_dynamicStates.Length,
                     pDynamicStates = dynamicStatesPointer
                 };
+                var depthStencil = DescribeDepthStencil(desc.Depth);
                 var rendering = new VkPipelineRenderingCreateInfo
                 {
                     colorAttachmentCount = (uint)colorFormats.Length,
-                    pColorAttachmentFormats = colorFormatsPointer
+                    pColorAttachmentFormats = colorFormatsPointer,
+                    depthAttachmentFormat = desc.Depth is null ? VkFormat.Undefined : VulkanFormats.ToVk(desc.Depth.Format)
                 };
                 var pipelineInfo = new VkGraphicsPipelineCreateInfo
                 {
@@ -76,6 +78,7 @@ internal sealed unsafe class VulkanPipelineFactory(VkDeviceApi api, VkPipelineLa
                     pViewportState = &viewport,
                     pRasterizationState = &rasterization,
                     pMultisampleState = &multisample,
+                    pDepthStencilState = &depthStencil,
                     pColorBlendState = &colorBlend,
                     pDynamicState = &dynamicState,
                     layout = layout
@@ -131,6 +134,15 @@ internal sealed unsafe class VulkanPipelineFactory(VkDeviceApi api, VkPipelineLa
             return module;
         }
     }
+
+    private static VkPipelineDepthStencilStateCreateInfo DescribeDepthStencil(DepthTest? depth) => depth is null
+        ? new VkPipelineDepthStencilStateCreateInfo()
+        : new VkPipelineDepthStencilStateCreateInfo
+        {
+            depthTestEnable = true,
+            depthWriteEnable = depth.Write,
+            depthCompareOp = VulkanFormats.ToVk(depth.Compare)
+        };
 
     private static VkPipelineColorBlendAttachmentState DescribeBlend(BlendMode blend) => blend switch
     {
