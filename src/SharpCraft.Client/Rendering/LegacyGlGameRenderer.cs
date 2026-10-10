@@ -18,6 +18,7 @@ using Silk.NET.OpenGL.Extensions.ImGui;
 using Silk.NET.Windowing;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using GlslShaders = SharpCraft.Engine.Rendering.Shaders.Shaders;
 
 namespace SharpCraft.Client.Rendering;
 
@@ -82,7 +83,7 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
         sdk.Huds.RegisterHud(new HotbarHud(setup.Hotbar, atlas, new GuiTextureId(atlas.DiffuseTextureId), sdk.Blocks));
 
         var cache = new ChunkRenderCache(gl);
-        var mainShader = new ShaderProgram(gl, Shaders.DefaultVertex, Shaders.DefaultFragment);
+        var mainShader = new ShaderProgram(gl, GlslShaders.DefaultVertex, GlslShaders.DefaultFragment);
         _mainShader = mainShader;
         var terrainRenderer = new TerrainRenderer(gl, cache, meshManager, atlas, mainShader);
         var waterRenderer = new WaterRenderer(gl, cache, meshManager, atlas);

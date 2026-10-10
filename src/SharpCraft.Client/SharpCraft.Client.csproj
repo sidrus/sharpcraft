@@ -38,6 +38,15 @@
             ReferenceOutputAssembly="false" />
     </ItemGroup>
 
+    <ItemGroup Label="Shader hot reload" Condition="'$(Configuration)' == 'Debug'">
+        <ProjectReference Include="..\..\tools\SharpCraft.ShaderCompiler\SharpCraft.ShaderCompiler.csproj" />
+        <AssemblyMetadata Include="ShaderSourceRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\SharpCraft.Engine.Rendering\Assets\Shaders'))" />
+    </ItemGroup>
+
+    <ItemGroup Label="Shader hot reload" Condition="'$(Configuration)' != 'Debug'">
+        <Compile Remove="Shaders\**" />
+    </ItemGroup>
+
     <ItemGroup>
         <PackageReference Include="Facepunch.Steamworks" />
         <PackageReference Include="Microsoft.Extensions.Logging" />
