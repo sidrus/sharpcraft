@@ -2,7 +2,7 @@
 
 SharpCraft renders through one backend-neutral render hardware interface (RHI) with two implementations. Direct3D 12 is the primary backend on Windows. Vulkan is the permanent fallback on Windows and the only backend on Linux and Steam Deck. Both backends consume the same HLSL source, compiled by DXC to DXIL for Direct3D 12 and to SPIR-V for Vulkan.
 
-The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL, `ShaderPreprocessor`, `RenderTargets`) stays the default until both RHI backends reach parity at the end of P4. It receives no new features. At the end of P4 it is deleted along with every OpenGL package and test fixture.
+The client renders only through the RHI. The legacy OpenGL code in `SharpCraft.Engine.Rendering` (`DefaultRenderPipeline`, the raw-GL renderers, `ShaderPreprocessor`, `RenderTargets`) and the GLSL under `src/SharpCraft.Client/Assets/Shaders/` have no caller in the game and serve only the legacy tests that still read them. They receive no new features and are deleted at the end of P4 along with every OpenGL package and test fixture.
 
 ## Decisions
 
@@ -28,11 +28,10 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Depth | `D32Float` is the only depth attachment format, with no stencil. `DepthCompare` holds only the reversed-Z comparisons `Greater` and `GreaterEqual`. `DepthTest.Clamp` clamps depth instead of clipping it, for shadow casters. | Reversed-Z with an infinite far plane needs nothing else, and a stencil format has no consumer. Clamping keeps casters in front of the light's near plane in the shadow map without stretching the cascade. |
 | Pipeline caching | `PipelineLibrary` caches pipelines by a key that names manifest entries. Passes ask for their pipeline every frame instead of holding the handle. | Hot reload rebuilds pipelines in place, and a key that names shaders stays equal across a replacement. |
 | Timestamps | Each frame slot owns `TimestampQueries.Capacity` (256) timestamp queries. The graph executor times up to 128 passes per frame, and the ticks are read two frames later without a stall. | The GPU timings overlay needs per-pass times, and reading them after the frame's fence never waits on the GPU. |
-| P2 exposure | The output pass uses `ManualExposure`, a physical camera metered on a middle-gray surface under the sun's horizontal illuminance. Histogram auto-exposure replaces it in P4. | It matches the legacy renderer's manual exposure path, so differences in a side-by-side comparison with it come from the port alone. |
 | Terrain vertex pull | `terrain_vs` loads the 32-byte pos(3)/uv(2)/normal(3) vertex from a raw `ByteAddressBuffer` view of the chunk's vertex buffer. | It is the raw-load idiom the ImGui vertex pull already uses, and the P10 layout amendment changes only the shader's byte offsets. |
 | Chunk upload cap | `GpuChunkMeshStore` uploads at most 32 MB of chunk mesh data per frame, half of the 64 MB upload slice, and always at least one queued chunk. | The rest of the slice stays free for frame constants, ImGui, and texture uploads, and the queue always advances. |
 | Terrain culling | The terrain pipeline uses `CullMode.None`. | Chunk meshes keep the OpenGL counterclockwise winding while the RHI treats clockwise faces as front-facing. Depth testing hides the back faces of the closed voxel meshes until P10 rebuilds the meshes. |
-| P2 atlas filtering | Terrain samples the one-mip block atlas through `SamplerPointClamp` until P5. | It matches the legacy atlas filtering, for the same reason as P2 exposure. |
+| P2 atlas filtering | Terrain samples the one-mip block atlas through `SamplerPointClamp` until P5. | It matches the legacy atlas filtering, so differences in a side-by-side comparison with the legacy renderer come from the port alone. |
 | Readback | Readback goes through `MemoryKind.Readback` buffers, `CopyTextureToBuffer`, and the persistent span from `MapBuffer`. | One path serves GPU tests and later CPU-side queries, with no staging API. |
 | Copy row pitch | Every buffer-to-texture and texture-to-buffer copy lays rows out at `TextureCopy.RowPitch`, the row bytes rounded up to 256. | Direct3D 12 requires 256-byte row alignment. Vulkan accepts it, so one layout serves both backends and the readback helpers. |
 | Device creation | Each backend exposes `static Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)` on its device class. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. | The composition root and the GPU test fixture create devices the same way, and the RHI stays free of logging types. |
@@ -50,7 +49,7 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Static meshes | The torch and every other static mesh draw inside the terrain pass after the chunks. Its light is a point light in the cluster lists. | The torch is opaque geometry over the same color and depth targets, so a pass of its own would only add a render pass boundary. |
 | Single-channel format | `Format.R16Float` is the one single-channel format. It maps to `DXGI_FORMAT_R16_FLOAT` and `VK_FORMAT_R16_SFLOAT` and takes 2 bytes per texel. | The ambient occlusion and log-luminance targets store one value each, and a 16-bit float holds both ranges at half the bandwidth of a 32-bit channel. |
 | Blend modes | `BlendMode` is a list of named blend states, and `Transmittance` serves the volumetric composite. | `Transmittance` is the legacy composite's `glBlendFunc(GL_ONE, GL_SRC_ALPHA)`, which scales the scene by the march's transmittance in alpha and adds the in-scattered light. Each named mode maps to one fixed state per backend, and no pass needs a free-form blend description. |
-| Post-process settings | One `PostProcessSettings` class in `SharpCraft.Engine.Rendering.Pipeline` holds the HUD-editable atmosphere, volumetric, and bloom values. Each game renderer owns one instance and passes it to the HUDs as `HudContext.PostProcessing`. | The RHI renderer needs these values without a `Silk.NET.OpenGL` type, and one shared class lets `AtmosphereControlHud` edit either renderer. |
+| Post-process settings | One `PostProcessSettings` class in `SharpCraft.Engine.Rendering.Pipeline` holds the HUD-editable atmosphere, volumetric, and bloom values. `RhiGameRenderer` owns one instance and passes it to the HUDs as `HudContext.PostProcessing`. | The scene passes and `AtmosphereControlHud` share the values through one mutable instance with no `Silk.NET.OpenGL` type. |
 | Tone map and display effects | `AtmosphereControlHud` has no tone map choice and no vignette or chromatic aberration controls, and `PostProcessSettings` holds none of them. | The RHI output transform implements only the ACES Hill tone map, and the P4 ports do not include vignette or chromatic aberration. |
 | Depth prepass | The depth prepass draws the frustum-visible opaque chunk meshes with `shadow_vs` and `shadow_ps` into a transient `D32Float` texture of its own, binding a `ShadowViewConstants` allocation that holds the camera's view-projection. Its pipeline does not clamp depth. | The caster shaders already pull the position from the chunk vertex and write depth only, so a second position-only shader would duplicate them. The camera's near plane must clip geometry, because clamping would write geometry in front of it at depth 1. |
 | Antialiasing | Temporal antialiasing is the RHI renderer's only antialiasing, with no FXAA. | TAA resolves the edges over frames, so FXAA would only soften the resolved image. The legacy pipeline also skips FXAA whenever TAA is on. |
@@ -59,6 +58,14 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Post-process pyramids | The local exposure and bloom pyramids are chains of separate single-mip transient textures, one per level, each drawn by a full-screen pixel pass from the previous level. | The executor rejects color attachments at a mip other than 0, so each level must be its own texture to be rendered into, and pixel passes between separate textures need no new RHI command on either backend. |
 | Log-luminance downsample taps | `log_luminance_ps` and `log_luminance_downsample_ps` average four bilinear taps half a source texel diagonally from the destination texel's center through `SamplerLinearClamp`. | On an even source axis the taps land on the centers of the 2 by 2 source block, which is the box average `glGenerateMipmap` computes. On an odd axis the taps blend the neighboring texels in, so the footprint stays centered on the destination texel and the last row or column contributes instead of being dropped. |
 | Bloom upsample | Each upsample writes a separate "Bloom up i" texture. Its shader lerps the downsampled level i toward the 3x3 tent of the next smaller level by `BloomPyramid.CalculateUpsampleWeight`, which is the legacy constant alpha accumulated / (accumulated + 1). | `BlendMode` has no constant-alpha member, and the shader lerp needs none. A pass cannot sample the texture it renders into, so the result goes to a new texture instead of back into the downsampled level. |
+| Contact shadows | Contact shadows stay unported until P8. | P8 ports the screen-space passes together, and the P4 port list does not include them. |
+| TAA jitter scope | With TAA on, the frame constants carry the jittered view-projection, so every pass that rasterizes or reconstructs screen positions uses it. Shadow cascades, light clusters, and chunk visibility use the unjittered camera. | The sky, terrain, depth prepass, GTAO, water, volumetrics, and the resolve must agree on where each texel lies. Cascade fitting, cluster bounds, and frustum culling are not drawn to the screen, so the jitter would only move them without antialiasing anything. |
+| Frame counter | `SceneRenderer` keeps one frame counter, masked to stay non-negative when it wraps, and passes it to the TAA jitter, GTAO, and volumetrics. | One counter keeps the three per-frame sequences in step, and the passes stay free of state. |
+| Scene preset freeze | A scene preset pauses world time and freezes the player. `Game` skips the player controller's update and fixed update, so input, physics, and gravity never move the camera. | A frame-for-frame comparison across backends needs the pose and the time to stay fixed. The player can still unpause time from the atmosphere HUD. |
+| Cave preset chamber | The cave preset clears a sealed chamber of air inside a hill when it is applied. | The default world generator is a heightmap with no caves or overhangs, so no seed holds an enclosed space to stand in. |
+| Default renderer | `--renderer auto` is the default. It tries Direct3D 12 and then Vulkan on Windows, and Vulkan on Linux. | Direct3D 12 is the primary backend, and a machine whose adapter lacks a Direct3D 12 capability still starts on Vulkan. |
+| Device fallback logging | A candidate backend that cannot create a device logs a warning, and only running out of candidates logs a critical error and exits. | A failed candidate is an expected outcome on hardware without that backend, and the game still starts on the next one. |
+| Game renderer | `Game` takes `RhiGameRenderer` directly, and `AvatarLoader` takes `RhiGuiTextureStore` directly, with no interface over either. | Each has one implementation, so an interface would add a seam with nothing behind it. |
 
 ## Projects
 
@@ -74,7 +81,7 @@ References point downward only.
 | `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, Silk.NET.Maths, StbImageSharp, and Silk.NET.OpenGL until P4 | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, shader struct mirrors, and ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block atlas (`Textures/`), the shadow map and cascade math (`Shadows/`), the light clusters and photometry (`Lighting/`), the histogram auto-exposure and the local exposure pyramid (`Exposure/`), the TAA jitter and history (`Temporal/`), the IBL bake (`IBL/`), static meshes (`Meshes/`), the post-process settings (`Pipeline/PostProcessSettings`), and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
 | `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler`, `ShaderStructReflector`, `ShaderDependencyIndex`, and the console entry point the build runs. |
 | `SharpCraft.CoreMods` | Sdk | none | Base-game content. |
-| `SharpCraft.Client` | everything above | Silk.NET.Windowing, Silk.NET.Input, Facepunch.Steamworks | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
+| `SharpCraft.Client` | everything above | Silk.NET.Core, Silk.NET.Windowing.Common, Silk.NET.Input, Silk.NET.Maths, Facepunch.Steamworks, Microsoft.Extensions.Logging, Microsoft.Extensions.Logging.Console, StbImageSharp | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
 
 The backends, the shader compiler, `SharpCraft.Rendering.TestSupport`, and `SharpCraft.Engine.Rhi.Tests` carry native dependencies and build for x64 only, like the client.
 
@@ -92,35 +99,63 @@ During P1 to P4 the legacy GL code stays where it is in `SharpCraft.Engine.Rende
 
 The client accepts `--renderer`.
 
-| Value | Before P4 | After P4 |
-|---|---|---|
-| `legacy-gl` | The default. | Removed. |
-| `d3d12` | Direct3D 12 only. A failure exits with the reason. | Same. |
-| `vulkan` | Vulkan only. A failure exits with the reason. | Same. |
-| `auto` | Not offered. | The default. Windows tries Direct3D 12 and falls back to Vulkan. Linux uses Vulkan. |
+| Value | Backends tried |
+|---|---|
+| `auto`, the default | Direct3D 12 and then Vulkan on Windows, Vulkan on Linux. |
+| `d3d12` | Direct3D 12 only. Linux has no candidate. |
+| `vulkan` | Vulkan only. |
 
-`RendererArguments.Parse` in the client reads `--renderer` into a `RendererChoice` (`LegacyGl`, `D3D12`, `Vulkan`). With no flag it returns `LegacyGl`. A flag with no value or an unknown value throws `ArgumentException`, which `Program.cs` logs before exiting.
+`RendererArguments.Parse` in the client reads `--renderer` into a `RendererChoice` (`Auto`, `D3D12`, `Vulkan`). With no flag it returns `Auto`. A flag with no value or any other value throws `ArgumentException` whose message lists `auto`, `d3d12`, and `vulkan`, and `Program.cs` logs it through `ProgramLog.InvalidRendererArgument` before exiting.
 
-For `d3d12` and `vulkan`, `Program.cs` maps the choice to a `RendererRequest`, creates and initializes the window, and asks `RendererSelection.Resolve` for the backend on the current operating system. A null backend logs `RendererUnsupportedOnPlatform` and exits. Otherwise it creates the device with `GpuAdapterKind.Hardware`, validation enabled in Debug builds, and a `SilkPresentationSurface` over the window. A `GpuDeviceUnavailableException` logs its backend, reason, and missing capabilities through `ProgramLog.GpuDeviceUnavailable`, and the client shuts Steam down and exits.
-
-`RendererSelection.Resolve(RendererRequest, OSPlatform)` in `SharpCraft.Engine.Rhi` is a pure function from the requested backend and the operating system to the backend to create, and it is unit tested.
+`RendererSelection.Resolve(RendererRequest, OSPlatform)` in `SharpCraft.Engine.Rhi` is a pure function from the request and the operating system to the ordered list of backends to try, and `RendererSelectionTests` cover every request on both platforms.
 
 | Request | Windows | Linux |
 |---|---|---|
-| `RendererRequest.D3D12` | `D3D12` | null |
-| `RendererRequest.Vulkan` | `Vulkan` | `Vulkan` |
+| `RendererRequest.Auto` | `[D3D12, Vulkan]` | `[Vulkan]` |
+| `RendererRequest.D3D12` | `[D3D12]` | `[]` |
+| `RendererRequest.Vulkan` | `[Vulkan]` | `[Vulkan]` |
 
-At the P4 cutover `RendererRequest.Auto` joins and selection returns an ordered candidate list, `[D3D12, Vulkan]` on Windows and `[Vulkan]` on Linux. The composition root then logs each failed candidate and tries the next one.
+`Program.cs` creates the window with `GraphicsAPI.None`, initializes it, maps the choice to a `RendererRequest`, and resolves the candidates for the current operating system. An empty list logs `ProgramLog.RendererUnsupportedOnPlatform`. Otherwise it tries each candidate in order with `GpuAdapterKind.Hardware`, validation enabled in Debug builds, and a `SilkPresentationSurface` over the window, and the first device created is the game's device. A candidate that throws `GpuDeviceUnavailableException` logs its backend, reason, and missing capabilities through `ProgramLog.GpuDeviceUnavailable` as a warning, and the next candidate is tried. A failed creation disposes every native object it created, so the next backend starts from the bare window. When no candidate creates a device, `ProgramLog.NoGpuDeviceAvailable` logs the request and the backends tried. In both failure cases the client shuts Steam down and exits.
 
-### Game renderer seam
+### Scene presets
 
-Until P4 the client has two game renderers behind `IGameRenderer`, the legacy GL one (`LegacyGlGameRenderer`) and the RHI one. The seam is deleted with the GL renderer, because one implementation no longer earns an interface.
+The client accepts `--scene noon|dawn|night|cave|underwater`, a debug option that fixes the world seed, the time of day, and the camera pose so that both backends can be compared frame for frame. It combines with any `--renderer` value.
 
-`Program.cs` builds a `GameSession` (window, world, SDK, mod loader), constructs the renderer from it, and hands both to `Game`. `Game` owns the renderer and disposes it.
+`SceneArguments.Parse` in the client reads `--scene` into a `ScenePreset` from `ScenePresets.All`, or returns null with no flag. A flag with no value or an unknown name throws `ArgumentException` listing the valid names, which `Program.cs` logs through `ProgramLog.InvalidSceneArgument` before exiting.
 
-| Member | Purpose |
+`ScenePreset(Name, Seed, Hour, Position, Yaw, Pitch)` holds the preset. `Position` is the player entity's position, with the camera 1.6 above it. `Yaw` is in degrees with 0 facing north (-Z) and 90 facing east (+X), as `LocalPlayerController` measures it. `Pitch` is the `FirstPersonCamera` pitch in degrees, positive upward. The optional `ClearedRegion` is an `Aabb` with integer corners and an exclusive maximum whose blocks are set to air when the preset is applied.
+
+Every preset uses seed 42, the seed the client uses without a preset, and faces east, where the sun rises.
+
+| Name | Hour | Position | Yaw | Pitch | View |
+|---|---|---|---|---|---|
+| `noon` | 12:00 | (-23.5, 80, 0.5) | 90 | -15 | From the grass of a hill at y 79, down the slope to a lake that spans x 4 to 50 at z 0, its far shore, and the sky, under the overhead sun. |
+| `dawn` | 5:30 | (-23.5, 80, 0.5) | 90 | -15 | The same view in twilight before sunrise, with the brightest sky ahead. |
+| `night` | 22:00 | (-23.5, 80, 0.5) | 90 | -15 | The same view at night. |
+| `cave` | 12:00 | (-54.5, 64, 0.5) | 90 | -10 | From the west end of a sealed chamber, along its 12-block length to the far wall. `ClearedRegion` is (-56, 64, -4) to (-44, 69, 5), 12 by 5 by 9 blocks of stone under at least 8 blocks of rock, so no sky is visible. |
+| `underwater` | 12:00 | (14.5, 58, 0.5) | 90 | 0 | From 3.4 blocks below the lake's surface at y 63, over a bed at y 54 that falls to y 50 ahead, with the underside of the surface above. |
+
+The Dawn and Night hours match the atmosphere HUD's Dawn and Night buttons. The poses come from the default generator's seed 42 heightmap within 64 blocks of the origin. The lake east of the origin is 12 blocks deep at its center, and the hill west of it is high enough to hold a 5-block chamber under 8 blocks of rock.
+
+With a preset, `Program.cs` generates the world with the preset's seed around the preset's position and passes the preset to `Game`. Without one it generates seed 42 around the origin and passes null. `Game` applies a preset on load.
+
+1. Spawn the player entity at `Position` with the rotation `LocalPlayerController` applies for `Yaw`, a rotation of `-Yaw` degrees about +Y, and set the camera's `Pitch`. The entity's previous position and rotation equal the spawn pose, so interpolation never moves the camera.
+2. Call `WorldTime.SetHour(Hour)` and pause world time.
+3. Set every block in `ClearedRegion` to air.
+
+World streaming follows the player entity's position, so it stays centered on the preset's position. The top Decisions table holds the freeze and the cave chamber.
+
+`WorldTime.SetHour(hour)` sets `Time` so that the clock reads that hour, with 6 AM at the sun angle π. The atmosphere HUD's time buttons call it.
+
+`SceneArgumentsTests` in `tests/SharpCraft.Client.Tests` check that each of the five names returns the preset with that `Name`, that an absent flag returns null, and that a missing or unknown value throws `ArgumentException`. `WorldTimeTests` in `tests/SharpCraft.Engine.Tests/Universe` check that `SetHour` with a Faker hour and minute, at any hour and at hours before 6 AM, under a Faker `DayDurationInMinutes`, gives a `FormattedTime` of that hour and minute and a `NormalizedTime` of the hours since 6 AM over 24.
+
+### Game and its renderer
+
+`Program.cs` builds a `GameSession` (window, world, SDK, mod loader), constructs a `RhiGameRenderer` from the session and the created device, and hands both to `Game` with the scene preset or null. `Game` owns the renderer and disposes it.
+
+| `RhiGameRenderer` member | Purpose |
 |---|---|
-| `Load(GameRendererSetup)` | Creates every GPU resource. The legacy renderer also creates its GL context here, while the RHI renderer receives its device from `Program.cs`. The setup carries the input context (for the ImGui backend), the `HudManager`, and the `Hotbar`. The renderer registers `HotbarHud`, because the hotbar draws from the renderer's atlas texture. |
+| `Load(GameRendererSetup)` | Creates every GPU resource on the device it received from `Program.cs`. The setup carries the input context (for the ImGui backend), the `HudManager`, and the `Hotbar`. The renderer registers `HotbarHud`, because the hotbar draws from the renderer's atlas texture. |
 | `Render(GameFrame)` | Draws one frame. `GameFrame` carries the camera, the interpolation alpha between the last two fixed steps, the frame delta time, and the game-owned part of the `HudContext`. |
 | `Resize(Vector2D<int>)` | Adapts to the framebuffer size that `Game` receives from `IWindow.FramebufferResize`. |
 | `PlaceTorch(Vector3)` | Adds a torch model at a base position. |
@@ -128,15 +163,13 @@ Until P4 the client has two game renderers behind `IGameRenderer`, the legacy GL
 | `PendingChunkMeshes` | The chunk count waiting for a mesh build or upload, shown in diagnostics. |
 | `Dispose()` | Releases every GPU resource and the device. |
 
-`Game` owns the window events, input, the player and camera, the fixed-step loop, the lifecycle manager, HUD update, world streaming, `WorldTime` and `Sun`, torch light registration and the torch count, mod re-registration and chunk re-marking on reload, and diagnostics. It references no `Silk.NET.OpenGL` type.
+`Game` owns the window events, input, the player and camera, the scene preset, the fixed-step loop, the lifecycle manager, HUD update, world streaming, `WorldTime` and `Sun`, torch light registration and the torch count, mod re-registration and chunk re-marking on reload, and diagnostics.
 
-A renderer owns the graphics device and context, ImGui frame begin and end, VSync from `GraphicsSettings` applied at the start of each frame, the avatar texture upload (`AvatarLoader`), the block atlas, chunk meshing and upload, every pass and resource, the torch model, and resize. Each frame it adds what it owns to the `HudContext` (`MeshManager`, `PostProcessing`, `Avatar`) and calls `HudManager.Draw` inside its own ImGui frame, so every HUD draws exactly once per frame after the scene. `PostProcessing` is the renderer's own `PostProcessSettings`.
-
-`LegacyGlGameRenderer.Render` applies VSync, copies the post-process settings into its `PostProcessingRenderer`, builds the render context, sets the clear color, runs `DefaultRenderPipeline.Execute`, uploads the avatar, begins the ImGui frame, draws the HUDs, and renders ImGui, in that order. The copy sets `ScatteringG` from `MieG`, `DensityMultiplier` from `VolumetricDensity`, and `ExtinctionMultiplier` from `VolumetricExtinction`. Every other value goes to the property of the same name.
+The renderer owns the graphics device, ImGui frame begin and end, VSync from `GraphicsSettings` applied at the start of each frame, the avatar texture upload (`AvatarLoader`), the block atlas, chunk meshing and upload, every pass and resource, the torch model, and resize. Each frame it adds what it owns to the `HudContext` (`MeshManager`, `PostProcessing`, `Avatar`) and calls `HudManager.Draw` inside its own ImGui frame, so every HUD draws exactly once per frame after the scene. `PostProcessing` is the renderer's own `PostProcessSettings`.
 
 ### Render context
 
-`GameRenderContextBuilder(World, ISharpCraftSdk)` builds a frame's `RenderContext` for both renderers. `Build(GameFrame, screenSize)` takes the camera position from `FirstPersonCamera.GetInterpolatedPosition` at the frame's alpha, or `ICamera.Position` for any other camera. The camera is underwater when the block containing that position is a fluid.
+`GameRenderContextBuilder(World, ISharpCraftSdk)` builds a frame's `RenderContext`. `Build(GameFrame, screenSize)` takes the camera position from `FirstPersonCamera.GetInterpolatedPosition` at the frame's alpha, or `ICamera.Position` for any other camera. The camera is underwater when the block containing that position is a fluid.
 
 | Field | Value |
 |---|---|
@@ -145,7 +178,7 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 | Camera | The screen size sets the camera's screen width and height and the projection's aspect ratio. |
 | Atmosphere | The default (1, 1, 1, 0.8). |
 
-`LegacyGlGameRenderer` passes the window size and `RhiGameRenderer` passes the framebuffer size. Both replace the atmosphere with `PostProcessSettings.Atmosphere`, the (`RayleighScale`, `MieScale`, `OzoneScale`, `MieG`) of the settings that `AtmosphereControlHud` edits.
+`RhiGameRenderer` passes the framebuffer size and replaces the atmosphere with `PostProcessSettings.Atmosphere`, the (`RayleighScale`, `MieScale`, `OzoneScale`, `MieG`) of the settings that `AtmosphereControlHud` edits.
 
 ### Post-process settings
 
@@ -164,7 +197,7 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 | `BloomThreshold` | 1 | The bloom prefilter threshold |
 | `BloomMaxLuminance` | 4 | The bloom prefilter's luminance ceiling |
 
-`AtmosphereControlHud` draws while the HUD context carries both `Lighting.WorldTime` and `PostProcessing`, so it runs under both renderers. Its sections are Time of Day, Atmospheric Scattering with the Earth, Mars, Hazy, and Clear presets, Volumetrics, and Bloom.
+`AtmosphereControlHud` draws while the HUD context carries both `Lighting.WorldTime` and `PostProcessing`. Its sections are Time of Day, Atmospheric Scattering with the Earth, Mars, Hazy, and Clear presets, Volumetrics, and Bloom.
 
 ### RHI game renderer
 
@@ -174,7 +207,7 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 2. Create a `ShaderLibrary` over the client's compiled `Shaders` directory, create and select the ImGui context with the default font, build `ImGuiRenderer` over the swapchain format, and subscribe `ImGuiInputBridge`.
 3. Start the Steam avatar load through `AvatarLoader` over `RhiGuiTextureStore`.
 4. Pack the registered block textures with `AtlasPacker`, and in one frame of its own upload the block content and the torch, a `GpuStaticMesh` from `TorchModel.BuildMesh()` and `TorchModel.BuildTexture()` as an `RgbaImage`. An empty texture registry throws `InvalidOperationException`, because the scene cannot draw terrain without an atlas.
-5. Create the `PipelineLibrary` over the same `ShaderLibrary`, the `ChunkMeshManager`, the `GpuChunkMeshStore`, the `LightClusters` and the `EnvironmentLighting` over the pipeline library, the `ShadowMap`, the `SceneRenderer`, and the `RenderGraphExecutor`.
+5. Create the `PipelineLibrary` over the same `ShaderLibrary`, the `ChunkMeshManager`, the `GpuChunkMeshStore`, the `LightClusters` and the `EnvironmentLighting` over the pipeline library, the `ShadowMap`, the `TemporalHistory`, the `HistogramExposure` over the pipeline library, the `SceneRenderer`, and the `RenderGraphExecutor`.
 6. Register `GpuTimingsHud` over the executor's `LastTimings`.
 7. In Debug, create `ShaderHotReloader` for the device's backend with `ShaderSourceRoot.Read()` and start it.
 
@@ -190,7 +223,7 @@ The `ChunkMeshManager`'s UV resolver reads `Uvs` from the current content on eve
 4. `AcquireNextImage`.
 5. Build a new `RenderGraph` and import the swapchain image as "Swapchain" with the swapchain's size and format, `RenderTarget` usage, the initial state from `SwapchainImageStates`, and the final state `SwapchainImageStates.Presented`.
 6. Build the render context through `GameRenderContextBuilder` at the framebuffer size, with the atmosphere from the renderer's `PostProcessSettings`.
-7. `SceneRenderer.AddPasses` with the context, the atlas materials, the world's loaded chunks, the torch as the only static mesh, and the swapchain image as the output in the swapchain format. This adds the scene passes in the order Scene renderer lists.
+7. `SceneRenderer.AddPasses` with the context, the atlas materials, the world's loaded chunks, the torch as the only static mesh, the frame's delta time, the renderer's `PostProcessSettings`, and the swapchain image as the output in the swapchain format. This adds the scene passes in the order Scene renderer lists.
 8. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, and `ImGui.Render`. The HUD context carries the chunk mesh manager as `MeshManager`, the renderer's `PostProcessSettings` as `PostProcessing`, and the avatar.
 9. Add the "ImGui" pass, which writes the swapchain image with `LoadOp.Load` and records `ImGuiRenderer.Render` with the frame's draw data.
 10. `RenderGraphExecutor.Execute`, `EndFrame`, and `Present`.
@@ -203,15 +236,15 @@ The ImGui pass writes the imported swapchain image, so it always survives cullin
 
 `Resize` passes the size to `ISwapchain.Resize`. The swapchain image import takes the swapchain's size after `AcquireNextImage`, and the scene's transient color and depth targets take the camera's screen size. A new size changes their descriptors, so the transient pool creates targets at the new size and destroys the old ones after three idle frames.
 
-`Dispose` stops the Debug hot reloader first, so no compile hands bytecode to the library afterward, then waits for the device to idle. It then disposes or releases, in order, the executor with its pooled transients, the chunk store, the light clusters, the environment lighting, the shadow map, the torch mesh, the block content's atlas and GUI texture, the pipeline library, the avatar, the ImGui renderer and input bridge, the ImGui context, the swapchain, and the device. Every release before the device's disposal goes through the release queue.
+`Dispose` stops the Debug hot reloader first, so no compile hands bytecode to the library afterward, then waits for the device to idle. It then disposes or releases, in order, the executor with its pooled transients, the chunk store, the light clusters, the environment lighting, the shadow map, the TAA history, the histogram exposure, the torch mesh, the block content's atlas and GUI texture, the pipeline library, the avatar, the ImGui renderer and input bridge, the ImGui context, the swapchain, and the device. Every release before the device's disposal goes through the release queue.
 
 ### GUI textures
 
-HUDs draw images through `GuiTextureId`, and `IGuiTextureStore` in the client uploads an `RgbaImage` into one and releases it. `GlGuiTextureStore` creates a GL texture with linear filtering and clamped edges and wraps its name. `RhiGuiTextureStore` uploads through `TextureUploader`, wraps the sampled view's `BindlessIndex`, and releases the view and the texture through `IGpuDevice.Release`. It records into the command list in its `Commands` property, which the renderer sets for the duration of each frame, and throws `InvalidOperationException` when no frame is open. `AvatarLoader` depends only on `IGuiTextureStore`, so each renderer hands it its own store.
+HUDs draw images through `GuiTextureId`, and `RhiGuiTextureStore` in the client uploads an `RgbaImage` into one and releases it. It uploads through `TextureUploader`, wraps the sampled view's `BindlessIndex`, and releases the view and the texture through `IGpuDevice.Release`. It records into the command list in its `Commands` property, which the renderer sets for the duration of each frame, and throws `InvalidOperationException` when no frame is open. The renderer hands its store to `AvatarLoader`, which uploads the Steam avatar through it.
 
 ## Window and presentation
 
-Every RHI backend creates its Silk.NET window with `GraphicsAPI.None` and the same size, title, VSync, and unlimited update and frame rates as the legacy window. Silk's GLFW backend sets `GLFW_NO_API` for both `None` and `Vulkan`, and exposes `IVkSurface` either way.
+`Program.cs` creates one Silk.NET window with `GraphicsAPI.None` for every backend, at 1920 by 1080 with the title SharpCraft, VSync off, and unlimited update and frame rates. Silk's GLFW backend sets `GLFW_NO_API` for both `None` and `Vulkan`, and exposes `IVkSurface` either way.
 
 The native handles exist only once the window is initialized, so `Program.cs` calls `IWindow.Initialize` before creating the device. Initialization raises `Load`, which fires before `Game` subscribes to it, so `Game.Run` calls its load step itself when the window is already initialized. `IWindow.Run` then skips initialization because the window reports it is done.
 
@@ -799,7 +832,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 600 | `ClusterCountsIndex` | `uint` |
 | 604 | `ClusterIndicesIndex` | `uint` |
 
-`SunDirection` is the direction sunlight travels, as `DirectionalLightData.Direction`. `SunIlluminance` is pre-exposed lux, so the terrain's sun radiance is `SunColor * SunIlluminance`, matching the legacy `dirLight.color`. The members from offset 256 carry every frame-wide lighting resource, because a pass's push constants hold at most 64 bytes and `TerrainConstants` already uses 56. The shadow matrices are the reversed-depth cascades from `ShadowCascades.ComputeReversedDepth`, and the `float4` members hold one value per cascade. `CascadeCount` 0 means the frame has no shadow map and receivers are fully lit. Bit 0 of `LightingFlags` means the IBL maps are valid and enabled. The cluster members are the views from `ClusterLightViews`, read as Clustered lights describes.
+`SunDirection` is the direction sunlight travels, as `DirectionalLightData.Direction`. `SunIlluminance` is pre-exposed lux, so the terrain's sun radiance is `SunColor * SunIlluminance`, matching the legacy `dirLight.color`. The members from offset 256 carry every frame-wide lighting resource, because a pass's push constants hold at most 64 bytes and `TerrainConstants` already uses 60. The shadow matrices are the reversed-depth cascades from `ShadowCascades.ComputeReversedDepth`, and the `float4` members hold one value per cascade. `CascadeCount` 0 means the frame has no shadow map and receivers are fully lit. Bit 0 of `LightingFlags` means the IBL maps are valid and enabled. The cluster members are the views from `ClusterLightViews`, read as Clustered lights describes.
 
 `SkyConstants`, 44 bytes, pass constants of `sky_ps`.
 
@@ -828,7 +861,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 
 `Elevation` is the sine of the elevation. `Size` is the billboard's half extent at distance 100, `100 * tan(SunAngularRadiusRadians)`.
 
-`TerrainConstants`, 56 bytes, pass constants of `terrain_vs` and `terrain_ps`.
+`TerrainConstants`, 60 bytes, pass constants of `terrain_vs` and `terrain_ps`.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -844,10 +877,11 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 44 | `AmbientOcclusionStrength` | `float` |
 | 48 | `MetallicStrength` | `float` |
 | 52 | `RoughnessStrength` | `float` |
+| 56 | `ScreenOcclusionIndex` | `uint` |
 
-`MaterialFlags` enables the normal map with bit 0, the ambient occlusion map with bit 1, the metallic map with bit 2, and the roughness map with bit 3.
+`MaterialFlags` enables the normal map with bit 0, the ambient occlusion map with bit 1, the metallic map with bit 2, the roughness map with bit 3, and the screen-space ambient occlusion with bit 4.
 
-`OutputConstants`, 24 bytes, pass constants of `output_ps`.
+`OutputConstants`, 52 bytes, pass constants of `output_ps`.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -856,6 +890,15 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 8 | `Underwater` | `uint` |
 | 12 | `Time` | `float` |
 | 16 | `InverseScreenSize` | `float2` |
+| 24 | `ExposureIndex` | `uint` |
+| 28 | `BloomIndex` | `uint` |
+| 32 | `BloomStrength` | `float` |
+| 36 | `LocalRegionIndex` | `uint` |
+| 40 | `LocalFrameIndex` | `uint` |
+| 44 | `LocalStrength` | `float` |
+| 48 | `Flags` | `uint` |
+
+`Flags` enables the bloom composite with bit 0 and local exposure with bit 1.
 
 `ShadowCasterConstants`, 16 bytes, pass constants of `shadow_vs`.
 
@@ -1069,8 +1112,8 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 - `terrain_ps` samples the albedo and every enabled material map through `SamplerPointClamp` and discards alpha below 0.1. The atlas albedo texture uses an sRGB format, so sampling decodes it and the shader applies no conversion. It then sums three terms, as legacy `terrain.frag` does.
   - The sun through `CalcPbrLighting`. When `CascadeCount` is above 0, `SelectShadowCascade` picks the first cascade whose `CascadeSplits` entry exceeds the view depth, or the last one. The receiver moves `CascadeSplits[layer] * 0.0016` along the shading normal, is transformed by that cascade's shadow matrix, and the sun term is scaled by `1 - CalcShadowCsm` on the `Texture2DArray<float>` at `ShadowMapIndex` with the cascade's `PenumbraScales` and `DepthRanges` entries and `ShadowMapTexelSize`. With `CascadeCount` 0 the sun is unshadowed.
   - The clustered point lights. The cluster is `ClusterIndex` of `SV_Position.xy`, the view-space Z from `View`, and `ScreenSize`. The count comes from the raw buffer at `ClusterCountsIndex` and each index from the one at `ClusterIndicesIndex`, and each light loads through `LoadPointLight` at `ClusterLightsIndex` and `ClusterLightsByteOffset` and adds `CalcPbrLighting` with `PointLightRadiance`.
-  - The ambient, `EvaluateIbl` with the interpolated normal as the geometric normal when bit 0 of `LightingFlags` is set, and otherwise the legacy non-IBL fallback.
-- `output_ps` samples the scene with `SamplerPointClamp` through `SampleLevel`, multiplies by `Exposure`, applies the underwater tint and wobble when `Underwater` is nonzero, sanitizes, tone maps with ACES Hill, applies the piecewise sRGB OETF, and adds the TPDF dither at `SV_Position.xy`.
+  - The ambient, `EvaluateIbl` with the interpolated normal as the geometric normal when bit 0 of `LightingFlags` is set, and otherwise the legacy non-IBL fallback. When bit 4 of `MaterialFlags` is set, the ambient is multiplied by the `Texture2D<float>` at `ScreenOcclusionIndex`, loaded at `SV_Position.xy`.
+- `output_ps` composites in the legacy `compositeSceneHDR` order. It samples the scene with `SamplerPointClamp` through `SampleLevel`, at the wobbled uv when `Underwater` is nonzero. With bit 0 of `Flags` it lerps the scene toward the bloom, sampled with `SamplerLinearClamp`, by `BloomStrength`. The exposure is `LoadExposure(ExposureIndex)` times `Exposure`. With bit 1 of `Flags` it multiplies the exposure by `CalculateLocalExposureGain` of the region level's `SampleBaseLayer`, the frame level's single texel, and the log2 of the luminance after the bloom, at least 1e-4, with `LocalStrength`. It then multiplies the scene by the exposure, applies the underwater tint, sanitizes, tone maps with ACES Hill, applies the piecewise sRGB OETF, and adds the TPDF dither at `SV_Position.xy`.
 - `shadow_vs` and `shadow_ps` render the casters into one cascade layer, as Shadow caster pass describes.
 - `static_mesh_vs` and `static_mesh_ps` draw the torch and every other static mesh, as Static meshes describes.
 - `cluster_cull_cs` fills the per-cluster light lists, as Clustered lights describes.
@@ -1091,9 +1134,9 @@ The passes port the legacy GLSL in `src/SharpCraft.Client/Assets/Shaders/` one t
 | `skybox.frag`'s `computeSunDisk`, the unused sky uniforms `atmosphereRayleighScale`, `atmosphereMieScale`, and `atmosphereOzoneScale`, and `ComputeSkyColor`'s transmittance output are not ported. | The legacy sky never uses them. The sun pass draws the disk. |
 | `computeOpticalDepth`, `phaseCornetteShank`, `getMultipleScattering`, `getTwilightPhase`, `getTwilightFactor`, `computeAerialPerspective`, `H_OZONE`, and `DEFAULT_MIE_G` are not ported. | No legacy pass or probe uses them. |
 | `GeometrySchlickGGX` and `GeometrySmith` are not ported in `Brdf.hlsli`. `fresnelSchlickRoughness`, `computeSpecularAO`, and `EvaluateIBL` live in `Common/Ibl.hlsli` with the DFG bake's `GeometrySmithIbl`, as described under Image-based lighting. The direct-lighting `GeometrySchlickGGX` and `GeometrySmith` live in `Water.hlsl`. | Only the IBL bake, IBL evaluation, and water use them. |
-| Terrain has no contact shadows and does not read the ambient occlusion. | Contact shadows arrive with the screen-space passes in P8, and `SceneRenderer` adds neither the depth prepass nor the GTAO pass. |
+| Terrain has no contact shadows. | Contact shadows arrive with the screen-space passes in P8. |
 | `terrain_ps` reads the tangent basis as two interpolants and combines them with the normal instead of a `mat3` interpolant. | The result is identical, and two `float3` interpolants keep the signature simple on both backends. |
-| `output_ps` has no FXAA, bloom, local exposure, auto-exposure, vignette, chromatic aberration, or AgX and Reinhard tone maps. | The output pass ports the manual physical-camera exposure and the ACES Hill path only. |
+| `output_ps` has no FXAA, vignette, chromatic aberration, or AgX and Reinhard tone maps. | TAA replaces FXAA, and the output pass ports the ACES Hill path only, as the Tone map and display effects decision describes. |
 | The NaN test uses `isnan` rather than `color == color`. | DXC may fold a self-comparison under its default floating-point rules, while `isnan` compiles to a dedicated instruction on both targets. |
 | The underwater wobble converts the top-left uv to the legacy bottom-up uv, applies the legacy offsets, and converts back. | The wobble then displaces the same screen positions as the legacy renderer. |
 | The dither hashes `SV_Position.xy` with a top-left origin. | The noise pattern is mirrored vertically against the legacy one and has the same statistics. |
@@ -1443,27 +1486,41 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 
 ## Scene renderer
 
-`SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. `clusters` is the `LightClusters` that culls the frame's point lights, `environment` is the `EnvironmentLighting` that bakes the IBL maps, and `shadowMap` is the `ShadowMap` the sun's cascades render into. The caller creates and disposes all three. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size. `AddPasses` returns the `SceneTargets`, so a caller can add passes that read the scene color or depth after the scene, as the GPU tests do to read back the scene radiance.
+`SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap, history, exposure)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. `clusters` is the `LightClusters` that culls the frame's point lights, `environment` is the `EnvironmentLighting` that bakes the IBL maps, `shadowMap` is the `ShadowMap` the sun's cascades render into, `history` is the `TemporalHistory` the TAA resolve reads and writes, and `exposure` is the `HistogramExposure` that meters the scene. The caller creates and disposes all five. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size. `AddPasses` returns the `SceneTargets`, so a caller can add passes that read the scene color or depth after the scene, as the GPU tests do to read back the scene radiance. The returned color is the scene before the TAA resolve.
 
 | Decision | Reason |
 |---|---|
 | The IBL bake is a side-effect pass of its own at the start of the graph, with no resource uses, and calls `EnvironmentLighting.Record` from its execute lambda. | The bake records its own barriers and owns its textures, as Image-based lighting describes, so the graph only has to order it before the shading passes. Declaration order does that, and `MarkSideEffects` keeps the pass from being culled. |
 | The frame constants always carry the IBL maps, and `FrameConstantsUpload` sets the IBL flag whenever `Effects.UseIbl` is set. | `AddPasses` runs before any lambda, so no bake has been recorded when the first frame is declared. The bake pass is added every frame and runs before the terrain in the same command list, and `IblBakeSchedule.FindBakeDirection` returns a direction on its first call, so `Record` bakes on the first frame and the maps are valid in every frame that reads them. `IblBakeScheduleTests` cover the first-call bake. |
 | The terrain and water passes read the shadow map through an optional graph reference, null in a frame without sun shadows. | Both shaders take every shadow input from the frame constants, and `CascadeCount` 0 leaves the sun unshadowed, so a frame without shadows needs no other change. |
+| The depth prepass writes its view constants through `ShadowMap.WriteViewConstants` with the jittered view-projection. | The prepass draws with the caster pipeline's `ShadowViewConstants`, and the shadow map already holds the device that allocates them. The jittered matrix puts the prepass depth on the same texels as the terrain that reads the occlusion. |
+| Each optional pass is added under the legacy renderer's condition, and a pass that is not added leaves its reader's optional input null. | The terrain, output, and resolve read their optional inputs through null graph references and flag bits, as the shadow map already is, so a disabled effect costs no pass and no barrier. |
 
 | Type | Contents |
 |---|---|
-| `SceneFrame(Context, Materials, LoadedChunks, StaticMeshes)` | One frame's `RenderContext`, the atlas views, the world's loaded chunks, and the `GpuStaticMesh` list drawn in the terrain pass. |
+| `SceneFrame(Context, Materials, LoadedChunks, StaticMeshes, DeltaSeconds, PostProcessing)` | One frame's `RenderContext`, the atlas views, the world's loaded chunks, the `GpuStaticMesh` list drawn in the terrain pass, the seconds since the previous frame, which pace the exposure adaptation, and the `PostProcessSettings` the volumetrics and bloom draw with. |
 | `ScenePass(Graph, Pipelines, FrameConstants, Context)` | What every scene pass reads, which is the graph, the `PipelineLibrary`, the frame constants allocation, and the render context. |
 | `SceneTargets(Color, Depth)` | The `Rgba16Float` scene color and the `D32Float` depth. |
-| `TerrainDraw(Targets, Materials, Meshes, Uploads, Clusters, ShadowMap, StaticMeshes)` | The terrain pass's targets, atlas views, resident chunk meshes, this frame's uploaded buffers, the `ClusterLightViews` it reads, the graph reference of the cascade texture array or null, and the static meshes. |
+| `TerrainDraw(Targets, Materials, Meshes, Uploads, Clusters, ShadowMap, StaticMeshes, AmbientOcclusion)` | The terrain pass's targets, atlas views, resident chunk meshes, this frame's uploaded buffers, the `ClusterLightViews` it reads, the graph reference of the cascade texture array or null, the static meshes, and the graph reference of the GTAO occlusion or null. |
 | `ShadowDraw(Map, Cascades, Meshes, Uploads)` | The shadow passes' inputs, described in Shadow graph pass. |
+| `DepthPrepassDraw(Meshes, Uploads, ViewConstants)` | The depth prepass's inputs, described in Ambient occlusion. |
+| `GtaoDraw(Depth, FrameIndex)` | The GTAO pass's inputs, described in Ambient occlusion. |
 | `WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap)` | The water pass's inputs, described in the Water section's Graph passes. |
-| `OutputDraw(SceneColor, Target, TargetFormat)` | The scene color the output pass reads and the display target it writes. |
+| `VolumetricDraw(Targets, ShadowMap, Density, Extinction, Intensity, Samples, FrameIndex)` | The volumetric passes' inputs, described in Volumetrics. |
+| `TaaDraw(SceneColor, SceneDepth, History, ViewProjection)` | The resolve's inputs, described in TAA graph pass. |
+| `ExposureFrame(SceneColor, Width, Height, MinEv100, MaxEv100, InversePreExposure, TimeCoefficient)` | The metering passes' inputs, described in Auto-exposure. |
+| `BloomDraw(Source, Width, Height, Threshold, MaxLuminance)` | The bloom pyramid's inputs, described in Bloom. |
+| `OutputDraw(SceneColor, Target, TargetFormat, Exposure, Bloom, BloomStrength, LocalExposure)` | The resolved scene color the output pass reads, the display target it writes and its format, the `ExposureViews` of the adapted gain, the bloom result or null, the lerp weight toward the bloom, and the `LocalExposureLevels` or null. |
 | `ChunkUploadBuffers(Vertices, Indices)` | The graph references of one uploaded chunk mesh's buffers. |
 | `FrameLighting(Shadows, Ibl, Clusters)` | The frame-wide lighting resources `FrameConstantsUpload` writes into the frame constants, described in Frame and pass constants. |
 
-`AddPasses` first adds the IBL bake pass with `IblBakeInputs.FromContext(context)`. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. `SunShadowCascades.Compute(context)` returns the cascades from `ShadowCascades.ComputeReversedDepth` with the camera and the sun's direction, or null when the context has no sun or the sun's illuminance is at most 0. `AddPasses` writes the frame constants through `FrameConstantsUpload.Write` with `FrameLighting(shadows, ibl, clusterViews)`, where `shadows` is `ShadowLighting(cascades, shadowMap.View)` or null, and `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, and `PrefilterMipCount`. With cascades it adds the shadow passes through `ShadowGraphPass.Add` over a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`, the same snapshot the terrain draws. It then adds the sky, the terrain with the frame's static meshes, the sun, the water through `WaterGraphPass.Add` with `GpuChunkMeshStore.WaterMeshes`, and the output. The terrain and water passes take the shadow map reference `ShadowGraphPass.Add` returned, or null. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`. `SunShadowCascadesTests` cover the frame without a sun and the sun without light.
+`AddPasses` takes the frame counter's value for this frame and advances it. With `Effects.UseTaa` it jitters the camera's projection through `TemporalJitter.Apply` with `TemporalJitter.CalculateOffset(frameIndex, width, height)`, and the drawn view-projection is the camera's `View` times that projection. Without TAA the drawn view-projection is the unjittered one.
+
+`AddPasses` first adds the IBL bake pass with `IblBakeInputs.FromContext(context)`. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and unjittered `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. `SunShadowCascades.Compute(context)` returns the cascades from `ShadowCascades.ComputeReversedDepth` with the camera and the sun's direction, or null when the context has no sun or the sun's illuminance is at most 0. `AddPasses` creates the frame constants through `FrameConstantsUpload.Create` with `FrameLighting(shadows, ibl, clusterViews)` and the drawn view-projection, where `shadows` is `ShadowLighting(cascades, shadowMap.View)` or null, and `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, and `PrefilterMipCount`, and writes them through `FrameConstantsUpload.Write`. With cascades it adds the shadow passes through `ShadowGraphPass.Add` over a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`, the same snapshot the terrain and depth prepass draw.
+
+With `Effects.UseSsao` it adds the depth prepass with the view constants from `ShadowMap.WriteViewConstants` of the drawn view-projection, and the GTAO pass over the prepass depth with the frame index. It then adds the sky, the terrain with the frame's static meshes and the occlusion or null, the sun, and the water through `WaterGraphPass.Add` with `GpuChunkMeshStore.WaterMeshes`. When `PostProcessing.VolumetricEnabled` is set and `VolumetricIntensity` is above 0, it adds the volumetrics with the settings' density, extinction, intensity, and samples and the frame index. With `Effects.UseTaa` it adds the TAA resolve over the scene color and depth with the history and the drawn view-projection, and the resolved texture replaces the scene color for every later pass.
+
+It adds the auto-exposure passes through `HistogramExposure.AddPasses` with the resolved color, the camera's screen size, `Exposure.MinEv100` and `MaxEv100`, `1 / Lighting.PreExposure`, and `ExposureAdaptation.CalculateTimeCoefficient(DeltaSeconds, Exposure.AutoExposureSpeed)`. When `Exposure.LocalExposureStrength` is above 0 it adds the local exposure pyramid over the resolved color. With `Effects.UseBloom` and `PostProcessing.BloomIntensity` above 0 it adds the bloom pyramid over the resolved color with `BloomThreshold` and `BloomMaxLuminance`. Last it adds the output with the exposure views, the bloom or null with `BloomIntensity` as its strength, and the local exposure levels or null. The terrain, water, and volumetric passes take the shadow map reference `ShadowGraphPass.Add` returned, or null. Every drawing pass that reads the frame binds the frame constants with `SetConstantBuffer` after `SetPipeline`. `SunShadowCascadesTests` cover the frame without a sun and the sun without light.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
@@ -1471,13 +1528,19 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 | Chunk upload | Imports every buffer `PrepareUploads` returned, with no access and no stages as the initial state and a null final state, and declares each `CopyDest`. | none | `ChunkUpload.Record` for each upload. |
 | Light clusters | Imports the cluster count and index buffers and declares `WriteBuffer` on both, as described in LightClusters. | `cluster_cull_cs` | 54 thread groups with `ClusterCullConstants`. |
 | Shadow cascade 0 to 3 | As Shadow graph pass describes, only in a frame with sun shadows. | `shadow_vs`, `shadow_ps`, depth-only | Every resident opaque mesh into the cascade's layer. |
-| Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` and `ShaderResource` usage, because the water pass samples it). `WriteColor` with `Clear` to (0, 0, 0, 1) and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`. |
-| Terrain | `ReadBuffer` at `VertexShading` on each uploaded vertex buffer and `ReadIndexBuffer` on each uploaded index buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` at `PixelShading` on `ShadowMap` when it is set, then `WriteColor` and `WriteDepth` with `Load`. | `terrain_vs`, `terrain_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, Greater, true)`, then `static_mesh_vs`, `static_mesh_ps` with the same target, cull, blend, and depth state | Per visible chunk, `TerrainConstants`, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. Then the static mesh pipeline, the frame constants again, and `GpuStaticMesh.Record` for each static mesh. |
+| Depth prepass and GTAO | As Ambient occlusion describes, only with `Effects.UseSsao`. | `shadow_vs`, `shadow_ps`, depth-only, then `fullscreen_vs`, `gtao_ps` | Every resident opaque mesh into the prepass depth, then the occlusion. |
+| Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` and `ShaderResource` usage, because the water, volumetric, and resolve passes sample it). `WriteColor` with `Clear` to (0, 0, 0, 1) and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`. |
+| Terrain | `ReadBuffer` at `VertexShading` on each uploaded vertex buffer and `ReadIndexBuffer` on each uploaded index buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` at `PixelShading` on `ShadowMap` and on `AmbientOcclusion` when each is set, then `WriteColor` and `WriteDepth` with `Load`. | `terrain_vs`, `terrain_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, Greater, true)`, then `static_mesh_vs`, `static_mesh_ps` with the same target, cull, blend, and depth state | Per visible chunk, `TerrainConstants`, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. Then the static mesh pipeline, the frame constants again, and `GpuStaticMesh.Record` for each static mesh. |
 | Sun | `WriteColor` with `Load` and `ReadDepth`. | `sun_vs`, `sun_ps`, `CullMode.None`, `AlphaBlend`, `DepthTest(D32Float, GreaterEqual, false)` | Six billboard vertices with `SunConstants`, or nothing when `SunDiskConstants.Compute` returns null. |
 | Opaque snapshot and Water | As the Water section's Graph passes describes, only when a water mesh is in the frustum. The snapshot needs `Effects.UseSsr`. | `fullscreen_vs`, `copy_ps`, then `water_vs`, `water_ps` | The scene color copy, then every visible water mesh. |
-| Output | `ReadTexture` on the scene color and `WriteColor` on the output with `DontCare`. | `fullscreen_vs`, `output_ps`, the output format, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `OutputConstants`. |
+| Volumetric march and Volumetric composite | As Volumetrics describes, only when the volumetrics are enabled with an intensity above 0. | `fullscreen_vs`, `volumetric_march_ps`, then `fullscreen_vs`, `volumetric_composite_ps` | The half-resolution in-scatter, then its composite into the scene color. |
+| TAA resolve | As TAA graph pass describes, only with `Effects.UseTaa`. | `fullscreen_vs`, `taa_resolve_ps` | The resolved scene into the history's write texture. |
+| Exposure histogram and Exposure average | As Auto-exposure describes. | `exposure_histogram_cs`, then `exposure_average_cs` | The histogram of the resolved color, then the adapted gain. |
+| Log luminance and Log luminance level 1 to n | As Local exposure describes, only with a local exposure strength above 0. | `fullscreen_vs`, `log_luminance_ps`, then `log_luminance_downsample_ps` | The log-luminance pyramid of the resolved color. |
+| Bloom down 0 to n and Bloom up n - 1 to 0 | As Bloom describes, only with `Effects.UseBloom` and a bloom intensity above 0. | `fullscreen_vs`, `bloom_down_ps`, then `bloom_up_ps` | The bloom pyramid of the resolved color. |
+| Output | `ReadTexture` on the resolved color, `ReadBuffer` at `PixelShading` on the exposure buffer, `ReadTexture` on the bloom result and on both local exposure levels when each is set, and `WriteColor` on the output with `DontCare`. | `fullscreen_vs`, `output_ps`, the output format, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `OutputConstants`. |
 
-The terrain's buffer reads tie the upload pass to the terrain pass, so the upload pass survives culling whenever it uploads anything, and the compiler places the `CopyDest` to `ShaderResource` and `IndexBuffer` barriers between them. An edited chunk's new buffers are copied and drawn in the same frame, and the replaced buffers stay alive through the release queue until that frame's fence passes. A frame therefore draws either the whole old mesh or the whole new mesh of a chunk, never a mix of the two. Chunks without an upload this frame are not imported, because their buffers are already in their read state from the frame that uploaded them. The light clusters pass writes imported buffers that the terrain pass reads, so the compiler places the barrier from the cull's writes to the terrain's pixel-shader reads between them. The shadow passes read the same uploaded buffers as the terrain and write the imported shadow map, which the terrain and water passes read, so the compiler moves every layer from `DepthStencilWrite` to `ShaderResource` in one barrier before the terrain.
+The terrain's buffer reads tie the upload pass to the terrain pass, so the upload pass survives culling whenever it uploads anything, and the compiler places the `CopyDest` to `ShaderResource` and `IndexBuffer` barriers between them. An edited chunk's new buffers are copied and drawn in the same frame, and the replaced buffers stay alive through the release queue until that frame's fence passes. A frame therefore draws either the whole old mesh or the whole new mesh of a chunk, never a mix of the two. Chunks without an upload this frame are not imported, because their buffers are already in their read state from the frame that uploaded them. The light clusters pass writes imported buffers that the terrain pass reads, so the compiler places the barrier from the cull's writes to the terrain's pixel-shader reads between them. The shadow passes read the same uploaded buffers as the terrain and write the imported shadow map, which the terrain, water, and volumetric passes read, so the compiler moves every layer from `DepthStencilWrite` to `ShaderResource` in one barrier before the terrain. The terrain's read of the occlusion places the barrier from the GTAO write before the terrain. The resolve, metering, local exposure, bloom, and output passes declare their reads of the scene color, the resolved color, the exposure buffer, the bloom, and the local exposure levels, so the compiler places a barrier between each writer and its first reader and none between passes that only read.
 
 The passes run in declaration order.
 
@@ -1485,19 +1548,23 @@ The passes run in declaration order.
 2. Chunk upload.
 3. Light clusters.
 4. Shadow cascades 0 to 3, in a frame with sun shadows.
-5. Sky.
-6. Terrain, with the static meshes after the chunks.
-7. Sun.
-8. Opaque snapshot, with SSR and a visible water mesh.
-9. Water, with a visible water mesh.
-10. Output.
-11. ImGui, added by the caller in the game.
-
-`SceneRenderer` adds none of the passes that Ambient occlusion, Volumetrics, Temporal antialiasing, Auto-exposure, Local exposure, and Bloom describe, and the output pass reads the scene color directly. Their GPU tests add them to graphs of their own.
+5. Depth prepass and GTAO, with SSAO.
+6. Sky.
+7. Terrain, with the static meshes after the chunks.
+8. Sun.
+9. Opaque snapshot, with SSR and a visible water mesh.
+10. Water, with a visible water mesh.
+11. Volumetric march and Volumetric composite, with the volumetrics enabled and an intensity above 0.
+12. TAA resolve, with TAA.
+13. Exposure histogram and Exposure average.
+14. Log luminance and its levels, with a local exposure strength above 0.
+15. Bloom down and Bloom up, with bloom and a bloom intensity above 0.
+16. Output.
+17. ImGui, added by the caller in the game.
 
 ### Frame and pass constants
 
-`FrameConstantsUpload.Write(device, context, lighting)` writes `FrameConstantsUpload.Create(context, lighting)` into a 608-byte upload allocation aligned to 256. `ViewProjection` is the unjittered `Camera.ViewProjection`, because `SceneRenderer` does not jitter the projection. `SunDirection`, `SunColor`, and `SunIlluminance` come from the pre-exposed sun. A context without a sun gets a straight-down direction, a white color, and 0 lux, which matches the legacy sky's fallback.
+`FrameConstantsUpload.Create(context, lighting, viewProjection)` fills the frame constants, and `FrameConstantsUpload.Write(device, constants)` writes them into a 608-byte upload allocation aligned to 256. `ViewProjection` is the given view-projection and `InverseViewProjection` its inverse, which `SceneRenderer` jitters with TAA on. `SunDirection`, `SunColor`, and `SunIlluminance` come from the pre-exposed sun. A context without a sun gets a straight-down direction, a white color, and 0 lux, which matches the legacy sky's fallback.
 
 `FrameLighting(Shadows, Ibl, Clusters)` in `SharpCraft.Engine.Rendering.Frame` carries the frame-wide lighting resources, each null when the frame lacks it. `ShadowLighting(Cascades, Map)` holds a `ShadowCascades.Result` and the cascade array's sampled view. `IblMaps(Irradiance, Prefilter, Dfg, PrefilterMipCount)` holds the three sampled views and the prefiltered cube's mip count. `Clusters` is the `ClusterLightViews` that `LightClusters.AddPass` returns. `Create` fills the lighting members by these rules, and every member a rule does not set stays 0.
 
@@ -1505,14 +1572,12 @@ The passes run in declaration order.
 - With `Ibl` and `Effects.UseIbl`, `LightingFlags` sets bit 0, the three IBL indices take the views, and `PrefilterMaxMip` is `PrefilterMipCount - 1`. Either one missing leaves the flag and the indices at 0, so the shading passes test one bit.
 - With `Clusters`, the four cluster members take the light list's view and byte offset and the count and index SRVs.
 
-`Create` is public rather than internal, because `SharpCraft.Engine.Rendering` grants no `InternalsVisibleTo`, and it matches the other tested pure frame functions, `SunDiskConstants.Compute` and `ChunkVisibility.SelectVisible`. `FrameConstantsUploadTests` cover only its decisions, which are a frame without shadows leaving receivers fully lit and the IBL flag with the maps and the effect, without the effect, and without the maps.
+`Create` is public rather than internal, because `SharpCraft.Engine.Rendering` grants no `InternalsVisibleTo`, and it matches the other tested pure frame functions, `SunDiskConstants.Compute` and `ChunkVisibility.SelectVisible`. `FrameConstantsUploadTests` cover only its decisions, which are a frame without shadows leaving receivers fully lit, the IBL flag with the maps and the effect, without the effect, and without the maps, and a jittered view-projection written with its inverse.
 
 - `SkyConstants` follow `SkyboxRenderer`. `MoonDirection` is the negated sun direction, `MoonColor` is (0.5, 0.6, 1.0), and `MoonLuminance` and `NightSkyLuminance` are `Photometry.FullMoonLuminance` and `Photometry.NightSkyLuminance` times the pre-exposure. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `MieG` is `AtmosphereSettings.MieG` and `Samples` is 16, the legacy `atmosphereSamples` default.
-- `TerrainConstants` take the chunk's `Origin`, its vertex view, the five atlas views, and the `PbrSettings` toggles and strengths. `MaterialFlags` sets bit 0 for `UseNormalMap`, bit 1 for `UseAoMap`, bit 2 for `UseMetallicMap`, and bit 3 for `UseRoughnessMap`.
+- `TerrainConstants` take the chunk's `Origin`, its vertex view, the five atlas views, and the `PbrSettings` toggles and strengths. `MaterialFlags` sets bit 0 for `UseNormalMap`, bit 1 for `UseAoMap`, bit 2 for `UseMetallicMap`, and bit 3 for `UseRoughnessMap`. With an occlusion texture it sets bit 4, and `ScreenOcclusionIndex` is the occlusion's view, resolved in the execute lambda.
 - `SunDiskConstants.Compute(sun)` returns null exactly where the legacy `SunRenderer` returns early, which is no sun, an illuminance of 0 or less, or a sun more than 0.03 below the horizon in the sine of its elevation. Otherwise `ToSun` is the normalized negated direction, `Elevation` is its Y component, `ElevationFade` rises linearly from 0 at -0.03 to 1 at the horizon, `Luminance` is `Photometry.SunDiskLuminance` of the pre-exposed illuminance capped at `Photometry.HalfPrecisionSceneCeiling`, and `Size` is `100 * tan(SunAngularRadiusRadians)`.
-- `OutputConstants.Exposure` is `ManualExposure.Compute(Sun.ElevationOf(sunDirection), PreExposure, ExposureSettings.Exposure)`, with the exposure setting as the compensation. `Underwater` is 1 when `IsUnderwater` is set, `Time` is `RenderContext.Time`, and `InverseScreenSize` is the reciprocal of the camera's screen size.
-
-`ManualExposure.Compute(sunElevationRadians, preExposure, compensation)` in `SharpCraft.Engine.Rendering.Lighting` meters a middle-gray Lambertian surface under `DaylightModel.HorizontalIlluminance`, converts that luminance to exposure through `PhysicalCamera.ExposureFromAverageLuminance`, scales by `compensation`, and divides out the shading-time `preExposure`. Middle-gray ground therefore displays at 1/9.6 (0.104) at every sun elevation, day and night. The EV100 clamp in `PhysicalCamera` never engages through this path, because the 0.05 lx night floor meters at EV100 -5.45, above `MinEv100` (-6), and overhead sun at about 116,000 lx meters near EV100 15.7, below `MaxEv100` (17).
+- `OutputConstants.Exposure` is `ExposureSettings.Exposure`, the compensation that multiplies the adapted gain. `Underwater` is 1 when `IsUnderwater` is set, `Time` is `RenderContext.Time`, and `InverseScreenSize` is the reciprocal of the camera's screen size. `ExposureIndex` is the exposure buffer's raw SRV, `BloomStrength` is `PostProcessSettings.BloomIntensity`, and `LocalStrength` is `ExposureSettings.LocalExposureStrength`. `Flags` sets bit 0 with a bloom result and bit 1 with local exposure levels, and `BloomIndex`, `LocalRegionIndex`, and `LocalFrameIndex` are their views, resolved in the execute lambda, or 0 without them.
 
 ### Visibility
 
@@ -1520,22 +1585,28 @@ The passes run in declaration order.
 
 ### Scene tests
 
-`SyntheticScene` builds every frame's context from its `Settings` (`GraphicsSettings`), `PointLights`, and `SunElevationDegrees` (45 by default), all settable between frames. It owns a `ShadowMap` for its `SceneRenderer`, and its registry holds a `Transparent | Fluid` block, `SyntheticScene.Water`, that tests place to build water. `AddStaticMesh(vertices, texture)` uploads a `GpuStaticMesh` in a frame of its own, draws it in every later frame, and releases it with the scene. `CaptureFrame()` renders a frame that also copies the scene color through `GraphProbe.hlsl`'s `PSSample` into an `Rgba32Float` target, and returns a `SyntheticFrame(Display, SceneColor, PassNames)` with the names of the passes `AddPasses` declared. `ProjectToPixel(world)` returns the top-left pixel position of a world position under the scene's camera, `ToSun` is the unit direction toward the sun, and `SunIlluminance` is the sun's lux before pre-exposure.
+`SyntheticScene` builds every frame's context from its `Settings` (`GraphicsSettings`), `PostProcessing` (`PostProcessSettings`), `PointLights`, `SunElevationDegrees` (45 by default), `UseTaa`, and `UseBloom`, all settable between frames. `UseTaa` and `UseBloom` set `Effects.UseTaa` and `Effects.UseBloom` and are on by default, so a default frame adds every post-processing pass. Every frame advances 0.25 seconds. It owns a `ShadowMap`, a `TemporalHistory`, and a `HistogramExposure` for its `SceneRenderer`, and its registry holds a `Transparent | Fluid` block, `SyntheticScene.Water`, that tests place to build water. `AddStaticMesh(vertices, texture)` uploads a `GpuStaticMesh` in a frame of its own, draws it in every later frame, and releases it with the scene. `CaptureFrame()` renders a frame that also copies the scene color before the TAA resolve through `GraphProbe.hlsl`'s `PSSample` into an `Rgba32Float` target, and returns a `SyntheticFrame(Display, SceneColor, PassNames)` with the names of the passes `AddPasses` declared. `ProjectToPixel(world)` returns the top-left pixel position of a world position under the scene's camera, `ToSun` is the unit direction toward the sun, and `SunIlluminance` is the sun's lux before pre-exposure.
+
+`MakeFramesRepeatable()` turns off TAA and the volumetrics and sets `AutoExposureSpeed` to 1000, which makes the time coefficient exactly 1, so the exposure adapts fully within each frame. Two frames of the same scene then display the same image. The TAA history and the volumetric dither change every frame, and the volumetric in-scatter reaches sky rays at the synthetic scene's height, so any test that compares frames calls it first. `RenderUntilConverged()` renders until the chunks are meshed and then until consecutive displays differ by at most 1/255 in every channel, with a 30 second timeout, and returns the last frame.
 
 The scene test classes in `RhiGpu` run on both backends.
 
 | Test class | Proves | Tolerance |
 |---|---|---|
 | `SceneShadowTests` | With an 8-block stone pillar placed 8 meters in front of the camera and the sun at 30, 45, and 70 degrees, the mean scene luminance within 1 pixel of the ground 1.6 meters from the pillar's center away from the sun is less than half that of the ground mirrored across the camera's X, which lies at the same distance in open sun, and the graph declares "Shadow cascade 0" to "Shadow cascade 3". | 2 times |
-| `SceneWaterTests` | A 5 by 4 block water pool placed on the ground in front of the camera changes the display texels within 3 pixels of its center by a mean largest-channel difference above 0.02 against the same scene without it, leaves one resident water mesh, adds the "Opaque snapshot" and "Water" passes, and keeps every scene color texel finite. | 0.02 |
+| `SceneWaterTests` | With repeatable frames, a 5 by 4 block water pool placed on the ground in front of the camera changes the display texels within 3 pixels of its center by a mean largest-channel difference above 0.02 against the same scene without it, leaves one resident water mesh, adds the "Opaque snapshot" and "Water" passes, and keeps every scene color texel finite. | 0.02 |
+| `ScenePostProcessingTests` | A default frame declares the depth prepass, GTAO, sky, terrain, volumetric, TAA resolve, exposure, log luminance, bloom, and output passes in that order, with the level counts of `LocalExposurePyramid.CalculateLevelSizes` and `BloomPyramid.CalculateLevelSizes`. Turning off SSAO, the volumetrics, the volumetric intensity, TAA, the local exposure strength, bloom, or the bloom intensity drops exactly that effect's passes and keeps another effect's. | exact |
+| `SceneExposureTests` | With TAA and the volumetrics off, once the exposure has converged, the mean display channel within 4 pixels of open ground at (8, 1, -9) lies between the display values `output_ps` gives middle gray one stop darker and one stop brighter, through `OutputTransformProbe`. | 1 stop |
+
+`SceneExposureTests` meters the ground top, which is a uniform middle-gray texture (sRGB 118) with no shading. The histogram is center-weighted and includes the brighter horizon sky, so the ground displays about 0.6 stop below middle gray, at 0.157 against the 0.236 of middle gray, inside the measured bounds of 0.127 to 0.396 on hardware devices and on WARP and lavapipe. One stop holds that offset with margin and fails an exposure that is off by more than a stop. The exposure buffer's seed gain of 1 displays the ground at 0.190, inside the bounds, so the test does not detect metering that never adapts from the seed.
 
 `SceneLightingTests` covers these cases.
 
 | Case | Proves | Tolerance |
 |---|---|---|
-| Point light | A white light at a Faker position 0.3 above the ground, with four times the sun's illuminance, a range of 2, and attenuation (1, 0, 1), raises the mean display luminance of the texels within 2 pixels of the ground under it more than 1.5 times, and leaves every texel more than 40 pixels away unchanged. | 1/255 for the far texels |
+| Point light | With repeatable frames, a white light at a Faker position 0.3 above the ground, with four times the sun's illuminance, a range of 2, and attenuation (1, 0, 1), raises the mean display luminance of the texels within 2 pixels of the ground under it more than 1.5 times, and leaves every scene color texel more than 40 pixels away unchanged. The far texels compare scene color, because the light raises the metered average, which lowers the exposure of the whole display. | 1e-3 per channel for the far texels |
 | IBL | With `UseIbl` on, the mean scene luminance on two pillar faces that face away from the sun, so only the ambient lights them, differs by more than 5% from the fallback ambient, and every scene color texel is finite. | 5% |
-| Static mesh | A 1 by 1 quad with a white 1 by 1 texture sampled at v = 1, placed at a Faker position on the ground, displays brighter at its center than every texel of the lower half of the frame without it, and the graph declares the same passes with and without it. | none |
+| Static mesh | With repeatable frames, a 1 by 1 quad with a white 1 by 1 texture sampled at v = 1, placed at a Faker position on the ground, displays brighter at its center than every texel of the lower half of the frame without it, and the graph declares the same passes with and without it. | none |
 
 ### Static meshes
 
@@ -1875,7 +1946,6 @@ The top Decisions table holds the depth prepass's shaders and depth state.
 | The view position goes through `InverseViewProjection` and `View` instead of `invProjection`. | The push constants have no room for an inverse projection, as the decisions above describe. The result is the same view position. |
 | The uvs have a top-left origin, so the second neighbor on the Y axis is the row below. | The normal's sign flips with the axis, and the camera-facing flip restores it, so the normal is unchanged. |
 | The hash reads `SV_Position.xy` with a top-left origin. | The rotation pattern is mirrored vertically against the legacy one and has the same statistics. |
-| The positions come from the frame constants' unjittered view-projection, where the legacy pass uses the jittered projection. | `FrameConstantsUpload` writes the unjittered `Camera.ViewProjection`, as Frame and pass constants describes. |
 | The pass constants carry `DepthIndex`, and the texel size comes from the camera's screen size. | The bindless model replaces the `depthTexture` sampler uniform. |
 
 ### Ambient occlusion graph passes
@@ -2324,7 +2394,8 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `ProbeRenderTarget(probe, ProbeTargetSize)` | A render target of the given size and format. `Draw(pipeline, constants)` clears it to `ClearColor`, draws vertices 0 to 2 in one frame, and reads every texel back in row-major order. |
 | `SkyProbe(device)` | Runs `CSRadiance` and `CSIlluminance` for a `SkySun(ToSun, Illuminance)` with a Mie asymmetry of 0.8. `SkySun.AtElevation` puts the sun in the XY plane. |
 | `BackendTheoryData.CrossWith(values)` | Theory rows for every backend and value, for ported theories that already had a data column. |
-| `SyntheticScene` | A fixed world from the real `World`, `Chunk`, and `BlockRegistry` types. It holds three by three chunks, a ground layer at Y 0 with a grass top and dirt sides, and five stone pillars, with an atlas of three 4 by 4 textures packed by `AtlasPacker`. The camera sits at (8, 6, -14) looking at (8, 3.5, 0) with a 70 degree reversed-Z infinite projection, and the sun stands at 30 degrees azimuth and `SunElevationDegrees` elevation, 45 by default. It renders through `SceneRenderer` into a 160 by 96 `Rgba8Unorm` target. `RenderUntilMeshed` renders frames until two consecutive frames find no dirty chunk and no pending mesh, and returns the second. |
+| `SyntheticScene` | A fixed world from the real `World`, `Chunk`, and `BlockRegistry` types. It holds three by three chunks, a ground layer at Y 0 with a uniform middle-gray top and dirt sides, and five stone pillars, with an atlas of three 4 by 4 textures packed by `AtlasPacker`. The camera sits at (8, 6, -14) looking at (8, 3.5, 0) with a 70 degree reversed-Z infinite projection, and the sun stands at 30 degrees azimuth and `SunElevationDegrees` elevation, 45 by default. It renders through `SceneRenderer` into a 160 by 96 `Rgba8Unorm` target. `RenderUntilMeshed` renders frames until two consecutive frames find no dirty chunk and no pending mesh, and returns the second. `MakeFramesRepeatable` and `RenderUntilConverged` are described in Scene tests. |
+| `OutputTransformProbe(device)` | `Resolve(OutputTransformCase(SceneLuminance, Gain, BloomLuminance, BloomStrength))` resolves a uniform 4x4 `Rgba32Float` scene and bloom through the built `fullscreen_vs` and `output_ps` into a 4x4 `Rgba8Unorm` target, with `Gain` copied into a device-local exposure buffer that the shader reads through `LoadExposure`, a compensation of 1, and the bloom flag set when `BloomStrength` is above 0. It returns every color channel of every texel. |
 
 | Test class | Proves | Tolerance |
 |---|---|---|
@@ -2335,20 +2406,20 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `TwilightSkyTests` | The zenith radiance stays blue dominant at 0, -3, and -6 degrees, and its luminance never rises as the sun sets from 10 to -12 degrees. | Strict ordering, as the legacy test |
 | `SunDiskTests` | The built `sun_ps`, sampled at the disk center into a 1x1 `Rgba32Float` target with `Color` (1, 1, 1), `Elevation` 1, and `ElevationFade` 1, renders the zenith disk at 1.469467e9 nits once the pre-exposure is divided out, keeps the pre-exposed zenith disk in [1, 65504], and is dimmer at 5 degrees than at 60 degrees. | 5% for the absolute luminance |
 | `SunPassTests` | The three legacy cases rendered through `SunGraphPass` into an imported `Rgba16Float` target over a cleared depth, with the legacy camera and `RenderContextBuilder` inputs. The pre-exposed disk luminance at 45 and 90 degrees, the half-precision headroom at 0.5, 5, 15, 20, 30, 45, and 90 degrees, and the solar angular diameter at zenith. | 1% for the luminance, 10% for the diameter |
-| `OutputTransformTests` | The built `fullscreen_vs` and `output_ps` resolve a 4x4 `Rgba32Float` scene filled with the test value into a 4x4 `Rgba8Unorm` target. Infinity, NaN, 100, 33000, and 65504 at an exposure of 1 render white, and negative infinity, -1000, and -0.5 render black. Middle gray metered by `PhysicalCamera.ExposureFromAverageLuminance` renders strictly between black and white. Every color channel of every texel is checked. | 2/255 from white or black |
+| `OutputTransformTests` | Through `OutputTransformProbe`, infinity, NaN, 100, 33000, and 65504 at a gain of 1 render white, and negative infinity, -1000, and -0.5 render black. Middle gray metered by `PhysicalCamera.ExposureFromAverageLuminance` renders strictly between black and white. A middle-gray scene under a bloom of 4 renders brighter on average by more than 0.05 at a bloom strength of 0.5 than at 0.02. Every color channel of every texel is checked. | 2/255 from white or black |
 | `RenderGraphExecutorTests` | A transient `Rgba16Float` texture cleared to a random color in one pass and sampled into an imported target by the next reads back that color within 1e-3. A culled pass's lambda never runs and the surviving pass's lambda runs once per `Execute`. A transient with the same name and descriptor resolves to the same `TextureHandle` in consecutive frames. An import written as a render target with a null final state reports the render-target state, and importing it with that state the next frame samples the written color. A pass that reads depth with `ReadDepth` and a non-writing `Greater` test leaves the nearer quad's color. | 1e-3 |
 | `ExecutorTimingTests` | After four frames of a two-pass graph, `LastTimings` holds exactly the two pass names in order, each with milliseconds at or above 0 and below 1000. With different pass names every frame and one device frame without an `Execute`, `LastTimings` holds the names of the frame two device frames back. | none |
 | `PipelineLibraryTests` | Equal keys return the same handle, and an apply with nothing pending keeps the handle. A `fullscreen_vs` and `output_ps` pipeline whose pixel shader is replaced twice by `DefinedColor.hlsl` variants draws each variant's color across the whole target. | 1/255 |
 | `GpuChunkMeshStoreTests` | A dirty chunk goes through `Update` and `PrepareUploads`, polled across frames until the background meshing completes, and its recorded uploads leave the vertex and index buffers holding exactly the mesh's floats and indices. After `Update` without the chunk, `Meshes` is empty and validation stays clean across two more frames. A chunk that completes meshing twice before one `PrepareUploads` yields one upload, whose mesh is the resident one. | exact |
-| `CrossBackendEquivalenceTests` | The synthetic scene on Direct3D 12 and on Vulkan differs by more than 4/255 in some color channel in at most 0.5% of texels. On each backend the top row's mean color is more than 0.1 from the bottom row's, so the image holds both sky and terrain. | 4/255 per channel, 0.5% of texels |
-| `BlockEditRemeshTests` | After three stone blocks are set in front of the camera and the chunk is marked dirty, every frame before the chunk's new mesh is resident matches the frame before the edit, the frame whose upload lands changes more than 1% of texels, and the next frame matches it. | 1/255 per channel |
+| `CrossBackendEquivalenceTests` | The synthetic scene with repeatable frames on Direct3D 12 and on Vulkan differs by more than 4/255 in some color channel in at most 0.5% of texels. On each backend the top row's mean color is more than 0.1 from the bottom row's, so the image holds both sky and terrain. | 4/255 per channel, 0.5% of texels |
+| `BlockEditRemeshTests` | With repeatable frames, after three stone blocks are set in front of the camera and the chunk is marked dirty, every frame before the chunk's new mesh is resident matches the frame before the edit, the frame whose upload lands changes more than 1% of texels, and the next frame matches it. | 1/255 per channel |
 
 The feature GPU test classes are described with their features.
 
 | Test classes | Section |
 |---|---|
 | `ShadowPenumbraShaderTests`, `ShadowPassTests`, `ShadowSamplingTests` | Shadow tests |
-| `SceneLightingTests`, `SceneShadowTests`, `SceneWaterTests` | Scene tests |
+| `SceneLightingTests`, `SceneShadowTests`, `SceneWaterTests`, `ScenePostProcessingTests`, `SceneExposureTests` | Scene tests |
 | `StaticMeshTests` | Static meshes |
 | `ClusterMathTests`, `LightClustersTests` | The Clustered lights section's Tests |
 | `CubeConventionTests`, `FurnaceTests`, `IblSkyCaptureTests`, `EnvironmentLightingTests` | IBL tests |
@@ -2360,11 +2431,11 @@ The feature GPU test classes are described with their features.
 | `LocalExposureTests` | Local exposure tests |
 | `BloomPyramidTests` | Bloom tests |
 
-`output_ps` adds a TPDF dither of at most 1.5/255, and the `Rgba8Unorm` write rounds to the nearest of 255 steps, so a clipped channel lands at most 2/255 from 0 or 1. `OutputTransformTests` therefore takes white as at least 1 - 2/255 and black as at most 2/255. Its middle-gray case asserts the range between those bounds, so it fails when the metered middle gray clips to either end. The legacy bloom case has no port, because `output_ps` does not composite bloom.
+`output_ps` adds a TPDF dither of at most 1.5/255, and the `Rgba8Unorm` write rounds to the nearest of 255 steps, so a clipped channel lands at most 2/255 from 0 or 1. `OutputTransformTests` therefore takes white as at least 1 - 2/255 and black as at most 2/255. Its middle-gray case asserts the range between those bounds, so it fails when the metered middle gray clips to either end. Its bloom case is the legacy bloom-strength case, with the scene and bloom textures uniform so the comparison depends on the composite alone.
 
 The equivalence tolerance absorbs rasterization and transcendental differences between drivers, while a Y flip, a winding error, or a wrong exposure on one backend moves far more than 0.5% of the texels by more than 4/255. The largest measured difference is 2/255 on hardware devices and on WARP against lavapipe.
 
-The GPU-free tests over the RHI renderer's pure pieces are `RenderGraphCompilerTests`, `RenderGraphCompilerBarrierTests`, `RenderGraphCompilerImportTests`, `PassBuilderTests`, `GraphResourceTableTests`, `TransientPoolTests`, `PendingPassNamesTests`, `RenderGraphExecutorAttachmentTests`, `PassTimingsTests`, `PipelineLibraryCacheTests`, `ManualExposureTests`, `ChunkResidencyTests`, `ChunkUploadBudgetTests`, `ChunkVisibilityTests`, `SunDiskConstantsTests`, `FrameConstantsUploadTests`, `SunShadowCascadesTests`, `WaterGraphPassTests`, `BloomPyramidTests` in `Frame`, `ShadowCascadesTests`, `ClusterGridTests`, `ClusterLightAssignmentTests`, `ExposureAdaptationTests`, `AutoExposureWindowTests`, `LocalExposurePyramidTests`, `TemporalJitterTests`, `TemporalHistoryTests`, `IblBakeScheduleTests`, `IblBakeInputsTests`, `ShaderDependencyIndexTests`, `ShaderStructReflectorTests`, and `SharedStructLayoutTests`, plus `SwapchainImageStatesTests` and `GameRenderContextBuilderTests` in the client tests. `RenderGraphExecutorAttachmentTests` records into `RecordingCommandList`, a command list that keeps only its rendering scopes, because NSubstitute cannot proxy the span parameters of `ICommandList.Barrier`.
+The GPU-free tests over the RHI renderer's pure pieces are `RenderGraphCompilerTests`, `RenderGraphCompilerBarrierTests`, `RenderGraphCompilerImportTests`, `PassBuilderTests`, `GraphResourceTableTests`, `TransientPoolTests`, `PendingPassNamesTests`, `RenderGraphExecutorAttachmentTests`, `PassTimingsTests`, `PipelineLibraryCacheTests`, `ChunkResidencyTests`, `ChunkUploadBudgetTests`, `ChunkVisibilityTests`, `SunDiskConstantsTests`, `FrameConstantsUploadTests`, `SunShadowCascadesTests`, `WaterGraphPassTests`, `BloomPyramidTests` in `Frame`, `ShadowCascadesTests`, `ClusterGridTests`, `ClusterLightAssignmentTests`, `ExposureAdaptationTests`, `AutoExposureWindowTests`, `LocalExposurePyramidTests`, `TemporalJitterTests`, `TemporalHistoryTests`, `IblBakeScheduleTests`, `IblBakeInputsTests`, `ShaderDependencyIndexTests`, `ShaderStructReflectorTests`, and `SharedStructLayoutTests`, plus `SwapchainImageStatesTests` and `GameRenderContextBuilderTests` in the client tests. `RenderGraphExecutorAttachmentTests` records into `RecordingCommandList`, a command list that keeps only its rendering scopes, because NSubstitute cannot proxy the span parameters of `ICommandList.Barrier`.
 
 Without `VK_LAYER_KHRONOS_validation` the GPU tests on Vulkan run unvalidated.
 
@@ -2382,8 +2453,8 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 - Vulkan device. A Vulkan 1.3 instance with the surface extensions and, when present, the validation layer and debug messenger. Physical device selection (discrete, then integrated, then CPU only when software is requested or nothing else exists). The capability check, one graphics queue that can present, VMA, the two descriptor set layouts and the pipeline layout, the fixed sampler table, the timeline semaphore, the upload ring, and the swapchain with present-mode selection and out-of-date handling.
 - Minimal shader build. The manifest, the MSBuild step, DXIL and SPIR-V outputs, `Bindless.hlsli`, and `Samplers.hlsli`, enough for the ImGui shader and the GPU tests.
 - ImGui. `ImGuiRenderer` in `SharpCraft.Engine.Rendering`, written once against the RHI. It pulls `ImDrawVert` from an upload-ring structured buffer, uses a 16-bit index buffer, samples the texture named by the draw command's texture id through the resource heap with the linear-clamp sampler, and converts clip rectangles to scissors. The client maps Silk.NET.Input events to `ImGuiIO`.
-- SDK. `GuiTextureId` (an opaque `readonly record struct`) replaces raw texture ids in `IGui.DrawImage` and `IAvatarProvider.AvatarTextureId`. The legacy renderer wraps GL texture names in it and the RHI renderer wraps `BindlessIndex` values. The enums in `IGui.cs` move to their own files.
-- Client. `--renderer d3d12|vulkan|legacy-gl` with `legacy-gl` the default, the `IGameRenderer` seam, and window creation with `GraphicsAPI.None` for the RHI backends. The RHI path draws a clear color and every HUD.
+- SDK. `GuiTextureId` (an opaque `readonly record struct`) replaces raw texture ids in `IGui.DrawImage` and `IAvatarProvider.AvatarTextureId`. The RHI renderer wraps `BindlessIndex` values in it. The enums in `IGui.cs` move to their own files.
+- Client. `--renderer d3d12|vulkan` and window creation with `GraphicsAPI.None` for the RHI backends. The RHI path draws a clear color and every HUD.
 
 **Exit.** Both RHI backends draw the HUDs over a clear screen. Resize, minimize, VSync on and off, and tearing work on both. Validation stays clean for five minutes on both. The legacy GL path is unchanged and still the default.
 
@@ -2424,10 +2495,10 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 **Scope**
 
 - Ports. GTAO, volumetrics, TAA, histogram auto-exposure, local exposure, and bloom. FXAA is dropped, as the Antialiasing decision states.
-- Scene presets. A debug `--scene noon|dawn|night|cave|underwater` option fixes the time of day, camera pose, and world seed so the legacy renderer and both backends can be compared frame for frame.
-- Sign-off. Brandon compares the five presets across legacy GL, Direct3D 12, and Vulkan.
-- Cutover. `--renderer` drops `legacy-gl` and defaults to `auto`.
-- Deletion. `DefaultRenderPipeline`, every GL pass and renderer, `ShaderProgram`, `ComputeProgram`, `ShaderStorageBuffer`, `UniformBufferObject`, `UniformData`, `Shaders`, `ShaderPreprocessor`, `Texture2d`, `Framebuffer`, `ColorTarget`, `FullscreenQuad`, `RenderTargets`, the GLSL directory, the legacy `IGameRenderer` implementation and the seam itself, `GlContextFixture`, the GL `GpuCollection` and `ShaderProbe`, `ShaderCompilationTests` (the shader build step replaces it), and the `Silk.NET.OpenGL` and `Silk.NET.OpenGL.Extensions.ImGui` packages. Every remaining GL-based GPU test is ported to `GpuProbe` first. `CLAUDE.md` and the rendering docs drop their OpenGL content in the same change.
+- Scene presets. A debug `--scene noon|dawn|night|cave|underwater` option fixes the time of day, camera pose, and world seed so both backends can be compared frame for frame.
+- Sign-off. Brandon compares the five presets across Direct3D 12 and Vulkan.
+- Cutover. `--renderer` accepts `auto`, `d3d12`, and `vulkan`, defaults to `auto`, and falls back through the candidate list. `Game` owns `RhiGameRenderer` directly, and the client references no OpenGL package or type.
+- Deletion. `DefaultRenderPipeline`, every GL pass and renderer, `ShaderProgram`, `ComputeProgram`, `ShaderStorageBuffer`, `UniformBufferObject`, `UniformData`, `Shaders`, `ShaderPreprocessor`, `Texture2d`, `Framebuffer`, `ColorTarget`, `FullscreenQuad`, `RenderTargets`, the GLSL directory, `GlContextFixture`, the GL `GpuCollection` and `ShaderProbe`, `ShaderCompilationTests` (the shader build step replaces it), and the `Silk.NET.OpenGL` and `Silk.NET.OpenGL.Extensions.ImGui` packages. Every remaining GL-based GPU test is ported to `GpuProbe` first. `CLAUDE.md` and the rendering docs drop their OpenGL content in the same change.
 
 **Exit.** No OpenGL reference in any project. The full suite is green on both backends with hardware devices and with software devices. Brandon plays a full day and night cycle on each backend.
 

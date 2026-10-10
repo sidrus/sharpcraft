@@ -6,7 +6,7 @@ using Steamworks;
 
 namespace SharpCraft.Client.Integrations.Steam;
 
-public sealed partial class AvatarLoader(IGuiTextureStore textures, ILogger<AvatarLoader> logger) : IDisposable, IAvatarProvider
+public sealed partial class AvatarLoader(RhiGuiTextureStore textures, ILogger<AvatarLoader> logger) : IDisposable, IAvatarProvider
 {
     private readonly object _pendingLock = new();
     private PendingAvatar? _pending;

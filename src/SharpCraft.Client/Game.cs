@@ -28,7 +28,7 @@ public sealed partial class Game : IDisposable
 {
     private readonly World _world;
     private readonly IWindow _window;
-    private readonly IGameRenderer _renderer;
+    private readonly RhiGameRenderer _renderer;
 
     private readonly ILogger<Game> _logger;
     private readonly ISharpCraftSdk _sdk;
@@ -55,7 +55,7 @@ public sealed partial class Game : IDisposable
     /// <summary>
     /// Creates the game over a session and its renderer, fixed to <paramref name="scene"/> when one is given.
     /// </summary>
-    public Game(GameSession session, IGameRenderer renderer, ScenePreset? scene)
+    public Game(GameSession session, RhiGameRenderer renderer, ScenePreset? scene)
     {
         _scene = scene;
         _world = session.World;
