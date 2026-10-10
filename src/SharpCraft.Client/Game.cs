@@ -1,21 +1,15 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using SharpCraft.Client.Controllers;
 using SharpCraft.Client.Gameplay;
 using SharpCraft.Client.Input;
-using SharpCraft.Client.Integrations.Steam;
+using SharpCraft.Client.Rendering;
 using SharpCraft.Client.UI;
 using SharpCraft.Client.Universe;
 using SharpCraft.Engine.Diagnostics;
 using SharpCraft.Engine.Lifecycle;
 using SharpCraft.Engine.Physics;
 using SharpCraft.Engine.Rendering.Cameras;
-using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rendering.Lighting;
-using SharpCraft.Engine.Rendering.Pipeline;
-using SharpCraft.Engine.Rendering.PostProcessing;
-using SharpCraft.Engine.Rendering.Renderers;
-using SharpCraft.Engine.Rendering.Shaders;
-using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.UI;
 using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk;
@@ -23,57 +17,48 @@ using SharpCraft.Sdk.Physics;
 using SharpCraft.Sdk.UI;
 using Silk.NET.Input;
 using Silk.NET.Maths;
-using Silk.NET.OpenGL;
 using Silk.NET.Windowing;
 using Steamworks;
 using System.Numerics;
-using System.Runtime.InteropServices;
 
 namespace SharpCraft.Client;
 
 public sealed partial class Game : IDisposable
 {
     private readonly World _world;
-    private readonly IWindow? _window;
-    private GL? _gl;
+    private readonly IWindow _window;
+    private readonly IGameRenderer _renderer;
 
     private readonly ILogger<Game> _logger;
-    private readonly ILoggerFactory _loggerFactory;
     private readonly ISharpCraftSdk _sdk;
     private readonly ModLoader _modLoader;
     private InputManager? _input;
     private KeyboardMouseInputProvider? _inputProvider;
     private HudManager? _hudManager;
-    private AvatarLoader? _avatarLoader;
     private DiagnosticsManager? _diagnosticsManager;
     private readonly LightingSystem _lightSystem;
     private readonly LifecycleManager _lifecycleManager;
     private WorldTime? _worldTime;
     private Sun? _sun;
-    private DefaultRenderPipeline? _renderPipeline;
-    private PostProcessingRenderer? _postProcessingRenderer;
-    private ShaderProgram? _mainShader;
     private ICamera? _camera;
     private LocalPlayerController? _playerController;
-    private StaticMeshRenderer? _staticMeshRenderer;
-    private StaticMesh? _torch;
-    private TextureAtlas? _atlas;
+    private int _torchCount;
 
     private const double FixedDeltaTime = 1.0 / 60.0;
     private double _accumulator;
     private WorldStreamer? _worldStreamer;
 
-    public Game(IWindow window, World world, ILoggerFactory loggerFactory, ISharpCraftSdk sdk, ModLoader modLoader)
+    public Game(GameSession session, IGameRenderer renderer)
     {
-        _world = world;
-        _loggerFactory = loggerFactory;
-        _sdk = sdk;
-        _modLoader = modLoader;
-        _logger = loggerFactory.CreateLogger<Game>();
-        _lightSystem = (LightingSystem)sdk.Lighting;
+        _world = session.World;
+        _sdk = session.Sdk;
+        _modLoader = session.ModLoader;
+        _renderer = renderer;
+        _logger = _sdk.LoggerFactory.CreateLogger<Game>();
+        _lightSystem = (LightingSystem)_sdk.Lighting;
         _lifecycleManager = new LifecycleManager();
 
-        _window = window;
+        _window = session.Window;
         _window.Load += OnLoad;
         _window.Update += OnUpdate;
         _window.Render += OnRender;
@@ -83,33 +68,18 @@ public sealed partial class Game : IDisposable
 
     private void OnResize(Vector2D<int> size)
     {
-        _gl?.Viewport(0, 0, (uint)size.X, (uint)size.Y);
+        _renderer.Resize(size);
     }
 
     private void OnLoad()
     {
         try
         {
-            LogCreatingOpenglContext();
-            _gl = _window.CreateOpenGL();
-            LogOpenglContextCreated();
-
-            // Reversed-Z foundation (research §1, §12.2): flip the NDC depth range to [0,1] and
-            // keep GL's native bottom-left origin. The reversed-Z projection + GL_GREATER depth
-            // test + 0.0 depth clear are set up in InitializeGraphicsState / the render pipeline.
-            _gl.ClipControl(ClipControlOrigin.LowerLeft, ClipControlDepth.ZeroToOne);
-
-#if DEBUG
-            // Synchronous KHR_debug output routed through the logger (research §12.5).
-            InitializeGlDebugOutput();
-#endif
-
             if (SteamClient.IsValid)
             {
                 SteamFriends.SetRichPresence("status", "Exploring SharpCraft");
             }
 
-            InitializeGraphicsState();
             InitializeSystems();
             RegisterInputHandlers();
         }
@@ -143,14 +113,13 @@ public sealed partial class Game : IDisposable
 
         UpdateWorldChunks();
 
-        if (_diagnosticsManager != null && _renderPipeline != null)
+        if (_diagnosticsManager is not null)
         {
             var loadedChunks = _world.GetLoadedChunks().Count();
-            var meshQueue = _renderPipeline.MeshManager.DirtyChunksCount + _renderPipeline.MeshManager.ProcessingChunksCount;
             var activeLights = _lightSystem.GetActivePointLights().Count() + 1;
             var velocity = _playerController?.Entity.Velocity.Length() ?? 0f;
 
-            _diagnosticsManager.Update(deltaTime, loadedChunks, meshQueue, activeLights, velocity, _worldTime?.FormattedTime ?? string.Empty);
+            _diagnosticsManager.Update(deltaTime, loadedChunks, _renderer.PendingChunkMeshes, activeLights, velocity, _worldTime?.FormattedTime ?? string.Empty);
         }
 
         _hudManager?.OnUpdate(deltaTime);
@@ -159,17 +128,17 @@ public sealed partial class Game : IDisposable
 
     private void UpdateWorldChunks()
     {
-        if (_playerController == null || _hudManager?.Settings == null || _worldStreamer == null)
+        if (_playerController is null || _worldStreamer is null)
         {
             return;
         }
 
-        _worldStreamer.Update(_playerController.Entity.Position, _hudManager.Settings.RenderDistance);
+        _worldStreamer.Update(_playerController.Entity.Position, _sdk.GraphicsSettings.RenderDistance);
     }
 
     private void OnRender(double deltaTime)
     {
-        if (_window is null || _renderPipeline is null || _camera is null || _gl is null || _hudManager is null)
+        if (_camera is null || _hudManager is null)
         {
             return;
         }
@@ -177,140 +146,25 @@ public sealed partial class Game : IDisposable
         _lifecycleManager.Render(deltaTime);
 
         var alpha = (float)(_accumulator / FixedDeltaTime);
+        var hud = new HudContext(_playerController, _lightSystem, _sdk, _modLoader.LoadedMods, _diagnosticsManager);
 
-        var lights = _lightSystem.GetActivePointLights().ToArray();
-
-        var cameraPosition = (_camera as FirstPersonCamera)?.GetInterpolatedPosition(alpha) ?? _camera.Position;
-        var block = _world.GetBlock((int)Math.Floor(cameraPosition.X), (int)Math.Floor(cameraPosition.Y), (int)Math.Floor(cameraPosition.Z));
-
-        // We calculate this separately from the player controller's IsUnderwater to use the 
-        // interpolated camera position for visual smoothness and to support different camera types.
-        var isUnderwater = block.IsFluid;
-
-        var fogColor = isUnderwater ? new Vector3(0.0f, 0.4f, 0.8f) : new Vector3(0.53f, 0.81f, 0.92f);
-
-        var sunElevation = Sun.ElevationOf(_lightSystem.Sun.Direction);
-        fogColor *= Photometry.LambertianLuminance(
-            DaylightModel.HorizontalIlluminance(sunElevation),
-            cosIncidence: 1.0f,
-            albedo: 1.0f);
-
-        var viewDistance = _world.Size * World.ChunkSize;
-        var context = RenderContextBuilder.Build(
-            view: _camera.GetViewMatrix(alpha),
-            projection: _camera.GetProjectionMatrix((float)_window.Size.X / _window.Size.Y),
-            cameraPosition: cameraPosition,
-            fogColor: fogColor,
-            viewDistance: viewDistance,
-            screenWidth: _window.Size.X,
-            screenHeight: _window.Size.Y,
-            sun: new DirectionalLightData(_lightSystem.Sun.Direction, _lightSystem.Sun.Color, _lightSystem.Sun.IlluminanceLux),
-            pointLights: lights,
-            isUnderwater: isUnderwater,
-            time: _worldTime?.Time ?? 0f,
-            settings: _hudManager.Settings,
-            atmosphereRayleigh: _postProcessingRenderer?.RayleighScale ?? 1.0f,
-            atmosphereMie: _postProcessingRenderer?.MieScale ?? 1.0f,
-            atmosphereOzone: _postProcessingRenderer?.OzoneScale ?? 1.0f,
-            atmosphereMieG: _postProcessingRenderer?.ScatteringG ?? 0.8f);
-
-        _gl.ClearColor(context.Fog.FogColor.X, context.Fog.FogColor.Y, context.Fog.FogColor.Z, 1.0f);
-
-        _renderPipeline.Execute(_world, context);
-        _avatarLoader?.ProcessPending();
-        _hudManager?.Render((float)deltaTime, _world, _playerController, _renderPipeline.MeshManager, _lightSystem, _postProcessingRenderer, _sdk, _modLoader.LoadedMods, _avatarLoader, _diagnosticsManager);
+        _renderer.Render(new GameFrame(_camera, alpha, deltaTime, hud));
     }
-
-    private void InitializeGraphicsState()
-    {
-        if (_gl == null)
-        {
-            return;
-        }
-
-        _gl.Enable(EnableCap.DepthTest);
-        _gl.Enable(EnableCap.CullFace);
-        _gl.ClearColor(0.53f, 0.81f, 0.92f, 1.0f);
-
-        // Reversed-Z default depth policy (research §1, §12.2): near→1, far→0, so the main
-        // passes clear depth to 0.0 and keep what is GREATER. Passes that use a conventional
-        // (non-reversed) projection — currently only the shadow map — override this locally and
-        // restore it afterwards.
-        _gl.ClearDepth(0.0f);
-        _gl.DepthFunc(DepthFunction.Greater);
-    }
-
-#if DEBUG
-    private DebugProc? _glDebugProc;
-
-    private unsafe void InitializeGlDebugOutput()
-    {
-        if (_gl == null)
-        {
-            return;
-        }
-
-        _gl.Enable(EnableCap.DebugOutput);
-        _gl.Enable(EnableCap.DebugOutputSynchronous);
-        // Keep a field reference so the delegate isn't collected while the driver holds it.
-        _glDebugProc = OnGlDebugMessage;
-        _gl.DebugMessageCallback(_glDebugProc, null);
-    }
-
-    private void OnGlDebugMessage(GLEnum source, GLEnum type, int id, GLEnum severity, int length, nint message, nint userParam)
-    {
-        if (severity == GLEnum.DebugSeverityNotification)
-        {
-            return;
-        }
-
-        var text = length > 0
-            ? Marshal.PtrToStringAnsi(message, length)
-            : Marshal.PtrToStringAnsi(message);
-
-        if (type == GLEnum.DebugTypePerformance)
-        {
-            LogGlInfo(source, type, id, text);
-            return;
-        }
-
-        switch (severity)
-        {
-            case GLEnum.DebugSeverityHigh:
-                LogGlError(source, type, id, text);
-                break;
-            case GLEnum.DebugSeverityMedium:
-                LogGlWarning(source, type, id, text);
-                break;
-            default:
-                LogGlInfo(source, type, id, text);
-                break;
-        }
-    }
-#endif
 
     private void InitializeSystems()
     {
-        if (_gl == null || _window == null)
-        {
-            return;
-        }
-
         var inputContext = _window.CreateInput();
         _input = new InputManager(inputContext);
         _inputProvider = new KeyboardMouseInputProvider(inputContext);
-
 
         if (_sdk.Huds is not HudRegistry hudRegistry)
         {
             throw new InvalidOperationException("Huds registry must be a HudRegistry.");
         }
 
-        _hudManager = new HudManager(_gl, _window, inputContext, hudRegistry, _sdk.GraphicsSettings);
+        _hudManager = new HudManager(inputContext, hudRegistry);
         _hudManager.Initialize();
 
-        _avatarLoader = new AvatarLoader(_gl, _loggerFactory.CreateLogger<AvatarLoader>());
-        _avatarLoader.BeginLoadSteamAvatar();
         _diagnosticsManager = new DiagnosticsManager();
 
         var settingsPanel = hudRegistry.RegisteredHuds
@@ -342,46 +196,21 @@ public sealed partial class Game : IDisposable
             };
         }
 
-        // Initialize Assets and Atlas
-        _atlas = new TextureAtlas(_gl, _sdk.Assets);
-        _atlas.Build();
-
-        var blockAtlas = new BlockAtlas(_atlas, _sdk.Blocks);
-        var meshManager = new ChunkMeshManager(_world, blockAtlas.ResolveUvs, _loggerFactory.CreateLogger<ChunkMeshManager>());
         var physics = new PhysicsSystem(_world);
         var entity = new PhysicsEntity(new Transform { Position = new Vector3(1, 65, -6) }, physics);
-
         var hotbar = new Hotbar([.. _sdk.Blocks.All.Select(entry => entry.Key)]);
-        hudRegistry.RegisterHud(new HotbarHud(hotbar, _atlas, new GuiTextureId(_atlas.DiffuseTextureId), _sdk.Blocks));
+
+        _renderer.Load(new GameRendererSetup(inputContext, _hudManager, hotbar));
 
         _camera = new FirstPersonCamera(entity, Vector3.UnitY * 1.6f);
         _playerController = new LocalPlayerController(entity, _camera, _world, _inputProvider, _sdk.Blocks, hotbar);
-
-        var cache = new ChunkRenderCache(_gl);
-        _mainShader = new ShaderProgram(_gl, Shaders.DefaultVertex, Shaders.DefaultFragment);
-        var terrainRenderer = new TerrainRenderer(_gl, cache, meshManager, _atlas, _mainShader);
-        var waterRenderer = new WaterRenderer(_gl, cache, meshManager, _atlas);
-        _staticMeshRenderer = new StaticMeshRenderer(_gl);
-        var (torchTexWidth, torchTexHeight, torchTexPixels) = TorchModel.BuildTexture();
-        _torch = _staticMeshRenderer.Register(TorchModel.BuildMesh(), torchTexWidth, torchTexHeight, torchTexPixels);
-        _postProcessingRenderer = new PostProcessingRenderer(_gl);
-
-        _renderPipeline = new DefaultRenderPipeline(_gl, cache, meshManager, terrainRenderer, waterRenderer, _staticMeshRenderer, _postProcessingRenderer);
 
         _worldTime = new WorldTime { DayDurationInMinutes = 5f };
         _lightSystem.WorldTime = _worldTime;
         _sun = new Sun(_worldTime, _lightSystem);
 
-        if (_input != null)
-        {
-            _lifecycleManager.Register(_input);
-        }
-
-        if (_hudManager != null)
-        {
-            _lifecycleManager.Register(_hudManager);
-        }
-
+        _lifecycleManager.Register(_input);
+        _lifecycleManager.Register(_hudManager);
         _lifecycleManager.Register(_worldTime);
         _lifecycleManager.Register(_sun);
 
@@ -412,7 +241,7 @@ public sealed partial class Game : IDisposable
 
         if (key == Key.Escape)
         {
-            _window?.Close();
+            _window.Close();
         }
 
         if (key == Key.T)
@@ -431,21 +260,12 @@ public sealed partial class Game : IDisposable
         }
     }
 
-    /// <summary>
-    /// Re-runs mod registration so edited assets and block definitions are picked up, rebuilds the
-    /// texture atlas, and queues every loaded chunk for re-meshing against the new atlas.
-    /// </summary>
     private void ReloadContent()
     {
-        if (_atlas is null)
-        {
-            return;
-        }
-
         try
         {
             _modLoader.EnableMods();
-            _atlas.Build();
+            _renderer.ReloadContent();
 
             var chunkCount = 0;
             foreach (var chunk in _world.GetLoadedChunks())
@@ -496,7 +316,7 @@ public sealed partial class Game : IDisposable
     /// </summary>
     private void PlaceTorch()
     {
-        if (_torch == null || _playerController == null)
+        if (_playerController == null)
         {
             return;
         }
@@ -509,7 +329,8 @@ public sealed partial class Game : IDisposable
 
         var basePos = TorchPlacement.BasePosition(_playerController.Entity.Position);
 
-        _torch.Place(basePos);
+        _renderer.PlaceTorch(basePos);
+        _torchCount++;
 
         _lightSystem.AddPointLight(new PointLightData(
             Position: basePos + new Vector3(0f, 0.55f, 0f), // at the flame
@@ -519,15 +340,15 @@ public sealed partial class Game : IDisposable
             Linear: 0.18f,
             Quadratic: 0.10f));
 
-        LogTorchPlaced(basePos.X, basePos.Y, basePos.Z, _torch.Count);
+        LogTorchPlaced(basePos.X, basePos.Y, basePos.Z, _torchCount);
     }
 
     public void Run()
     {
-        _window?.Run();
+        _window.Run();
     }
 
-    private void Exit() => _window?.Close();
+    private void Exit() => _window.Close();
 
     public void Dispose()
     {
@@ -536,25 +357,9 @@ public sealed partial class Game : IDisposable
             return;
         }
 
-        if (_window?.GLContext != null)
-        {
-            try
-            {
-                _window.MakeCurrent();
-            }
-            catch (Exception e)
-            {
-                LogMakeCurrentFailed(e);
-            }
-        }
-
-        _renderPipeline?.Dispose();
-        _mainShader?.Dispose();
-        _atlas?.Dispose();
-        _avatarLoader?.Dispose();
+        _renderer.Dispose();
         _hudManager?.Dispose();
         _input?.Dispose();
-        _gl?.Dispose();
 
         _disposed = true;
     }

@@ -71,9 +71,40 @@ The client accepts `--renderer`.
 | `vulkan` | Vulkan only. A failure exits with the reason. | Same. |
 | `auto` | Not offered. | The default. Windows tries Direct3D 12 and falls back to Vulkan. Linux uses Vulkan. |
 
-Device creation throws `GpuDeviceUnavailableException`, which carries a `Reason` (`NoAdapter`, `MissingCapabilities`, `CreationFailed`) and the list of missing capabilities. The composition root classifies on that type. Under `auto` it logs the failure through `[LoggerMessage]` and tries the next candidate. An explicitly named backend never falls back. `RendererSelection` is a pure static function from the requested option and the operating system to an ordered candidate list, and it is unit tested.
+`RendererArguments.Parse` in the client reads `--renderer` into a `RendererChoice` (`LegacyGl`, `D3D12`, `Vulkan`). With no flag it returns `LegacyGl`. A flag with no value or an unknown value throws `ArgumentException`, which `Program.cs` logs before exiting. Until the RHI renderer lands, `d3d12` and `vulkan` log that the RHI renderer is not available in this build and exit after shutting Steam down.
 
-Until P4 the client has two game renderers behind an `IGameRenderer` seam, the legacy GL one and the RHI one. Both share the game loop, input, and HUD update. The seam is deleted with the GL renderer, because one implementation no longer earns an interface.
+`RendererSelection.Candidates(RendererRequest, OSPlatform)` in `SharpCraft.Engine.Rhi` is a pure function from the requested backend and the operating system to an ordered candidate list, and it is unit tested.
+
+| Request | Windows | Linux |
+|---|---|---|
+| `RendererRequest.D3D12` | `[D3D12]` | `[]` |
+| `RendererRequest.Vulkan` | `[Vulkan]` | `[Vulkan]` |
+
+`RendererRequest.Auto` joins at the P4 cutover with `[D3D12, Vulkan]` on Windows and `[Vulkan]` on Linux. An empty list means the request cannot run on that platform.
+
+Device creation throws `GpuDeviceUnavailableException`, which carries a `Reason` (`NoAdapter`, `MissingCapabilities`, `CreationFailed`) and the list of missing capabilities. The composition root classifies on that type. Under `auto` it logs the failure through `[LoggerMessage]` and tries the next candidate. An explicitly named backend never falls back.
+
+### Game renderer seam
+
+Until P4 the client has two game renderers behind `IGameRenderer`, the legacy GL one (`LegacyGlGameRenderer`) and the RHI one. The seam is deleted with the GL renderer, because one implementation no longer earns an interface.
+
+`Program.cs` builds a `GameSession` (window, world, SDK, mod loader), constructs the renderer from it, and hands both to `Game`. `Game` owns the renderer and disposes it.
+
+| Member | Purpose |
+|---|---|
+| `Load(GameRendererSetup)` | Creates the graphics device and every GPU resource. The setup carries the input context (for the ImGui backend), the `HudManager`, and the `Hotbar`. The renderer registers `HotbarHud`, because the hotbar draws from the renderer's atlas texture. |
+| `Render(GameFrame)` | Draws one frame. `GameFrame` carries the camera, the interpolation alpha between the last two fixed steps, the frame delta time, and the game-owned part of the `HudContext`. |
+| `Resize(Vector2D<int>)` | Adapts to a new framebuffer size. |
+| `PlaceTorch(Vector3)` | Adds a torch model at a base position. |
+| `ReloadContent()` | Rebuilds content-derived GPU resources after the mods re-register. |
+| `PendingChunkMeshes` | The chunk count waiting for a mesh build or upload, shown in diagnostics. |
+| `Dispose()` | Releases every GPU resource and the device. |
+
+`Game` owns the window events, input, the player and camera, the fixed-step loop, the lifecycle manager, HUD update, world streaming, `WorldTime` and `Sun`, torch light registration and the torch count, mod re-registration and chunk re-marking on reload, and diagnostics. It references no `Silk.NET.OpenGL` type.
+
+A renderer owns the graphics device and context, ImGui frame begin and end, VSync from `GraphicsSettings` applied at the start of each frame, the avatar texture upload (`AvatarLoader`), the block atlas, chunk meshing and upload, every pass and resource, the torch model, and resize. Each frame it adds what it owns to the `HudContext` (`MeshManager`, `PostProcessing`, `Avatar`) and calls `HudManager.Draw` inside its own ImGui frame, so every HUD draws exactly once per frame after the scene.
+
+`LegacyGlGameRenderer.Render` runs in this order: VSync, render context build, clear color, `DefaultRenderPipeline.Execute`, avatar upload, ImGui begin, HUD draw, ImGui render.
 
 ## Window and presentation
 

@@ -39,6 +39,12 @@ internal static partial class ProgramLog
     [LoggerMessage(LogLevel.Information, "World generation complete")]
     public static partial void WorldGenerationComplete(ILogger logger);
 
+    [LoggerMessage(LogLevel.Critical, "Invalid --renderer argument")]
+    public static partial void InvalidRendererArgument(ILogger logger, Exception ex);
+
+    [LoggerMessage(LogLevel.Critical, "The {renderer} renderer is not available in this build. Run with --renderer legacy-gl")]
+    public static partial void RhiRendererUnavailable(ILogger logger, RendererChoice renderer);
+
     [LoggerMessage(LogLevel.Information, "Creating game window...")]
     public static partial void CreatingWindow(ILogger logger);
 

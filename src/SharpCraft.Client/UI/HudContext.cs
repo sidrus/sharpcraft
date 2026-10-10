@@ -1,4 +1,4 @@
-﻿using SharpCraft.Client.Controllers;
+using SharpCraft.Client.Controllers;
 using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.PostProcessing;
@@ -12,14 +12,26 @@ namespace SharpCraft.Client.UI;
 
 public record struct HudContext(
     LocalPlayerController? LocalPlayer,
-    ChunkMeshManager? MeshManager,
     LightingSystem? Lighting,
-    PostProcessingRenderer? PostProcessing,
     ISharpCraftSdk Sdk,
     IEnumerable<IMod> LoadedMods,
-    IAvatarProvider? Avatar = null,
-    IDiagnosticsProvider? Diagnostics = null
+    IDiagnosticsProvider? Diagnostics
 ) : IHudContext
 {
+    public ChunkMeshManager? MeshManager
+    {
+        get; init;
+    }
+
+    public PostProcessingRenderer? PostProcessing
+    {
+        get; init;
+    }
+
+    public IAvatarProvider? Avatar
+    {
+        get; init;
+    }
+
     public IPlayer? Player => LocalPlayer;
 }
