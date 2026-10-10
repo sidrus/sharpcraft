@@ -248,6 +248,122 @@ public class RenderGraphCompilerBarrierTests
             options => options.WithStrictOrdering());
     }
 
+    [Fact]
+    public void Compile_WhenOneLayerOfAnUndefinedImportIsDepthWrittenBeforeAWholeRead_ShouldDiscardOnlyTheUnwrittenLayers()
+    {
+        var graph = new RenderGraph();
+        var undefined = new TextureAccess(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
+        var shadow = graph.ImportTexture(CreateName(), new TextureHandle(_faker.Random.UInt(), _faker.Random.UInt(1)), GraphFakes.CreateDepthArray(4), undefined, null);
+        graph.AddPass(CreateName(), pass => pass.WriteDepth(shadow.SelectLayer(2), LoadOp.Clear), _noop);
+        AddReadPass(graph, shadow, BarrierSync.PixelShading);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[1].Barriers.Textures.Should().Equal(
+            CreateSampledFromUndefinedBarrier(shadow.Index, new SubresourceRange(0, 1, 0, 2)),
+            new GraphTextureBarrier(
+                shadow.Index,
+                BarrierSync.DepthStencil,
+                BarrierSync.PixelShading,
+                BarrierAccess.DepthStencilWrite,
+                BarrierAccess.ShaderResource,
+                TextureLayout.DepthStencilWrite,
+                TextureLayout.ShaderResource,
+                new SubresourceRange(0, 1, 2, 1),
+                false),
+            CreateSampledFromUndefinedBarrier(shadow.Index, new SubresourceRange(0, 1, 3, 1)));
+    }
+
+    [Fact]
+    public void Compile_WhenSeparatePassesWriteLayersZeroAndOne_ShouldMergeTheSampledReadIntoOneBarrier()
+    {
+        var graph = new RenderGraph();
+        var shadow = default(TextureRef);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                shadow = pass.CreateTexture(CreateName(), GraphFakes.CreateDepthArray(2));
+                pass.WriteDepth(shadow.SelectLayer(0), LoadOp.Clear);
+            },
+            _noop);
+        graph.AddPass(CreateName(), pass => pass.WriteDepth(shadow.SelectLayer(1), LoadOp.Clear), _noop);
+        AddReadPass(graph, shadow, BarrierSync.PixelShading);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[2].Barriers.Textures.Should().Equal(
+            new GraphTextureBarrier(
+                shadow.Index,
+                BarrierSync.DepthStencil,
+                BarrierSync.PixelShading,
+                BarrierAccess.DepthStencilWrite,
+                BarrierAccess.ShaderResource,
+                TextureLayout.DepthStencilWrite,
+                TextureLayout.ShaderResource,
+                new SubresourceRange(0, 1, 0, 2),
+                false));
+    }
+
+    [Fact]
+    public void Compile_WhenAPassReadsOneLayerAndWritesAnother_ShouldTransitionEachLayerSeparately()
+    {
+        var graph = new RenderGraph();
+        var shadow = default(TextureRef);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                shadow = pass.CreateTexture(CreateName(), GraphFakes.CreateDepthArray(2));
+                pass.WriteDepth(shadow.SelectLayer(0), LoadOp.Clear);
+            },
+            _noop);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                pass.ReadTexture(shadow.SelectLayer(0));
+                pass.WriteDepth(shadow.SelectLayer(1), LoadOp.Clear);
+                pass.MarkSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[1].Barriers.Textures.Should().Equal(
+            new GraphTextureBarrier(
+                shadow.Index,
+                BarrierSync.DepthStencil,
+                BarrierSync.PixelShading,
+                BarrierAccess.DepthStencilWrite,
+                BarrierAccess.ShaderResource,
+                TextureLayout.DepthStencilWrite,
+                TextureLayout.ShaderResource,
+                new SubresourceRange(0, 1, 0, 1),
+                false),
+            new GraphTextureBarrier(
+                shadow.Index,
+                BarrierSync.None,
+                BarrierSync.DepthStencil,
+                BarrierAccess.NoAccess,
+                BarrierAccess.DepthStencilWrite,
+                TextureLayout.Undefined,
+                TextureLayout.DepthStencilWrite,
+                new SubresourceRange(0, 1, 1, 1),
+                true));
+    }
+
+    private static GraphTextureBarrier CreateSampledFromUndefinedBarrier(int texture, SubresourceRange range) => new(
+        texture,
+        BarrierSync.None,
+        BarrierSync.PixelShading,
+        BarrierAccess.NoAccess,
+        BarrierAccess.ShaderResource,
+        TextureLayout.Undefined,
+        TextureLayout.ShaderResource,
+        range,
+        true);
+
     private static GraphTextureBarrier CreateSampledAfterRenderBarrier(int texture, int mip) => new(
         texture,
         BarrierSync.RenderTarget,

@@ -24,4 +24,43 @@ public class PassBuilderTests
 
         add.Should().Throw<ArgumentOutOfRangeException>();
     }
+
+    [Fact]
+    public void ReadDepth_WhenReferenceNarrowsToALayer_ShouldAttachThatLayer()
+    {
+        var graph = new RenderGraph();
+        var layer = _faker.Random.Int(1, 5);
+        var depth = default(TextureRef);
+
+        graph.AddPass(
+            _faker.Random.AlphaNumeric(12),
+            pass =>
+            {
+                depth = pass.CreateTexture(_faker.Random.AlphaNumeric(12), GraphFakes.CreateDepthArray(layer + 1));
+                pass.ReadDepth(depth.SelectLayer(layer));
+            },
+            _noop);
+
+        graph.Describe().Passes[0].Depth.Should().Be(new GraphDepthAttachment(depth.Index, layer, LoadOp.Load, 0, true));
+    }
+
+    [Fact]
+    public void WriteColor_WhenReferenceNarrowsToALayer_ShouldAttachMipZeroOfThatLayer()
+    {
+        var graph = new RenderGraph();
+        var layer = _faker.Random.Int(1, 5);
+        var load = _faker.PickRandom<LoadOp>();
+        var color = default(TextureRef);
+
+        graph.AddPass(
+            _faker.Random.AlphaNumeric(12),
+            pass =>
+            {
+                color = pass.CreateTexture(_faker.Random.AlphaNumeric(12), GraphFakes.TextureDescs.Generate() with { ArrayLayers = layer + 1 });
+                pass.WriteColor(color.SelectLayer(layer), load);
+            },
+            _noop);
+
+        graph.Describe().Passes[0].Colors.Should().Equal(new GraphColorAttachment(color.Index, 0, layer, load, default));
+    }
 }

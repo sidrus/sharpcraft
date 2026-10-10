@@ -4,7 +4,7 @@ using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 namespace SharpCraft.Engine.Rendering.Graph;
 
 /// <summary>
-/// Tracks every texture mip and buffer across the surviving passes and derives the barriers between them.
+/// Tracks every texture subresource and buffer across the surviving passes and derives the barriers between them.
 /// </summary>
 internal sealed class ResourceStateTracker
 {
@@ -20,7 +20,7 @@ internal sealed class ResourceStateTracker
     {
         _description = description;
         _textures = description.Textures
-            .Select(texture => Enumerable.Repeat(CreateInitialState(texture.Import), texture.Desc.MipLevels).ToArray())
+            .Select(texture => Enumerable.Repeat(CreateInitialState(texture.Import), GraphAccess.CountSubresources(texture.Desc)).ToArray())
             .ToArray();
         _buffers = description.Buffers
             .Select(buffer => buffer.Import is null ? SubresourceTransitions.Transient : SubresourceTransitions.CreateImportedState(ToTextureAccess(buffer.Import.Initial)))
@@ -69,7 +69,7 @@ internal sealed class ResourceStateTracker
                 continue;
             }
 
-            var whole = new TextureRef(index, TextureRef.AllMips);
+            var whole = new TextureRef(index, TextureRef.AllMips, TextureRef.AllLayers);
 
             if (import.Final is { } final)
             {
@@ -115,14 +115,40 @@ internal sealed class ResourceStateTracker
 
     private List<GraphTextureBarrier> TransitionTexture(GraphTextureUse use, Func<SubresourceState, TextureAccess, StateChange> rule)
     {
-        var index = use.Texture.Index;
-        var mips = _textures[index];
+        var desc = _description.Textures[use.Texture.Index].Desc;
         var barriers = new List<GraphTextureBarrier>();
 
-        foreach (var mip in GraphAccess.ListMipLevels(use.Texture, _description.Textures[index].Desc))
+        foreach (var layer in GraphAccess.ListLayers(use.Texture, desc))
         {
-            var change = rule(mips[mip], use.Access);
-            mips[mip] = change.Next;
+            foreach (var run in TransitionLayer(use, layer, rule))
+            {
+                var previous = barriers.FindIndex(barrier => ExtendsLayers(barrier, run));
+                if (previous < 0)
+                {
+                    barriers.Add(run);
+                    continue;
+                }
+
+                var range = barriers[previous].Range;
+                barriers[previous] = barriers[previous] with { Range = range with { LayerCount = range.LayerCount + 1 } };
+            }
+        }
+
+        return barriers;
+    }
+
+    private List<GraphTextureBarrier> TransitionLayer(GraphTextureUse use, int layer, Func<SubresourceState, TextureAccess, StateChange> rule)
+    {
+        var index = use.Texture.Index;
+        var desc = _description.Textures[index].Desc;
+        var subresources = _textures[index];
+        var barriers = new List<GraphTextureBarrier>();
+
+        foreach (var mip in GraphAccess.ListMipLevels(use.Texture, desc))
+        {
+            var flat = GraphAccess.ToSubresourceIndex(new Subresource(mip, layer), desc);
+            var change = rule(subresources[flat], use.Access);
+            subresources[flat] = change.Next;
 
             if (change.Before is not { } before)
             {
@@ -137,10 +163,10 @@ internal sealed class ResourceStateTracker
                 use.Access.Access,
                 before.Layout,
                 use.Access.Layout,
-                new SubresourceRange(mip, 1),
+                new SubresourceRange(mip, 1, layer, 1),
                 before.Layout == TextureLayout.Undefined);
 
-            if (barriers.Count > 0 && Extends(barriers[^1], barrier))
+            if (barriers.Count > 0 && ExtendsMips(barriers[^1], barrier))
             {
                 var previous = barriers[^1];
                 barriers[^1] = previous with { Range = previous.Range with { MipCount = previous.Range.MipCount + 1 } };
@@ -167,8 +193,14 @@ internal sealed class ResourceStateTracker
         return [new GraphBufferBarrier(index, before.Sync, use.Access.Sync, before.Access, use.Access.Access)];
     }
 
-    private static bool Extends(GraphTextureBarrier previous, GraphTextureBarrier next) =>
+    private static bool ExtendsMips(GraphTextureBarrier previous, GraphTextureBarrier next) =>
         previous.Range.FirstMip + previous.Range.MipCount == next.Range.FirstMip
+        && previous with { Range = next.Range } == next;
+
+    private static bool ExtendsLayers(GraphTextureBarrier previous, GraphTextureBarrier next) =>
+        previous.Range.FirstLayer + previous.Range.LayerCount == next.Range.FirstLayer
+        && previous.Range.FirstMip == next.Range.FirstMip
+        && previous.Range.MipCount == next.Range.MipCount
         && previous with { Range = next.Range } == next;
 
     private static SubresourceState CreateInitialState(TextureImport? import) =>

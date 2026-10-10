@@ -19,4 +19,7 @@ internal static class GraphFakes
             faker.PickRandom(4, 8, 16),
             BufferUsage.ShaderResource | BufferUsage.UnorderedAccess,
             MemoryKind.DeviceLocal));
+
+    public static TextureDesc CreateDepthArray(int layers) =>
+        TextureDescs.Generate() with { Format = Format.D32Float, Usage = TextureUsage.DepthStencil | TextureUsage.ShaderResource, ArrayLayers = layers };
 }

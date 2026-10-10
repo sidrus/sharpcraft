@@ -45,7 +45,7 @@ public sealed class RenderGraphExecutor : IDisposable
     {
         var description = graph.Describe();
         var compiled = RenderGraphCompiler.Compile(description);
-        RejectMipAttachments(compiled);
+        RejectSubresourceColorAttachments(compiled);
         ReadCompletedTimings();
         _frame++;
         _textures.BeginFrame();
@@ -90,19 +90,28 @@ public sealed class RenderGraphExecutor : IDisposable
         _importViews.Clear();
     }
 
-    private static void RejectMipAttachments(CompiledGraph compiled)
+    private static void RejectSubresourceColorAttachments(CompiledGraph compiled)
     {
         foreach (var pass in compiled.Passes)
         {
             foreach (var color in pass.Attachments?.Colors ?? [])
             {
-                if (color.MipLevel != 0)
+                if (color.MipLevel != 0 || color.Layer != 0)
                 {
-                    throw new NotSupportedException($"Pass '{pass.Name}' attaches mip {color.MipLevel} as a color target, and only mip 0 can be attached.");
+                    throw new NotSupportedException(
+                        $"Pass '{pass.Name}' attaches mip {color.MipLevel} of layer {color.Layer} as a color target, and only mip 0 of layer 0 can be attached.");
                 }
             }
         }
     }
+
+    private static TextureViewDesc CreateWholeViewDesc(TextureDesc desc) =>
+        (desc.Dimension, desc.ArrayLayers) switch
+        {
+            (TextureDimension.Cube, _) => new TextureViewDesc(desc.Format, 0, desc.MipLevels, TextureViewDimension.Cube, 0, desc.ArrayLayers),
+            (_, > 1) => new TextureViewDesc(desc.Format, 0, desc.MipLevels, TextureViewDimension.Texture2DArray, 0, desc.ArrayLayers),
+            _ => new TextureViewDesc(desc.Format, 0, desc.MipLevels)
+        };
 
     private static HashSet<int> FindSampledTextures(GraphDescription description) =>
         description.Passes
@@ -112,7 +121,7 @@ public sealed class RenderGraphExecutor : IDisposable
             .ToHashSet();
 
     private static TextureHandle ResolveTexture(GraphResourceTable resources, int index) =>
-        resources.ResolveTexture(new TextureRef(index, TextureRef.AllMips));
+        resources.ResolveTexture(new TextureRef(index, TextureRef.AllMips, TextureRef.AllLayers));
 
     private static string[] ListTimedPassNames(CompiledGraph compiled) =>
         compiled.Passes
@@ -156,7 +165,7 @@ public sealed class RenderGraphExecutor : IDisposable
             .Select(color => new ColorAttachment(ResolveTexture(resources, color.Texture), color.Load, StoreOp.Store, color.ClearColor))
             .ToList();
         var depth = attachments.Depth is { } attachment
-            ? new DepthAttachment(ResolveTexture(resources, attachment.Texture), attachment.Load, StoreOp.Store, attachment.ClearDepth, attachment.ReadOnly)
+            ? new DepthAttachment(ResolveTexture(resources, attachment.Texture), attachment.Load, StoreOp.Store, attachment.ClearDepth, attachment.ReadOnly, attachment.Layer)
             : null;
         return new RenderingDesc(colors, new Rectangle(0, 0, attachments.Size.Width, attachments.Size.Height), depth);
     }
@@ -253,7 +262,7 @@ public sealed class RenderGraphExecutor : IDisposable
     }
 
     private BindlessIndex CreateView(TextureHandle texture, TextureDesc desc) =>
-        _device.CreateShaderResourceView(texture, new TextureViewDesc(desc.Format, 0, desc.MipLevels));
+        _device.CreateShaderResourceView(texture, CreateWholeViewDesc(desc));
 
     private void DestroyTexture(TextureHandle texture)
     {

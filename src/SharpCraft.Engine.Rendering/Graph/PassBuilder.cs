@@ -29,7 +29,7 @@ public sealed class PassBuilder
     public TextureRef CreateTexture(string name, TextureDesc desc)
     {
         _graphTextures.Add(new GraphTexture(name, desc, null));
-        return new TextureRef(_graphTextures.Count - 1, TextureRef.AllMips);
+        return new TextureRef(_graphTextures.Count - 1, TextureRef.AllMips, TextureRef.AllLayers);
     }
 
     /// <summary>
@@ -50,33 +50,33 @@ public sealed class PassBuilder
     }
 
     /// <summary>
-    /// Renders into the texture as a color attachment. A whole-texture reference attaches mip 0.
+    /// Renders into the texture as a color attachment. A reference covering every mip or every layer attaches mip 0 or layer 0.
     /// </summary>
     public void WriteColor(TextureRef texture, LoadOp load, Vector4 clearColor = default)
     {
-        var target = ResolveAttachedMip(texture);
+        var target = ResolveAttachment(texture);
         _textures.Add(new GraphTextureUse(target, new TextureAccess(BarrierSync.RenderTarget, BarrierAccess.RenderTarget, TextureLayout.RenderTarget)));
-        _colors.Add(new GraphColorAttachment(target.Index, target.MipLevel, load, clearColor));
+        _colors.Add(new GraphColorAttachment(target.Index, target.MipLevel, target.Layer, load, clearColor));
     }
 
     /// <summary>
-    /// Renders with the texture as a writable depth attachment.
+    /// Renders with mip 0 of one layer as a writable depth attachment, layer 0 for a reference covering every layer.
     /// </summary>
     public void WriteDepth(TextureRef texture, LoadOp load, float clearDepth = 0)
     {
-        var target = ResolveDepthMip(texture);
+        var target = ResolveDepthAttachment(texture);
         _textures.Add(new GraphTextureUse(target, new TextureAccess(BarrierSync.DepthStencil, BarrierAccess.DepthStencilWrite, TextureLayout.DepthStencilWrite)));
-        _depth = new GraphDepthAttachment(target.Index, load, clearDepth, false);
+        _depth = new GraphDepthAttachment(target.Index, target.Layer, load, clearDepth, false);
     }
 
     /// <summary>
-    /// Renders with the texture as a read-only depth attachment for depth testing.
+    /// Renders with mip 0 of one layer as a read-only depth attachment for depth testing, layer 0 for a reference covering every layer.
     /// </summary>
     public void ReadDepth(TextureRef texture)
     {
-        var target = ResolveDepthMip(texture);
+        var target = ResolveDepthAttachment(texture);
         _textures.Add(new GraphTextureUse(target, new TextureAccess(BarrierSync.DepthStencil, BarrierAccess.DepthStencilRead, TextureLayout.DepthStencilRead)));
-        _depth = new GraphDepthAttachment(target.Index, LoadOp.Load, 0, true);
+        _depth = new GraphDepthAttachment(target.Index, target.Layer, LoadOp.Load, 0, true);
     }
 
     /// <summary>
@@ -154,12 +154,15 @@ public sealed class PassBuilder
     internal GraphPass Build(string name, Action<PassContext> execute) =>
         new(name, [.. _textures], [.. _buffers], [.. _colors], _depth, _hasSideEffects, execute);
 
-    private static TextureRef ResolveAttachedMip(TextureRef texture) =>
-        texture.MipLevel == TextureRef.AllMips ? texture.SelectMip(0) : texture;
+    private static TextureRef ResolveAttachment(TextureRef texture) =>
+        new(
+            texture.Index,
+            texture.MipLevel == TextureRef.AllMips ? 0 : texture.MipLevel,
+            texture.Layer == TextureRef.AllLayers ? 0 : texture.Layer);
 
-    private static TextureRef ResolveDepthMip(TextureRef texture)
+    private static TextureRef ResolveDepthAttachment(TextureRef texture)
     {
-        var target = ResolveAttachedMip(texture);
+        var target = ResolveAttachment(texture);
         ArgumentOutOfRangeException.ThrowIfNotEqual(target.MipLevel, 0, nameof(texture));
         return target;
     }
