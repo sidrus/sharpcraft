@@ -49,7 +49,7 @@ public sealed class AerialPerspectiveRig(IGpuDevice device) : IDisposable
 
         var commands = device.BeginFrame();
         var graph = new RenderGraph();
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), camera.ViewProjection));
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), FrameCamera.Create(camera, 0, false, null)));
         var scenePass = new ScenePass(graph, pipelines, frameConstants, context);
         var color = graph.ImportTexture("Scene color", target.Handle, target.Desc, _undefined, _copySource);
         var depth = default(TextureRef);

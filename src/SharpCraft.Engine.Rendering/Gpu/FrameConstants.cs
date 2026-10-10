@@ -193,4 +193,29 @@ public struct FrameConstants
     /// Clipmap level 2's minimum corner in world blocks and the world Y above which it holds nothing.
     /// </summary>
     public Vector4 OccupancyLevel2;
+
+    /// <summary>
+    /// Transforms a world position into clip space without the temporal jitter.
+    /// </summary>
+    public Matrix4x4 UnjitteredViewProjection;
+
+    /// <summary>
+    /// The previous frame's unjittered view-projection, which reprojects a world position into the previous frame.
+    /// </summary>
+    public Matrix4x4 PreviousViewProjection;
+
+    /// <summary>
+    /// The NDC offset the frame's projection is jittered by.
+    /// </summary>
+    public Vector2 Jitter;
+
+    /// <summary>
+    /// The scale applied to texture sampling gradients.
+    /// </summary>
+    public float TextureGradientScale;
+
+    /// <summary>
+    /// The near plane distance of the reversed-Z infinite projection.
+    /// </summary>
+    public float Near;
 }

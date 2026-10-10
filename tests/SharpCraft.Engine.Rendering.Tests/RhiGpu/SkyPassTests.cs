@@ -161,7 +161,7 @@ public class SkyPassTests(GpuDeviceFixture fixture)
         var commands = device.BeginFrame();
         var graph = new RenderGraph();
         var output = graph.ImportTexture("Target", target.Handle, target.Desc, _undefined, _copySource);
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), context.Camera.ViewProjection));
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), FrameCamera.Create(context.Camera, 0, false, null)));
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         var targets = SkyGraphPass.Add(scene, AtmosphereLutGraphPass.Add(scene));
         graph.AddPass(
