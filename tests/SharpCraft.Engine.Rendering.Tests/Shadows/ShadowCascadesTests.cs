@@ -1,6 +1,7 @@
 using System.Numerics;
 using AwesomeAssertions;
 using Bogus;
+using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Shadows;
 
 namespace SharpCraft.Engine.Rendering.Tests.Shadows;
@@ -90,7 +91,13 @@ public class ShadowCascadesTests
     [Fact]
     public void ComputeReversedDepth_ForAnyWorldPoint_ShouldKeepComputesXAndY()
     {
-        var conventional = ComputeConventional();
+        var conventional = ShadowCascades.Compute(
+            _view,
+            _projection,
+            _lightDir,
+            ShadowMapSettings.ShadowDistance,
+            ShadowMapSettings.MapSize,
+            ShadowMapSettings.CascadeCount);
         var reversed = ComputeReversed();
         var point = new Vector3(_faker.Random.Float(-100f, 100f), _faker.Random.Float(-100f, 100f), _faker.Random.Float(-100f, 100f));
 
@@ -150,7 +157,7 @@ public class ShadowCascadesTests
         ShadowCascades.Compute(_view, _projection, _lightDir, _shadowDistance, ShadowMapSize, CascadeCount);
 
     private ShadowCascades.Result ComputeReversed() =>
-        ShadowCascades.ComputeReversedDepth(_view, _projection, _lightDir, _shadowDistance, ShadowMapSize, CascadeCount);
+        ShadowCascades.ComputeReversedDepth(new CameraData(_view, _projection, _position, _faker.Random.Int(64, 1920), _faker.Random.Int(64, 1080)), _lightDir);
 
     private float FindSliceNear(ShadowCascades.Result result, int cascade) => cascade == 0 ? _near : result.SplitDepths[cascade - 1];
 

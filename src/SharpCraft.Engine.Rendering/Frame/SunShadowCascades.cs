@@ -18,12 +18,6 @@ public static class SunShadowCascades
             return null;
         }
 
-        return ShadowCascades.ComputeReversedDepth(
-            context.Camera.View,
-            context.Camera.Projection,
-            sun.Direction,
-            ShadowMapSettings.ShadowDistance,
-            ShadowMapSettings.MapSize,
-            ShadowMapSettings.CascadeCount);
+        return ShadowCascades.ComputeReversedDepth(context.Camera, sun.Direction);
     }
 }

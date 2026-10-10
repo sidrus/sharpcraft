@@ -57,13 +57,7 @@ public sealed class ShadowScene : IDisposable
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
             atmosphereMieG: 0.8f);
-        Cascades = ShadowCascades.ComputeReversedDepth(
-            Context.Camera.View,
-            Context.Camera.Projection,
-            -ToSun,
-            ShadowMapSettings.ShadowDistance,
-            ShadowMapSettings.MapSize,
-            ShadowMapSettings.CascadeCount);
+        Cascades = ShadowCascades.ComputeReversedDepth(Context.Camera, -ToSun);
     }
 
     /// <summary>
