@@ -4,6 +4,7 @@ using NSubstitute;
 using SharpCraft.Client.Rendering;
 using SharpCraft.Client.UI;
 using SharpCraft.Engine.Blocks;
+using SharpCraft.Engine.Physics;
 using SharpCraft.Engine.Rendering.Cameras;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Universe;
@@ -41,7 +42,7 @@ public class GameRenderContextBuilderTests
     {
         var block = NextBlockPosition();
         _world.SetBlock(block.X, block.Y, block.Z, _water);
-        var camera = StubCamera(new Vector3(block.X + 0.5f, block.Y + 0.5f, block.Z + 0.5f));
+        var camera = CreateCameraAt(new Vector3(block.X + 0.5f, block.Y + 0.5f, block.Z + 0.5f));
 
         var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), NextScreenSize());
 
@@ -52,40 +53,33 @@ public class GameRenderContextBuilderTests
     public void Build_WithScreenSize_ShouldSizeTheCameraAndProjectionToIt()
     {
         var size = NextScreenSize();
-        var projection = NextMatrix();
-        var camera = StubCamera(Vector3.Zero);
-        camera.GetProjectionMatrix((float)size.X / size.Y).Returns(projection);
+        var camera = CreateCameraAt(NextVector());
+        camera.Zoom = _faker.Random.Float(30f, 110f);
 
         var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(camera, 1f), size);
 
-        context.Camera.Should().Be(context.Camera with { Projection = projection, ScreenWidth = size.X, ScreenHeight = size.Y });
+        context.Camera.Should().Be(context.Camera with { Projection = camera.GetProjectionMatrix((float)size.X / size.Y), ScreenWidth = size.X, ScreenHeight = size.Y });
     }
 
     [Fact]
     public void Build_WhenCameraIsFirstPerson_ShouldPlaceTheCameraAtTheInterpolatedPosition()
     {
-        var entity = Substitute.For<IPhysicsEntity>();
-        var previous = NextVector();
-        var current = NextVector();
+        var entity = new PhysicsEntity(new Transform { Position = NextVector() }, new PhysicsSystem(_world));
+        entity.Velocity = NextVector();
+        entity.Update(1f);
         var offset = NextVector();
-        entity.PreviousPosition.Returns(previous);
-        entity.Position.Returns(current);
         var alpha = _faker.Random.Float();
 
         var context = new GameRenderContextBuilder(_world, _sdk).Build(CreateFrame(new FirstPersonCamera(entity, offset), alpha), NextScreenSize());
 
-        context.Camera.CameraPosition.Should().Be(Vector3.Lerp(previous, current, alpha) + offset);
+        context.Camera.CameraPosition.Should().Be(Vector3.Lerp(entity.PreviousPosition, entity.Position, alpha) + offset);
     }
 
     private GameFrame CreateFrame(ICamera camera, float alpha) =>
         new(camera, alpha, _faker.Random.Double(), new HudContext(null, null, _sdk, [], null));
 
-    private static ICamera StubCamera(Vector3 position)
-    {
-        var camera = Substitute.For<ICamera>();
-        camera.Position.Returns(position);
-        return camera;
-    }
+    private FirstPersonCamera CreateCameraAt(Vector3 position) =>
+        new(new PhysicsEntity(new Transform { Position = position }, new PhysicsSystem(_world)), Vector3.Zero);
 
     private (int X, int Y, int Z) NextBlockPosition() =>
         (_faker.Random.Int(-100, 100), _faker.Random.Int(1, 200), _faker.Random.Int(-100, 100));
@@ -93,10 +87,4 @@ public class GameRenderContextBuilderTests
     private Vector2D<int> NextScreenSize() => new(_faker.Random.Int(1, 4096), _faker.Random.Int(1, 4096));
 
     private Vector3 NextVector() => new(_faker.Random.Float(-100, 100), _faker.Random.Float(-100, 100), _faker.Random.Float(-100, 100));
-
-    private Matrix4x4 NextMatrix() => new(
-        _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(),
-        _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(),
-        _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(),
-        _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float());
 }
