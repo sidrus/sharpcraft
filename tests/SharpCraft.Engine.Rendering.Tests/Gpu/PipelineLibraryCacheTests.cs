@@ -72,6 +72,22 @@ public sealed class PipelineLibraryCacheTests : IDisposable
     }
 
     [Fact]
+    public void Get_WhenSecondColorFormatIsKnown_ShouldCreateBothColorAttachmentsInOrder()
+    {
+        Format[] formats = [.. _faker.PickRandom(Enum.GetValues<Format>().Where(format => format != Format.Unknown), 2)];
+        var key = CreateGraphicsKey(AddShader(ShaderStage.Vertex), AddShader(ShaderStage.Pixel)) with
+        {
+            ColorFormat = formats[0],
+            SecondColorFormat = formats[1]
+        };
+        using var pipelines = CreateLibrary();
+
+        var pipeline = pipelines.Get(key);
+
+        _graphicsPipelines[pipeline].ColorFormats.Should().Equal(formats);
+    }
+
+    [Fact]
     public void Get_WhenReplacementIsPending_ShouldReturnThePreviousPipeline()
     {
         var pixelShader = AddShader(ShaderStage.Pixel);

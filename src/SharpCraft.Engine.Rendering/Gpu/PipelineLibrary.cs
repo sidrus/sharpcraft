@@ -112,7 +112,8 @@ public sealed class PipelineLibrary(IGpuDevice device, ShaderLibrary shaders) : 
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
     };
 
-    private static Format[] ListColorFormats(GraphicsPipelineKey key) => key.ColorFormat == Format.Unknown ? [] : [key.ColorFormat];
+    private static Format[] ListColorFormats(GraphicsPipelineKey key) =>
+        [.. new[] { key.ColorFormat, key.SecondColorFormat }.TakeWhile(format => format != Format.Unknown)];
 
     private ShaderBytecode Load(string name) => _replacements.GetValueOrDefault(name) ?? shaders.Load(name);
 }
