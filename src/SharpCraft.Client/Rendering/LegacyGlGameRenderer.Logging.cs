@@ -20,6 +20,6 @@ public sealed partial class LegacyGlGameRenderer
     [LoggerMessage(LogLevel.Information, "GL [{source}/{type}] id={id}: {message}")]
     partial void LogGlInfo(GLEnum source, GLEnum type, int id, string? message);
 
-    [LoggerMessage(LogLevel.Debug, "MakeCurrent failed during disposal")]
+    [LoggerMessage(LogLevel.Warning, "MakeCurrent failed during disposal")]
     partial void LogMakeCurrentFailed(Exception ex);
 }
