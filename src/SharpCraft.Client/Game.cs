@@ -352,7 +352,7 @@ public sealed partial class Game : IDisposable
         var entity = new PhysicsEntity(new Transform { Position = new Vector3(1, 65, -6) }, physics);
 
         var hotbar = new Hotbar([.. _sdk.Blocks.All.Select(entry => entry.Key)]);
-        hudRegistry.RegisterHud(new HotbarHud(hotbar, _atlas, _atlas.DiffuseTextureId, _sdk.Blocks));
+        hudRegistry.RegisterHud(new HotbarHud(hotbar, _atlas, new GuiTextureId(_atlas.DiffuseTextureId), _sdk.Blocks));
 
         _camera = new FirstPersonCamera(entity, Vector3.UnitY * 1.6f);
         _playerController = new LocalPlayerController(entity, _camera, _world, _inputProvider, _sdk.Blocks, hotbar);

@@ -69,10 +69,9 @@ public sealed class MainHud : IHud
         var open = true;
         if (gui.Begin("SteamInfo", ref open, GuiWindowSettings.NoDecoration | GuiWindowSettings.AlwaysAutoResize | GuiWindowSettings.NoInputs))
         {
-            if (avatar.AvatarTextureId.HasValue)
+            if (avatar.AvatarTextureId is { } avatarTexture)
             {
-                // Draw the avatar image (64x64)
-                gui.DrawImage(avatar.AvatarTextureId.Value, new Vector2(64, 64));
+                gui.DrawImage(avatarTexture, new Vector2(64, 64));
                 gui.SameLine();
             }
 

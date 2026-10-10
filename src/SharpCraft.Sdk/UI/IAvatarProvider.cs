@@ -14,9 +14,9 @@ public interface IAvatarProvider
     }
 
     /// <summary>
-    /// Gets the texture ID of the user's avatar.
+    /// Gets the GUI texture of the user's avatar.
     /// </summary>
-    IntPtr? AvatarTextureId
+    GuiTextureId? AvatarTextureId
     {
         get;
     }
