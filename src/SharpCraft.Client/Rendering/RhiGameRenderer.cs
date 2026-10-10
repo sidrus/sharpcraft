@@ -33,7 +33,7 @@ namespace SharpCraft.Client.Rendering;
 /// </summary>
 /// <param name="session">The window, world, SDK and mods.</param>
 /// <param name="device">The device created on the session's window, owned and disposed by the renderer.</param>
-public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IGameRenderer
+public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IDisposable
 {
     private readonly RhiGuiTextureStore _textures = new(device);
     private readonly SwapchainImageStates _imageStates = new();
@@ -64,10 +64,14 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
 #endif
     private bool _disposed;
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Gets the number of chunks waiting for a mesh build or upload.
+    /// </summary>
     public int PendingChunkMeshes => _chunks?.PendingMeshes ?? 0;
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Creates every GPU resource and registers the renderer-owned HUDs.
+    /// </summary>
     public void Load(GameRendererSetup setup)
     {
         var window = session.Window;
@@ -128,7 +132,9 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
 #endif
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Draws one frame, HUDs last.
+    /// </summary>
     public void Render(GameFrame frame)
     {
         var window = session.Window;
@@ -193,19 +199,25 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _swapchain.Present();
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Adapts to a new framebuffer size in pixels.
+    /// </summary>
     public void Resize(Vector2D<int> size)
     {
         _swapchain?.Resize(ToExtent(size));
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Adds a torch model whose base sits at <paramref name="basePosition"/>.
+    /// </summary>
     public void PlaceTorch(Vector3 basePosition)
     {
         _torch?.Place(basePosition);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Rebuilds the GPU resources derived from mod content after the mods re-register.
+    /// </summary>
     public void ReloadContent()
     {
         if (_hotbar is { } hotbar && PackAtlas() is { } packed)

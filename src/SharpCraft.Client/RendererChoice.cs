@@ -6,9 +6,9 @@ namespace SharpCraft.Client;
 public enum RendererChoice
 {
     /// <summary>
-    /// The OpenGL 4.6 renderer.
+    /// The platform's preferred RHI backend with fallback.
     /// </summary>
-    LegacyGl,
+    Auto,
 
     /// <summary>
     /// The RHI renderer on Direct3D 12.

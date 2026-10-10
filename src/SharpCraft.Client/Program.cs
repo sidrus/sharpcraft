@@ -130,33 +130,21 @@ var windowOptions = WindowOptions.Default with
     Title = "SharpCraft",
     VSync = false,
     UpdatesPerSecond = 0.0,
-    FramesPerSecond = 0.0
+    FramesPerSecond = 0.0,
+    API = GraphicsAPI.None
 };
 
-IGameRenderer renderer;
 ProgramLog.CreatingWindow(logger);
-using var window = rendererChoice is RendererChoice.LegacyGl
-    ? CreateLegacyGlWindow()
-    : Window.Create(windowOptions with { API = GraphicsAPI.None });
+using var window = Window.Create(windowOptions);
+window.Initialize();
+if (CreateRhiDevice(ToRendererRequest(rendererChoice), new SilkPresentationSurface(window)) is not { } device)
+{
+    SteamClient.Shutdown();
+    return;
+}
+
 var session = new GameSession(window, world, sdk, modLoader);
-
-if (rendererChoice is RendererChoice.LegacyGl)
-{
-    renderer = new LegacyGlGameRenderer(session);
-}
-else
-{
-    window.Initialize();
-    if (CreateRhiDevice(ToRendererRequest(rendererChoice), new SilkPresentationSurface(window)) is not { } device)
-    {
-        SteamClient.Shutdown();
-        return;
-    }
-
-    renderer = new RhiGameRenderer(session, device);
-}
-
-using var game = new Game(session, renderer, scene);
+using var game = new Game(session, new RhiGameRenderer(session, device), scene);
 
 // Game Loop
 ProgramLog.EnteringGameLoop(logger);
@@ -167,21 +155,9 @@ ProgramLog.ShuttingDown(logger);
 SteamClient.Shutdown();
 ProgramLog.ShutdownComplete(logger);
 
-IWindow CreateLegacyGlWindow()
-{
-    var contextFlags = ContextFlags.ForwardCompatible;
-#if DEBUG
-    contextFlags |= ContextFlags.Debug;
-#endif
-
-    return Window.Create(windowOptions with
-    {
-        API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, contextFlags, new APIVersion(4, 6))
-    });
-}
-
 static RendererRequest ToRendererRequest(RendererChoice choice) => choice switch
 {
+    RendererChoice.Auto => RendererRequest.Auto,
     RendererChoice.D3D12 => RendererRequest.D3D12,
     RendererChoice.Vulkan => RendererRequest.Vulkan,
     _ => throw new ArgumentOutOfRangeException(nameof(choice), choice, null)
@@ -190,7 +166,8 @@ static RendererRequest ToRendererRequest(RendererChoice choice) => choice switch
 IGpuDevice? CreateRhiDevice(RendererRequest request, IPresentationSurface surface)
 {
     var platform = OperatingSystem.IsWindows() ? OSPlatform.Windows : OSPlatform.Linux;
-    if (RendererSelection.Resolve(request, platform) is not { } backend)
+    var candidates = RendererSelection.Resolve(request, platform);
+    if (candidates.Count == 0)
     {
         ProgramLog.RendererUnsupportedOnPlatform(logger, request, platform);
         return null;
@@ -202,19 +179,26 @@ IGpuDevice? CreateRhiDevice(RendererRequest request, IPresentationSurface surfac
 #endif
     var options = new GpuDeviceOptions(GpuAdapterKind.Hardware, enableValidation, surface);
 
-    try
+    foreach (var backend in candidates)
     {
-        ProgramLog.CreatingGpuDevice(logger, backend);
-        return backend switch
+        try
         {
-            GpuBackend.D3D12 => D3D12Device.Create(options, loggerFactory),
-            GpuBackend.Vulkan => VulkanDevice.Create(options, loggerFactory),
-            _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, null)
-        };
+            ProgramLog.CreatingGpuDevice(logger, backend);
+            return CreateGpuDevice(backend, options);
+        }
+        catch (GpuDeviceUnavailableException e)
+        {
+            ProgramLog.GpuDeviceUnavailable(logger, backend, e.Reason, string.Join(", ", e.MissingCapabilities), e);
+        }
     }
-    catch (GpuDeviceUnavailableException e)
-    {
-        ProgramLog.GpuDeviceUnavailable(logger, backend, e.Reason, string.Join(", ", e.MissingCapabilities), e);
-        return null;
-    }
+
+    ProgramLog.NoGpuDeviceAvailable(logger, request, string.Join(", ", candidates));
+    return null;
 }
+
+IGpuDevice CreateGpuDevice(GpuBackend backend, GpuDeviceOptions options) => backend switch
+{
+    GpuBackend.D3D12 => D3D12Device.Create(options, loggerFactory),
+    GpuBackend.Vulkan => VulkanDevice.Create(options, loggerFactory),
+    _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, null)
+};

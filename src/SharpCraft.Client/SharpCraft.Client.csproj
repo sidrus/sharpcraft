@@ -54,8 +54,6 @@
         <PackageReference Include="Silk.NET.Core" />
         <PackageReference Include="Silk.NET.Input" />
         <PackageReference Include="Silk.NET.Maths" />
-        <PackageReference Include="Silk.NET.OpenGL" />
-        <PackageReference Include="Silk.NET.OpenGL.Extensions.ImGui" />
         <PackageReference Include="Silk.NET.Windowing.Common" />
         <PackageReference Include="StbImageSharp" />
     </ItemGroup>

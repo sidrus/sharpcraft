@@ -52,8 +52,11 @@ internal static partial class ProgramLog
     [LoggerMessage(LogLevel.Information, "Creating the {backend} device...")]
     public static partial void CreatingGpuDevice(ILogger logger, GpuBackend backend);
 
-    [LoggerMessage(LogLevel.Critical, "The {backend} device is unavailable ({reason}). Missing capabilities: [{missingCapabilities}]")]
+    [LoggerMessage(LogLevel.Warning, "The {backend} device is unavailable ({reason}). Missing capabilities: [{missingCapabilities}]")]
     public static partial void GpuDeviceUnavailable(ILogger logger, GpuBackend backend, GpuDeviceUnavailableReason reason, string missingCapabilities, Exception ex);
+
+    [LoggerMessage(LogLevel.Critical, "No backend for the {request} renderer could create a device. Tried: [{candidates}]")]
+    public static partial void NoGpuDeviceAvailable(ILogger logger, RendererRequest request, string candidates);
 
     [LoggerMessage(LogLevel.Information, "Creating game window...")]
     public static partial void CreatingWindow(ILogger logger);

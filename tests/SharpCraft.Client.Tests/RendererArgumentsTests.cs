@@ -8,7 +8,7 @@ public class RendererArgumentsTests
     private readonly Faker _faker = new();
 
     [Theory]
-    [InlineData("legacy-gl", RendererChoice.LegacyGl)]
+    [InlineData("auto", RendererChoice.Auto)]
     [InlineData("d3d12", RendererChoice.D3D12)]
     [InlineData("vulkan", RendererChoice.Vulkan)]
     public void Parse_WhenRendererIsNamed_ShouldReturnTheNamedChoice(string value, RendererChoice expected)
@@ -21,13 +21,13 @@ public class RendererArgumentsTests
     }
 
     [Fact]
-    public void Parse_WhenRendererFlagIsAbsent_ShouldReturnLegacyGl()
+    public void Parse_WhenRendererFlagIsAbsent_ShouldReturnAuto()
     {
         var args = _faker.Lorem.Words();
 
         var choice = RendererArguments.Parse(args);
 
-        choice.Should().Be(RendererChoice.LegacyGl);
+        choice.Should().Be(RendererChoice.Auto);
     }
 
     [Fact]
@@ -44,6 +44,16 @@ public class RendererArgumentsTests
     public void Parse_WhenRendererValueIsUnknown_ShouldThrowArgumentException()
     {
         var args = new[] { "--renderer", _faker.Random.AlphaNumeric(12) };
+
+        var parse = () => RendererArguments.Parse(args);
+
+        parse.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Parse_WhenRendererIsLegacyGl_ShouldThrowArgumentException()
+    {
+        var args = new[] { "--renderer", "legacy-gl" };
 
         var parse = () => RendererArguments.Parse(args);
 
