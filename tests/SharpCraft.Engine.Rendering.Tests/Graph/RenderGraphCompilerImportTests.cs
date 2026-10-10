@@ -119,6 +119,54 @@ public class RenderGraphCompilerImportTests
         compiled.BufferEndStates.Should().Equal(new BufferEndState(buffer.Index, new BufferAccess(BarrierSync.ComputeShading, BarrierAccess.UnorderedAccess)));
     }
 
+    [Fact]
+    public void Compile_WhenAnArrayImportIsSampled_ShouldMoveEveryLayerFromTheInitialState()
+    {
+        var graph = new RenderGraph();
+        var layers = _faker.Random.Int(2, 6);
+        var imported = graph.ImportTexture(CreateName(), CreateRandomTexture(), GraphFakes.TextureDescs.Generate() with { ArrayLayers = layers }, _rendered, null);
+        AddComputeReadPass(graph, imported);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[0].Barriers.Textures.Should().Equal(
+            new GraphTextureBarrier(
+                imported.Index,
+                BarrierSync.RenderTarget,
+                BarrierSync.ComputeShading,
+                BarrierAccess.RenderTarget,
+                BarrierAccess.ShaderResource,
+                TextureLayout.RenderTarget,
+                TextureLayout.ShaderResource,
+                new SubresourceRange(0, 1, 0, layers),
+                false));
+    }
+
+    [Fact]
+    public void Compile_WhenPassesWriteDifferentLayersOfAnImport_ShouldKeepEachThroughItsOwnRoot()
+    {
+        var graph = new RenderGraph();
+        var names = new[] { CreateName(), CreateName() };
+        var imported = graph.ImportTexture(CreateName(), CreateRandomTexture(), GraphFakes.TextureDescs.Generate() with { ArrayLayers = 4 }, _sampled, null);
+        graph.AddPass(names[0], pass => pass.ReadWriteStorage(imported.SelectLayer(0)), _noop);
+        graph.AddPass(names[1], pass => pass.ReadWriteStorage(imported.SelectLayer(3)), _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes.Select(pass => pass.Name).Should().Equal(names);
+        compiled.Passes[1].Barriers.Textures.Should().Equal(
+            new GraphTextureBarrier(
+                imported.Index,
+                BarrierSync.PixelShading,
+                BarrierSync.ComputeShading,
+                BarrierAccess.ShaderResource,
+                BarrierAccess.UnorderedAccess,
+                TextureLayout.ShaderResource,
+                TextureLayout.UnorderedAccess,
+                new SubresourceRange(0, 1, 3, 1),
+                false));
+    }
+
     private void AddComputeReadPass(RenderGraph graph, TextureRef texture)
     {
         graph.AddPass(

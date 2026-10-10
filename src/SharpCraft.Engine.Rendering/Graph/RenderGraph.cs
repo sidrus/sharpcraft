@@ -17,7 +17,7 @@ public sealed class RenderGraph
     public TextureRef ImportTexture(string name, TextureHandle texture, TextureDesc desc, TextureAccess initial, TextureAccess? final)
     {
         _textures.Add(new GraphTexture(name, desc, new TextureImport(texture, initial, final)));
-        return new TextureRef(_textures.Count - 1, TextureRef.AllMips);
+        return new TextureRef(_textures.Count - 1, TextureRef.AllMips, TextureRef.AllLayers);
     }
 
     /// <summary>

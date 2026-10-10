@@ -269,8 +269,8 @@ public class RenderGraphCompilerTests
 
         compiled.Passes[0].Attachments.Should().BeEquivalentTo(
             new PassAttachments(
-                [new GraphColorAttachment(cleared.Index, 0, LoadOp.Clear, clearColor), new GraphColorAttachment(loaded.Index, 0, LoadOp.Load, Vector4.Zero)],
-                new GraphDepthAttachment(depth.Index, LoadOp.Clear, clearDepth, false),
+                [new GraphColorAttachment(cleared.Index, 0, 0, LoadOp.Clear, clearColor), new GraphColorAttachment(loaded.Index, 0, 0, LoadOp.Load, Vector4.Zero)],
+                new GraphDepthAttachment(depth.Index, 0, LoadOp.Clear, clearDepth, false),
                 new Extent2D(desc.Width, desc.Height)));
     }
 
@@ -300,7 +300,7 @@ public class RenderGraphCompilerTests
         var compiled = RenderGraphCompiler.Compile(graph.Describe());
 
         compiled.Passes[1].Attachments.Should().BeEquivalentTo(
-            new PassAttachments([], new GraphDepthAttachment(depth.Index, LoadOp.Load, 0, true), new Extent2D(desc.Width, desc.Height)));
+            new PassAttachments([], new GraphDepthAttachment(depth.Index, 0, LoadOp.Load, 0, true), new Extent2D(desc.Width, desc.Height)));
     }
 
     [Fact]
@@ -366,6 +366,177 @@ public class RenderGraphCompilerTests
             [new TransientTexture(texture.Index, textureName, textureDesc, 0, 1), new TransientTexture(output.Index, outputName, outputDesc, 1, 2)],
             options => options.WithStrictOrdering());
         compiled.TransientBuffers.Should().BeEquivalentTo([new TransientBuffer(buffer.Index, bufferName, bufferDesc, 0, 2)]);
+    }
+
+    [Fact]
+    public void Compile_WhenPassReadsALayerOnlyAnotherLayerWasWrittenIn_ShouldThrowUnwrittenResource()
+    {
+        var graph = new RenderGraph();
+        var passName = CreateName();
+        var textureName = CreateName();
+        var shadow = default(TextureRef);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                shadow = pass.CreateTexture(textureName, GraphFakes.CreateDepthArray(2));
+                pass.WriteDepth(shadow.SelectLayer(0), LoadOp.Clear);
+            },
+            _noop);
+        graph.AddPass(
+            passName,
+            pass =>
+            {
+                pass.ReadTexture(shadow.SelectLayer(1));
+                pass.MarkSideEffects();
+            },
+            _noop);
+
+        var compile = () => RenderGraphCompiler.Compile(graph.Describe());
+
+        var thrown = compile.Should().Throw<UnwrittenResourceException>().Which;
+        thrown.Pass.Should().Be(passName);
+        thrown.Resource.Should().Be(textureName);
+    }
+
+    [Fact]
+    public void Compile_WhenAWholeReadCoversAnUnwrittenTransientLayer_ShouldThrowUnwrittenResource()
+    {
+        var graph = new RenderGraph();
+        var passName = CreateName();
+        var shadow = default(TextureRef);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                shadow = pass.CreateTexture(CreateName(), GraphFakes.CreateDepthArray(4));
+                pass.WriteDepth(shadow.SelectLayer(2), LoadOp.Clear);
+            },
+            _noop);
+        graph.AddPass(
+            passName,
+            pass =>
+            {
+                pass.ReadTexture(shadow);
+                pass.MarkSideEffects();
+            },
+            _noop);
+
+        var compile = () => RenderGraphCompiler.Compile(graph.Describe());
+
+        compile.Should().Throw<UnwrittenResourceException>().Which.Pass.Should().Be(passName);
+    }
+
+    [Fact]
+    public void Compile_WhenPassUsesOneLayerTwice_ShouldThrowInvalidOperation()
+    {
+        var graph = new RenderGraph();
+        var layer = _faker.Random.Int(0, 3);
+        var texture = default(TextureRef);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate() with { ArrayLayers = 4 });
+                pass.ReadWriteStorage(texture);
+            },
+            _noop);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                pass.ReadTexture(texture.SelectLayer(layer));
+                pass.CopySource(texture.SelectLayer(layer));
+                pass.MarkSideEffects();
+            },
+            _noop);
+
+        var compile = () => RenderGraphCompiler.Compile(graph.Describe());
+
+        compile.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Compile_WhenPassUsesTwoLayersOfOneTexture_ShouldKeepThePass()
+    {
+        var graph = new RenderGraph();
+        var names = new[] { CreateName(), CreateName() };
+        var texture = default(TextureRef);
+        graph.AddPass(
+            names[0],
+            pass =>
+            {
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate() with { ArrayLayers = 2 });
+                pass.ReadWriteStorage(texture);
+            },
+            _noop);
+        graph.AddPass(
+            names[1],
+            pass =>
+            {
+                pass.ReadTexture(texture.SelectLayer(0));
+                pass.CopySource(texture.SelectLayer(1));
+                pass.MarkSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes.Select(pass => pass.Name).Should().Equal(names);
+    }
+
+    [Fact]
+    public void Compile_WhenOnlyAnotherLayerIsRead_ShouldCullTheEarlierLayersWriter()
+    {
+        var graph = new RenderGraph();
+        var names = new[] { CreateName(), CreateName() };
+        var texture = default(TextureRef);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                texture = pass.CreateTexture(CreateName(), GraphFakes.TextureDescs.Generate() with { ArrayLayers = 2 });
+                pass.ReadWriteStorage(texture.SelectLayer(0));
+            },
+            _noop);
+        graph.AddPass(names[0], pass => pass.ReadWriteStorage(texture.SelectLayer(1)), _noop);
+        graph.AddPass(
+            names[1],
+            pass =>
+            {
+                pass.ReadTexture(texture.SelectLayer(1));
+                pass.MarkSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes.Select(pass => pass.Name).Should().Equal(names);
+    }
+
+    [Fact]
+    public void Compile_WhenWriteDepthTargetsALayer_ShouldAttachThatLayer()
+    {
+        var graph = new RenderGraph();
+        var layers = _faker.Random.Int(2, 6);
+        var layer = _faker.Random.Int(1, layers - 1);
+        var clearDepth = _faker.Random.Float();
+        var desc = GraphFakes.CreateDepthArray(layers);
+        var shadow = default(TextureRef);
+        graph.AddPass(
+            CreateName(),
+            pass =>
+            {
+                shadow = pass.CreateTexture(CreateName(), desc);
+                pass.WriteDepth(shadow.SelectLayer(layer), LoadOp.Clear, clearDepth);
+                pass.MarkSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[0].Attachments.Should().BeEquivalentTo(
+            new PassAttachments([], new GraphDepthAttachment(shadow.Index, layer, LoadOp.Clear, clearDepth, false), new Extent2D(desc.Width, desc.Height)));
     }
 
     private TextureRef ImportShaderResource(RenderGraph graph)

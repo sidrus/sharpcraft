@@ -15,7 +15,7 @@ internal sealed class PassCulling
     {
         _description = description;
         _textureWriters = description.Textures
-            .Select(texture => new int?[texture.Desc.MipLevels])
+            .Select(texture => new int?[GraphAccess.CountSubresources(texture.Desc)])
             .ToArray();
         _bufferWriters = new int?[description.Buffers.Count];
     }
@@ -47,7 +47,7 @@ internal sealed class PassCulling
 
     private bool CollectTextureDependencies(GraphPass pass, HashSet<int> dependencies)
     {
-        var used = new HashSet<(int Texture, int Mip)>();
+        var used = new HashSet<(int Texture, int Subresource)>();
         var writesImport = false;
 
         foreach (var use in pass.Textures)
@@ -56,14 +56,15 @@ internal sealed class PassCulling
             var isWrite = GraphAccess.IsWrite(use.Access.Access);
             writesImport |= isWrite && texture.Import is not null;
 
-            foreach (var mip in GraphAccess.ListMipLevels(use.Texture, texture.Desc))
+            foreach (var subresource in GraphAccess.ListSubresources(use.Texture, texture.Desc))
             {
-                if (!used.Add((use.Texture.Index, mip)))
+                var flat = GraphAccess.ToSubresourceIndex(subresource, texture.Desc);
+                if (!used.Add((use.Texture.Index, flat)))
                 {
-                    throw new InvalidOperationException($"Pass '{pass.Name}' uses mip {mip} of '{texture.Name}' more than once.");
+                    throw new InvalidOperationException($"Pass '{pass.Name}' uses mip {subresource.Mip} of layer {subresource.Layer} of '{texture.Name}' more than once.");
                 }
 
-                var writer = _textureWriters[use.Texture.Index][mip];
+                var writer = _textureWriters[use.Texture.Index][flat];
 
                 if (!isWrite && writer is null && texture.Import is null)
                 {
@@ -116,9 +117,10 @@ internal sealed class PassCulling
     {
         foreach (var use in pass.Textures.Where(use => GraphAccess.IsWrite(use.Access.Access)))
         {
-            foreach (var mip in GraphAccess.ListMipLevels(use.Texture, _description.Textures[use.Texture.Index].Desc))
+            var desc = _description.Textures[use.Texture.Index].Desc;
+            foreach (var subresource in GraphAccess.ListSubresources(use.Texture, desc))
             {
-                _textureWriters[use.Texture.Index][mip] = index;
+                _textureWriters[use.Texture.Index][GraphAccess.ToSubresourceIndex(subresource, desc)] = index;
             }
         }
 
