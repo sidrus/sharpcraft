@@ -66,6 +66,8 @@ public sealed class SyntheticScene : IDisposable
     private const float Noon = 12.0f;
     private const float Dawn = 5.5f;
     private const float Night = 22.0f;
+    private const float SettledExposureStops = 0.25f;
+    private const int SettledFrames = 3;
 
     private static readonly TimeSpan _meshingTimeout = TimeSpan.FromSeconds(30);
     private static readonly ResourceLocation _ground = new("test", "ground");
@@ -106,6 +108,9 @@ public sealed class SyntheticScene : IDisposable
     private readonly List<GpuStaticMesh> _staticMeshes = [];
     private Vector3 _cameraPosition = _defaultCameraPosition;
     private Matrix4x4 _view = _defaultView;
+    private bool _settlesPreExposure;
+    private float? _settledExposure;
+    private int _framesSinceSettledChange;
 
     /// <summary>
     /// Builds the world and uploads the block texture arrays on <paramref name="device"/>.
@@ -243,14 +248,22 @@ public sealed class SyntheticScene : IDisposable
     public PointLightData[] PointLights { get; set; } = [];
 
     /// <summary>
-    /// Turns off temporal antialiasing and the volumetrics, whose dither changes every frame, and makes the exposure adapt fully
-    /// within each frame, so two frames of the same scene display the same image.
+    /// The adapted exposure every later frame is pre-exposed by in place of the one read back from the latest completed frame, or null to read it back.
+    /// </summary>
+    public float? AdaptedExposureOverride { get; set; }
+
+    /// <summary>
+    /// Turns off temporal antialiasing and the volumetrics, whose dither changes every frame, makes the exposure adapt fully
+    /// within each frame, and settles the pre-exposure, so two frames of the same scene display the same image and shade with the
+    /// same pre-exposure. A settled pre-exposure follows the read-back adapted exposure only once it differs by more than
+    /// a quarter stop, and <see cref="RenderUntilMeshed"/> also waits for it to hold for three frames.
     /// </summary>
     public void MakeFramesRepeatable()
     {
         UseTaa = false;
         PostProcessing.VolumetricEnabled = false;
         Settings.AutoExposureSpeed = InstantAdaptationSpeed;
+        _settlesPreExposure = true;
     }
 
     /// <summary>
@@ -300,7 +313,8 @@ public sealed class SyntheticScene : IDisposable
         var graph = new RenderGraph();
         var output = graph.ImportTexture("Output", _target.Handle, _target.Desc, _undefined, _copySource);
         var sceneColor = graph.ImportTexture("Scene color capture", _sceneColor.Handle, _sceneColor.Desc, _undefined, _copySource);
-        var targets = _renderer.AddPasses(graph, CreateFrame(), output, Format.Rgba8Unorm);
+        var frame = CreateFrame();
+        var targets = _renderer.AddPasses(graph, frame, output, Format.Rgba8Unorm);
         var passNames = graph.Describe().Passes.Select(pass => pass.Name).ToList();
         graph.AddPass(
             "Scene color capture",
@@ -319,11 +333,11 @@ public sealed class SyntheticScene : IDisposable
         _device.EndFrame(commands);
         var display = ReadDisplay();
         _ = _sceneColor.TransitionTo(TextureState.CopySource);
-        return new SyntheticFrame(display, _probe.ReadTexture(_sceneColor, new TextureRegion(0, 0, 0, Width, Height)), passNames);
+        return new SyntheticFrame(display, _probe.ReadTexture(_sceneColor, new TextureRegion(0, 0, 0, Width, Height)), passNames, frame.Context.Lighting.PreExposure);
     }
 
     /// <summary>
-    /// Renders frames until every chunk is meshed and uploaded, and returns the first frame that draws them all.
+    /// Renders frames until every chunk is meshed and uploaded and any settled pre-exposure holds, and returns the first frame that draws them all.
     /// </summary>
     public Vector4[] RenderUntilMeshed()
     {
@@ -332,7 +346,7 @@ public sealed class SyntheticScene : IDisposable
         while (clock.Elapsed < _meshingTimeout)
         {
             var frame = RenderFrame();
-            var idle = Chunks.PendingMeshes == 0 && World.GetLoadedChunks().All(chunk => !chunk.IsDirty);
+            var idle = Chunks.PendingMeshes == 0 && World.GetLoadedChunks().All(chunk => !chunk.IsDirty) && HasSettledPreExposure();
             if (idle && settled)
             {
                 return frame;
@@ -490,6 +504,27 @@ public sealed class SyntheticScene : IDisposable
 
     private SceneFrame CreateFrame() => new(CreateContext(), _textures.Materials, [.. World.GetLoadedChunks()], _staticMeshes, FrameSeconds, PostProcessing);
 
+    private bool HasSettledPreExposure() =>
+        !_settlesPreExposure || AdaptedExposureOverride is not null || (_settledExposure is not null && _framesSinceSettledChange >= SettledFrames);
+
+    private float? ReadAdaptedExposure()
+    {
+        var readBack = _exposure.ReadCompletedExposure();
+        if (!_settlesPreExposure)
+        {
+            return readBack;
+        }
+
+        _framesSinceSettledChange++;
+        if (readBack is { } exposure && (_settledExposure is not { } settled || MathF.Abs(MathF.Log2(exposure / settled)) > SettledExposureStops))
+        {
+            _settledExposure = exposure;
+            _framesSinceSettledChange = 0;
+        }
+
+        return _settledExposure;
+    }
+
     private RenderContext CreateContext()
     {
         var context = RenderContextBuilder.Build(
@@ -508,7 +543,8 @@ public sealed class SyntheticScene : IDisposable
             atmosphereRayleigh: 1.0f,
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
-            atmosphereMieG: 0.8f);
+            atmosphereMieG: 0.8f,
+            adaptedExposure: AdaptedExposureOverride ?? ReadAdaptedExposure());
         return context with { Effects = context.Effects with { UseTaa = UseTaa, UseBloom = UseBloom } };
     }
 }

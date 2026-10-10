@@ -148,6 +148,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
             || _scene is null
             || _executor is null
             || _content is null
+            || _exposure is null
             || framebuffer.X <= 0
             || framebuffer.Y <= 0)
         {
@@ -173,7 +174,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
             SwapchainImageStates.Presented);
 
         IChunk[] loadedChunks = [.. session.World.GetLoadedChunks()];
-        var context = _contextBuilder.Build(frame, framebuffer) with
+        var context = _contextBuilder.Build(frame, framebuffer, _exposure.ReadCompletedExposure()) with
         {
             Atmosphere = _postProcessSettings.Atmosphere
         };

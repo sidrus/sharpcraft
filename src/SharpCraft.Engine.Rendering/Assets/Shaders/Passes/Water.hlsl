@@ -330,5 +330,5 @@ float4 PSMain(WaterVaryings input) : SV_Target
     float foamFactor = pow(1.0 - nDotV, 8.0);
     baseAlpha = lerp(baseAlpha, 0.95, foamFactor * 0.3);
 
-    return float4(waterColor, clamp(baseAlpha, 0.4, 0.97));
+    return float4(min(waterColor, HalfPrecisionSceneCeiling), clamp(baseAlpha, 0.4, 0.97));
 }

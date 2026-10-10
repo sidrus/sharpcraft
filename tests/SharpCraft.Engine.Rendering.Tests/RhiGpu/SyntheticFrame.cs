@@ -8,4 +8,5 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 /// <param name="Display">The display-referred texels in row-major order.</param>
 /// <param name="SceneColor">The pre-exposed scene radiance before the output transform, in row-major order.</param>
 /// <param name="PassNames">The names of the passes the frame's graph declared, in order.</param>
-public sealed record SyntheticFrame(Vector4[] Display, Vector4[] SceneColor, IReadOnlyList<string> PassNames);
+/// <param name="PreExposure">The pre-exposure the frame was shaded with.</param>
+public sealed record SyntheticFrame(Vector4[] Display, Vector4[] SceneColor, IReadOnlyList<string> PassNames, float PreExposure);

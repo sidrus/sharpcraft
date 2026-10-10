@@ -33,9 +33,11 @@ public class IblExposureScaleTests(GpuDeviceFixture fixture, ITestOutputHelper o
         scene.Settings.UseIbl = true;
         var bakedElevation = _faker.Random.Float(-6.0f, -2.0f);
         scene.SunElevationDegrees = bakedElevation;
+        scene.AdaptedExposureOverride = CalculatePreExposure(bakedElevation);
         scene.RenderUntilMeshed();
         var baked = scene.CaptureFrame().SceneColor;
         scene.SunElevationDegrees = bakedElevation + SubBakeMoveDegrees;
+        scene.AdaptedExposureOverride = CalculatePreExposure(bakedElevation + SubBakeMoveDegrees);
 
         var rescaled = scene.CaptureFrame().SceneColor;
 

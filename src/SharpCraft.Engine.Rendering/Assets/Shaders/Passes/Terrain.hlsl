@@ -282,5 +282,5 @@ float4 PSMain(TerrainVaryings input) : SV_Target
     }
 
     float3 emitted = albedo * emission * BlockEmissionLuminance * g_Frame.PreExposure;
-    return float4(ambient + lo + emitted, 1.0);
+    return float4(min(ambient + lo + emitted, HalfPrecisionSceneCeiling), 1.0);
 }

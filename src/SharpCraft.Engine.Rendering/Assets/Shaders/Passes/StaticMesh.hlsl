@@ -1,4 +1,5 @@
 #include "Common/Bindless.hlsli"
+#include "Common/Math.hlsli"
 #include "Common/Samplers.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/StaticMeshConstants.hlsli"
@@ -59,5 +60,5 @@ float4 PSMain(StaticMeshVaryings input) : SV_Target
     float glow = smoothstep(StaticMeshGlowStart, StaticMeshGlowEnd, input.TexCoord.y);
     float3 emission = albedo * glow * StaticMeshGlowStrength;
 
-    return float4(lit + emission, 1.0);
+    return float4(min(lit + emission, HalfPrecisionSceneCeiling), 1.0);
 }
