@@ -62,3 +62,7 @@ float4 PSMain(StaticMeshVaryings input) : SV_Target
 
     return float4(min(lit + emission, HalfPrecisionSceneCeiling), 1.0);
 }
+
+void PSPrepass(StaticMeshVaryings input)
+{
+}

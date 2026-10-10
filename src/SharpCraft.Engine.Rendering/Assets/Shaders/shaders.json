@@ -265,6 +265,55 @@
       "entryPoint": "PSMain",
       "stage": "Pixel",
       "defines": []
+    },
+    {
+      "name": "static_mesh_prepass_ps",
+      "source": "Passes/StaticMesh.hlsl",
+      "entryPoint": "PSPrepass",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "hiz_copy_cs",
+      "source": "Passes/HiZ.hlsl",
+      "entryPoint": "CSCopy",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "hiz_reduce_cs",
+      "source": "Passes/HiZ.hlsl",
+      "entryPoint": "CSReduce",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "contact_shadows_ps",
+      "source": "Passes/ContactShadows.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "gtao_denoise_ps",
+      "source": "Passes/GtaoDenoise.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "ssr_ps",
+      "source": "Passes/ScreenSpaceReflections.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "underwater_medium_ps",
+      "source": "Passes/UnderwaterMedium.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
     }
   ]
 }
