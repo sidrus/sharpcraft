@@ -926,7 +926,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 - `sun_vs` builds the six billboard corners (-1, 1), (-1, -1), (1, -1), (-1, 1), (1, -1), (1, 1) from `SV_VertexID`, places the billboard at `ToSun * 100` around `CameraPosition`, and writes clip depth 0. `sun_ps` clips at the horizon, discards outside the disk, softens the edge, tints toward orange near the horizon, and outputs alpha for `AlphaBlend`. The billboard has no consistent winding, so its pipeline uses `CullMode.None`.
 - `terrain_vs` pulls the 32-byte vertex from the `ByteAddressBuffer` at `VertexBufferIndex`, at `SV_VertexID * 32`, with position at byte 0, uv at 12, and normal at 20. The world position is the vertex position plus `ChunkOrigin`. The tangent and bitangent are built per face as `terrain.vert` does and passed as two interpolants.
 - `terrain_ps` samples the albedo and every enabled material map through `SamplerPointClamp` and discards alpha below 0.1. The atlas albedo texture uses an sRGB format, so sampling decodes it and the shader applies no conversion. It then sums three terms, as legacy `terrain.frag` does.
-  - The sun through `CalcPbrLighting`. When `CascadeCount` is above 0, the cascade is the first whose `CascadeSplits` entry exceeds the camera distance, or the last one. The receiver moves `CascadeSplits[layer] * 0.0016` along the shading normal, is transformed by that cascade's shadow matrix, and the sun term is scaled by `1 - CalcShadowCsm` on the `Texture2DArray<float>` at `ShadowMapIndex` with the cascade's `PenumbraScales` and `DepthRanges` entries and `ShadowMapTexelSize`. With `CascadeCount` 0 the sun is unshadowed.
+  - The sun through `CalcPbrLighting`. When `CascadeCount` is above 0, `SelectShadowCascade` picks the first cascade whose `CascadeSplits` entry exceeds the view depth, or the last one. The receiver moves `CascadeSplits[layer] * 0.0016` along the shading normal, is transformed by that cascade's shadow matrix, and the sun term is scaled by `1 - CalcShadowCsm` on the `Texture2DArray<float>` at `ShadowMapIndex` with the cascade's `PenumbraScales` and `DepthRanges` entries and `ShadowMapTexelSize`. With `CascadeCount` 0 the sun is unshadowed.
   - The clustered point lights. The cluster is `ClusterIndex` of `SV_Position.xy`, the view-space Z from `View`, and `ScreenSize`. The count comes from the raw buffer at `ClusterCountsIndex` and each index from the one at `ClusterIndicesIndex`, and each light loads through `LoadPointLight` at `ClusterLightsIndex` and `ClusterLightsByteOffset` and adds `CalcPbrLighting` with `PointLightRadiance`.
   - The ambient, `EvaluateIbl` with the interpolated normal as the geometric normal when bit 0 of `LightingFlags` is set, and otherwise the legacy non-IBL fallback.
 - `output_ps` samples the scene with `SamplerPointClamp` through `SampleLevel`, multiplies by `Exposure`, applies the underwater tint and wobble when `Underwater` is nonzero, sanitizes, tone maps with ACES Hill, applies the piecewise sRGB OETF, and adds the TPDF dither at `SV_Position.xy`.
@@ -1214,6 +1214,7 @@ The top Decisions table holds the cascade depth convention, the caster pipeline,
 |---|---|
 | `ShadowMap.WriteViewConstants` allocates the cascade's view constants. | The execute lambda has no device, and the shadow map already holds the device that owns it. |
 | `Common/Shadows.hlsli` keeps the legacy bias constants, and the caller offsets the receiver along its normal by `CascadeSplits[layer] * 0.0016` meters before the light-space transform, as the legacy `terrain.frag` does. | With the normal offset, the legacy bias keeps flat ground at most 0.0011 shadowed between 30 and 80 degrees of sun elevation while ground under a block reads 1. |
+| `SelectShadowCascade` compares the receiver's view depth with `CascadeSplits`, where the legacy `terrain.frag` compares the camera distance. | `ShadowCascades.Compute` fits each cascade to a slice bounded by view depths, so the split basis must match. With the camera distance, a receiver near a screen corner, whose distance exceeds its depth by up to about 1.7 times at a 70 degree field of view and a 16:9 aspect, falls to the next, coarser cascade. |
 
 ### Cascades
 
@@ -1238,6 +1239,7 @@ The top Decisions table holds the cascade depth convention, the caster pipeline,
 | `ShadowNoise(seed, index)` | The legacy `random` hash, in [0, 1). |
 | `PenumbraRadiusTexels(depthDelta, depthRange, penumbraScale, texelSize)` | Half the sun's penumbra in texels for a blocker `depthDelta` of depth ahead of the receiver, `0.5 * penumbraScale * depthDelta * depthRange / texelSize`. |
 | `BlockerDepth(map, uv, layer, receiverDepth, searchTexels, texelSize)` | Reads raw depth through `SamplerPointClamp` with `SampleLevel` over the search disk and returns the mean depth of the texels whose depth is greater than `receiverDepth`, or -1 when none are. |
+| `SelectShadowCascade(worldPosition, view, splits, cascadeCount)` | Returns the first cascade whose split exceeds the view depth `-mul(float4(worldPosition, 1), view).z`, or the last cascade. |
 | `CalcShadowCsm(map, lightSpacePosition, layer, normal, lightDir, penumbraScale, depthRange, texelSize)` | Returns 0 for lit and 1 for fully shadowed. `lightDir` points toward the light. |
 
 `CalcShadowCsm` follows these reversed-depth rules.
@@ -1246,7 +1248,7 @@ The top Decisions table holds the cascade depth convention, the caster pipeline,
 - The reference depth is the receiver depth plus the bias, which moves it toward the light. A texel whose depth is greater than the reference is a blocker.
 - The blocker distance is `blockerDepth - receiverDepth`. With no blocker the result is 0.
 - The filter rotates the 32-sample Fibonacci disk by `ShadowNoise` of the uv and depth and averages `SampleCmpLevelZero` through `SamplerShadowCompare` at the reference depth. A sample is lit where the reference is strictly greater than the stored depth.
-- The caller picks the cascade and offsets the world position along the surface normal by `CascadeSplits[layer] * 0.0016` meters before multiplying by the cascade's matrix.
+- The caller picks the cascade with `SelectShadowCascade` and offsets the world position along the surface normal by `CascadeSplits[layer] * 0.0016` meters before multiplying by the cascade's matrix.
 
 ### Shadow map
 
@@ -1280,6 +1282,8 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 `ShadowCascadesTests` in `tests/SharpCraft.Engine.Rendering.Tests/Shadows` run on a Faker camera and sun, with a Faker shadow distance for `Compute`. For `ComputeReversedDepth` they check that the cascade center maps to depth 0.5, a point moved toward the sun maps to a greater depth than the center, `center - lightDir * 2r` maps to 1 and `center + lightDir * 2r` to 0 within 1e-5, and X and Y equal `Compute`'s. For `Compute` they check that the splits ascend to the shadow distance and follow the split formula for a Faker lambda, every slice corner projects inside [-1, 1], and the world origin lies on the texel grid within 1e-3 texels.
 
 `ShadowPenumbraShaderTests` in `RhiGpu` ports the legacy test of the same name on both backends. The compute probe `Penumbra.hlsl` includes `Common/Shadows.hlsli` and stores `PenumbraRadiusTexels` through `StorageReadback`, with the mirror `PenumbraConstants(DepthDelta, DepthRange, PenumbraScale, TexelSize, OutputIndex)`. For a cascade radius of 50 meters, a depth range of 200 meters, and a 2048-texel map, blockers at 0.25, 1, 8, and 30 meters give half of `Photometry.SunPenumbraWidth` in texels within 1%, and a blocker touching the receiver gives exactly 0.
+
+`CascadeSelectionTests` in `RhiGpu` run on both backends. The compute probe `CascadeSelection.hlsl` binds `FrameConstants` at `b1` and stores `SelectShadowCascade` for the world position in its pass constants, `CascadeSelectionConstants(WorldPosition, OutputIndex)`. For a Faker camera and the `ComputeReversedDepth` splits, a receiver at 85 to 97 percent of the first split's view depth near a Faker screen corner selects cascade 0, although its camera distance exceeds that split.
 
 `ShadowScene` in `RhiGpu` holds the scene the next two classes render. It is a 32 by 32 meter ground quad at Y 0 centered on the origin and a unit cube standing on it over the origin, uploaded as two chunk meshes through `ChunkUpload` and `ChunkUploadGraphPass`. The camera sits at (0, 6, 14) looking at the origin with a 70 degree reversed-Z infinite projection at a 16:9 aspect, the sun stands at a 30 degree azimuth, and the cascades come from `ComputeReversedDepth` with the `ShadowMapSettings` values. `AddPasses` adds the upload pass, writes the frame constants with the shadow lighting, and calls `ShadowGraphPass.Add` over a `ShadowMap`.
 
@@ -1738,7 +1742,7 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `SunDisk.hlsl` | `VSDiskCenter` | `SunConstants` | Includes `Passes/Sun.hlsl` and emits a full-screen triangle with `SunVaryings`, so the built `sun_ps` links against the same struct. `TexCoord` is 0.5 at the center of the target and `WorldDir` points straight up. |
 | `GraphProbe.hlsl` | `VSMain`, `PSFill`, `PSSample` | `GraphProbeConstants` | Draws a full-screen triangle at the depth in its pass constants. `PSFill` writes the constant color and `PSSample` loads the texture at the bindless index in its constants at the pixel position. |
 | `DefinedColor.hlsl` | `PSMain` | none | Returns its `FILL_COLOR` define times a `float4` pass constant. WARP leaves 4-pixel blocks of the target unwritten for a pixel shader whose output is a compile-time constant, and reading the constant makes it fill every pixel. |
-| `Penumbra.hlsl`, `ShadowSample.hlsl` | `CSMain` | `PenumbraConstants`, `ShadowSampleConstants` | Described in Shadow tests. |
+| `Penumbra.hlsl`, `ShadowSample.hlsl`, `CascadeSelection.hlsl` | `CSMain` | `PenumbraConstants`, `ShadowSampleConstants`, `CascadeSelectionConstants` | Described in Shadow tests. |
 | `ClusterMath.hlsl` | `CSIndex`, `CSMinimum`, `CSMaximum` | `ClusterMathConstants` | Described in the Clustered lights section's Tests. |
 | `CubeConvention.hlsl`, `Furnace.hlsl`, `IblSkyCaptureProbe.hlsl` | Described in IBL tests | `CubeConventionConstants`, `FurnaceConstants`, `IblSkyCaptureProbeConstants` | Described in IBL tests. |
 

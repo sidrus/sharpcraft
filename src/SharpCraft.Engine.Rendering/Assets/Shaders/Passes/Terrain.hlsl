@@ -93,16 +93,7 @@ float4x4 CascadeShadowMatrix(uint layer)
 float SunShadow(float3 worldPosition, float3 n, float3 l)
 {
     uint cascadeCount = min(g_Frame.CascadeCount, 4u);
-    float viewDistance = length(worldPosition - g_Frame.CameraPosition);
-    uint layer = cascadeCount - 1;
-    for (uint i = 0; i < cascadeCount; i++)
-    {
-        if (viewDistance < g_Frame.CascadeSplits[i])
-        {
-            layer = i;
-            break;
-        }
-    }
+    uint layer = SelectShadowCascade(worldPosition, g_Frame.View, g_Frame.CascadeSplits, cascadeCount);
 
     float3 shadowPosition = worldPosition + n * (g_Frame.CascadeSplits[layer] * ShadowNormalOffsetPerSplit);
     float4 lightSpacePosition = mul(float4(shadowPosition, 1.0), CascadeShadowMatrix(layer));

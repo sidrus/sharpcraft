@@ -48,6 +48,22 @@ float BlockerDepth(Texture2DArray<float> map, float2 uv, uint layer, float recei
     return found == 0 ? -1.0 : sum / float(found);
 }
 
+uint SelectShadowCascade(float3 worldPosition, float4x4 view, float4 splits, uint cascadeCount)
+{
+    float viewDepth = -mul(float4(worldPosition, 1.0), view).z;
+    uint layer = cascadeCount - 1;
+    for (uint i = 0; i < cascadeCount; i++)
+    {
+        if (viewDepth < splits[i])
+        {
+            layer = i;
+            break;
+        }
+    }
+
+    return layer;
+}
+
 float CalcShadowCsm(Texture2DArray<float> map, float4 lightSpacePosition, uint layer, float3 normal, float3 lightDir, float penumbraScale, float depthRange, float texelSize)
 {
     float3 projected = lightSpacePosition.xyz / lightSpacePosition.w;
