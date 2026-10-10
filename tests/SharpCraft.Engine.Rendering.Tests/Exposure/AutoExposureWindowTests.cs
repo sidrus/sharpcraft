@@ -1,8 +1,8 @@
 using AwesomeAssertions;
+using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Lighting;
-using SharpCraft.Engine.Rendering.PostProcessing;
 
-namespace SharpCraft.Engine.Rendering.Tests.PostProcessing;
+namespace SharpCraft.Engine.Rendering.Tests.Exposure;
 
 public class AutoExposureWindowTests
 {
@@ -22,7 +22,7 @@ public class AutoExposureWindowTests
     {
         var exposed = PreExposedLuminance(elevationDegrees, CoalAlbedo);
 
-        MathF.Log2(exposed).Should().BeGreaterThan(AutoExposure.MinLogLuminance);
+        MathF.Log2(exposed).Should().BeGreaterThan(HistogramExposure.MinLogLuminance);
     }
 
     [Theory]
@@ -36,7 +36,7 @@ public class AutoExposureWindowTests
     {
         var exposed = PreExposedLuminance(elevationDegrees, FreshSnowAlbedo);
 
-        MathF.Log2(exposed).Should().BeLessThan(AutoExposure.MaxLogLuminance);
+        MathF.Log2(exposed).Should().BeLessThan(HistogramExposure.MaxLogLuminance);
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public class AutoExposureWindowTests
     {
         var middleGray = MathF.Log2(0.1041667f);
 
-        (middleGray - AutoExposure.MinLogLuminance).Should().BeGreaterThan(4.0f);
+        (middleGray - HistogramExposure.MinLogLuminance).Should().BeGreaterThan(4.0f);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class AutoExposureWindowTests
     {
         var middleGray = MathF.Log2(0.1041667f);
 
-        (AutoExposure.MaxLogLuminance - middleGray).Should().BeGreaterThan(4.0f);
+        (HistogramExposure.MaxLogLuminance - middleGray).Should().BeGreaterThan(4.0f);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class AutoExposureWindowTests
             .ToArray();
 
         readings.Should().AllSatisfy(reading =>
-            reading.Should().BeInRange(AutoExposure.MinLogLuminance, AutoExposure.MaxLogLuminance));
+            reading.Should().BeInRange(HistogramExposure.MinLogLuminance, HistogramExposure.MaxLogLuminance));
     }
 
     private static float PreExposedLuminance(float elevationDegrees, float albedo)
