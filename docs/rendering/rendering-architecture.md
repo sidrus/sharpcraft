@@ -666,6 +666,13 @@ The manifest holds these entries, none with defines.
 | `terrain_vs`, `terrain_ps` | `Passes/Terrain.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `output_ps` | `Passes/Output.hlsl` | `PSMain` | Pixel |
 | `cluster_cull_cs` | `Passes/ClusterCull.hlsl` | `CSMain` | Compute |
+| `shadow_vs`, `shadow_ps` | `Passes/Shadow.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
+| `static_mesh_vs`, `static_mesh_ps` | `Passes/StaticMesh.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
+| `ibl_sky_capture_cs` | `Passes/IblSkyCapture.hlsl` | `CSMain` | Compute |
+| `ibl_downsample_cs` | `Passes/IblDownsample.hlsl` | `CSMain` | Compute |
+| `ibl_irradiance_cs` | `Passes/IblIrradiance.hlsl` | `CSMain` | Compute |
+| `ibl_prefilter_cs` | `Passes/IblPrefilter.hlsl` | `CSMain` | Compute |
+| `ibl_dfg_cs` | `Passes/IblDfg.hlsl` | `CSMain` | Compute |
 
 `sky_ps` and `output_ps` run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`. `output_ps` reads no frame constants.
 
@@ -680,6 +687,7 @@ The manifest holds these entries, none with defines.
 | `Common/Brdf.hlsli` | `DistributionGgx`, `VisibilitySmithGgxCorrelated`, `FresnelSchlick`. |
 | `Common/Lighting.hlsli` | `CalcPbrLighting` and `SpecularAntiAliasing`. |
 | `Common/Clusters.hlsli` | The cluster grid constants, `ClusterSlice`, `ClusterIndex`, `ClusterBounds`, `SphereIntersectsAabb`, `LoadPointLight`, and `PointLightRadiance`, described in Clustered lights. |
+| `Common/Ibl.hlsli` | `CubeDirection`, `RadicalInverseVdc`, `Hammersley`, `ImportanceSampleGgx`, `GeometrySchlickGgxIbl`, `GeometrySmithIbl`, `FresnelSchlickRoughness`, `SpecularOcclusion`, `CaptureSkyRadiance`, and `EvaluateIbl`, described in Image-based lighting. |
 
 HLSL functions use PascalCase, so the ported GLSL names are renamed (`skyRadiance` is `SkyRadiance`, `getTransmittanceToSun` is `TransmittanceToSun`, `V_SmithGGXCorrelated` is `VisibilitySmithGgxCorrelated`).
 
@@ -1323,6 +1331,146 @@ The GPU tests in `RhiGpu` run on both backends.
 
 `ClusterMath.hlsl` has the entries `CSIndex`, `CSMinimum`, and `CSMaximum` over the pass constants `ClusterMathConstants(Pixel, ScreenSize, TanHalfFov, ViewZ, Cluster, OutputIndex)`, and stores the index as a float or a corner of the bounds. The exact comparison in `LightClustersTests` redraws any Faker light whose sphere surface lies within 5e-3 of some cluster's box, because the GPU's `pow` and matrix transform differ from the CPU's in the last bits.
 
+## Image-based lighting
+
+`EnvironmentLighting` in `SharpCraft.Engine.Rendering.IBL` bakes the sky into image-based lighting with compute shaders and ports the legacy `IblBaker`. It captures the sky into an environment cube, builds the cube's mips, convolves the diffuse irradiance cube, prefilters the GGX specular cube, and bakes the DFG lookup table once.
+
+| Decision | Reason |
+|---|---|
+| The bake records its own barriers and dispatches into a command list, the way `TextureUploader` does, and its textures never enter the render graph. | The bake runs only when the sun has moved and owns its textures for their whole life, and one queue orders it after the previous frames' reads. The bake therefore needs no graph layer tracking. |
+| After every bake all four textures are in the `ShaderResource` layout with sync `PixelShading` and `ComputeShading`. | Later frames read them through their bindless indices with no barrier, and the next bake starts every texture from that one state. |
+| The first bake moves the textures out of `Undefined` with `Discard`. Later bakes move them out of the read state without it. | Only the first barrier has no previous contents to keep. A later bake overwrites every texel anyway, and the read state carries the dependency on the previous frames' reads. |
+| The DFG lookup table is `Rgba16Float` with the scale in red and the bias in green. | `Format` needs no two-channel member for one table. |
+| `EnvironmentLighting` creates every view at construction. | Views live as long as their textures, so the bake allocates no descriptor per frame. |
+| No dispatch reads and writes the same subresource. | Each dispatch writes one mip through a `Texture2DArray` unordered-access view and reads only mips that an earlier barrier left in `ShaderResource`. |
+
+### Textures and views
+
+Every texture is `Rgba16Float` with `ShaderResource` and `UnorderedAccess` usage.
+
+| Texture | Size | Mips | Views |
+|---|---|---|---|
+| Environment cube | 128 | 8 | A `Cube` view over every mip. A `Texture2DArray` shader-resource view over the six layers of each of mips 0 to 6, the downsample sources. A `Texture2DArray` unordered-access view over the six layers of each mip. |
+| Irradiance cube | 32 | 1 | A `Cube` view, exposed as `Irradiance`, and a `Texture2DArray` unordered-access view. |
+| Prefiltered specular cube | 128 | 5 | A `Cube` view over every mip, exposed as `Prefilter`, and a `Texture2DArray` unordered-access view per mip. Mip `m` is filtered for roughness `m / 4`. |
+| DFG lookup table | 256 by 256 `Texture2D` | 1 | A shader-resource view, exposed as `Dfg`, and an unordered-access view. Texel (x, y) holds the table at N dot V `(x + 0.5) / 256` and roughness `(y + 0.5) / 256`. |
+
+### EnvironmentLighting
+
+`EnvironmentLighting(IGpuDevice device, PipelineLibrary pipelines)` creates the textures and views. `PrefilterMipCount` is 5, and `IsReady` is true once a full bake has been recorded. `Dispose` releases every view and texture through the device.
+
+`Record(commands, inputs)` runs outside a rendering scope between `BeginFrame` and `EndFrame`.
+
+1. On the first call it moves the DFG table from `Undefined` to unordered access, dispatches `ibl_dfg_cs` with (32, 32, 1) groups, and moves the table to the read state.
+2. It asks `IblBakeSchedule.ShouldBake(inputs.ToSun)`, and records nothing more when the answer is false.
+3. It moves the three cubes to unordered access and dispatches `ibl_sky_capture_cs` into environment mip 0.
+4. For each environment mip from 1 to 7 it moves the previous mip to `ShaderResource` for compute and dispatches `ibl_downsample_cs` into the mip. It then moves mip 7 to `ShaderResource`.
+5. It dispatches `ibl_irradiance_cs` and then `ibl_prefilter_cs` once per prefiltered mip, all reading the environment's `Cube` view.
+6. It moves all three cubes to the read state and sets `IsReady`.
+
+The bake is wrapped in the `IBL bake` event and the DFG bake in `IBL DFG`.
+
+### Schedule and inputs
+
+`IblBakeSchedule.ShouldBake(toSun)` returns true on its first call and whenever the dot product of the normalized direction with the last baked direction is at most 0.99985, which is about 1 degree. It records the direction only when it returns true, so slow movement still triggers a bake once it adds up to a degree.
+
+`IblBakeInputs(ToSun, SunColor, MieG, SunIlluminance, NightSkyLuminance)` holds what the sky capture reads. `FromContext(context)` ports the legacy `IblPass.Execute`. `ToSun` is the normalized negated sun direction, or the negation of normalize(0.8, -0.5, 0.1) without a sun. `SunColor` is the sun's color, or (1, 0.95, 0.8) without a sun. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `NightSkyLuminance` is `Photometry.NightSkyLuminance` times the pre-exposure, and `MieG` is `AtmosphereSettings.MieG`.
+
+### Common/Ibl.hlsli
+
+| Function | Contents |
+|---|---|
+| `CubeDirection(face, uv)` | The normalized direction through the top-left `uv` of a face in the RHI face order. With `s` and `t` equal to `uv * 2 - 1`, the faces +X, -X, +Y, -Y, +Z, and -Z map to (1, -t, -s), (-1, -t, s), (s, 1, t), (s, -1, -t), (s, -t, 1), and (-s, -t, -1). This is the Direct3D cube convention, which Vulkan shares. |
+| `RadicalInverseVdc(bits)`, `Hammersley(i, n)` | The Hammersley point `i` of `n`, with the radical inverse computed by `reversebits`. |
+| `ImportanceSampleGgx(xi, n, roughness)` | The GGX half vector around `n` for perceptual roughness. |
+| `GeometrySchlickGgxIbl(nDotV, roughness)`, `GeometrySmithIbl(nDotV, nDotL, roughness)` | Smith geometry with the IBL remap `k = roughness^2 / 2`. |
+| `FresnelSchlickRoughness(cosTheta, f0, roughness)` | Schlick Fresnel with the roughness-limited grazing reflectance. |
+| `SpecularOcclusion(nDotV, ao, roughness)` | The legacy `computeSpecularAO`. |
+| `CaptureSkyRadiance(direction, toSun, sunColor, mieG, sunIlluminance, nightSkyLuminance)` | `SkyRadiance` with 16 view samples and an illuminance of `sunColor * sunIlluminance`, plus `NightSkyRadiance`. The sun disk and stars are left out. |
+| `EvaluateIbl(n, geometricNormal, v, albedo, metallic, roughness, ao, irradianceIndex, prefilterIndex, dfgIndex, prefilterMaxMip)` | The legacy split-sum `EvaluateIBL` with multi-scatter compensation, specular occlusion, and the horizon fade. It samples the irradiance cube and the DFG table through `SamplerLinearClamp` and the prefiltered cube through `SamplerTrilinearClamp` at mip `roughness * prefilterMaxMip`, all with `SampleLevel`. |
+
+### Compute passes
+
+Every pass runs `[numthreads(8, 8, 1)]` with one thread per texel, returns for threads outside the face, and is dispatched with `ceil(size / 8)` groups in X and Y. The cube passes dispatch 6 groups in Z, and the group's Z is the face. Each pass takes the texel center's direction from `CubeDirection`.
+
+| Shader | Contents |
+|---|---|
+| `ibl_sky_capture_cs` | Writes `CaptureSkyRadiance` with alpha 1. |
+| `ibl_downsample_cs` | Writes the mean of the 2 by 2 texels of the previous mip through `Load`, the box filter `GenerateTextureMipmap` uses. |
+| `ibl_irradiance_cs` | The legacy cosine-weighted convolution, stepping `phi` and `theta` by 0.025 over the hemisphere and returning `PI` times the mean. |
+| `ibl_prefilter_cs` | The legacy GGX prefilter with 256 Hammersley samples and N = V = R. Each sample reads the environment at the mip `0.5 * log2(sampleSolidAngle / texelSolidAngle)` from its PDF, or mip 0 at roughness 0. |
+| `ibl_dfg_cs` | The legacy `IntegrateBRDF` with 1,024 samples at N dot V `max(u, 1e-3)` and roughness `v`, written as (A, B, 0, 1). |
+
+| Deviation from the GLSL | Reason |
+|---|---|
+| `ibl_irradiance_cs` reads environment mip 2, `log2(128 / 32)`, through `SampleLevel`. | Compute shaders have no derivatives. The legacy fragment shader's implicit level came from the sample direction changing by one 32-texel irradiance texel between pixels, which spans four texels of the 128 environment and selects mip 2. |
+| The bake writes each face through a `Texture2DArray` view from `CubeDirection` instead of rasterizing a cube with per-face view matrices. | A compute thread knows its texel, so the face matrices and the cube vertex buffer are not needed. |
+
+### Shared structs
+
+All five are pass constants.
+
+`IblSkyCaptureConstants`, 44 bytes, of `ibl_sky_capture_cs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ToSun` | `float3` |
+| 12 | `OutputIndex` | `uint` |
+| 16 | `SunColor` | `float3` |
+| 28 | `MieG` | `float` |
+| 32 | `SunIlluminance` | `float` |
+| 36 | `NightSkyLuminance` | `float` |
+| 40 | `Size` | `uint` |
+
+`IblDownsampleConstants`, 12 bytes, of `ibl_downsample_cs`. `Size` is the face size of the mip being written.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+| 4 | `OutputIndex` | `uint` |
+| 8 | `Size` | `uint` |
+
+`IblIrradianceConstants`, 16 bytes, of `ibl_irradiance_cs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+| 4 | `OutputIndex` | `uint` |
+| 8 | `Size` | `uint` |
+| 12 | `SourceMip` | `float` |
+
+`IblPrefilterConstants`, 20 bytes, of `ibl_prefilter_cs`. `SourceResolution` is the environment's face size, 128.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+| 4 | `OutputIndex` | `uint` |
+| 8 | `Size` | `uint` |
+| 12 | `Roughness` | `float` |
+| 16 | `SourceResolution` | `float` |
+
+`IblDfgConstants`, 8 bytes, of `ibl_dfg_cs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `OutputIndex` | `uint` |
+| 4 | `Size` | `uint` |
+
+### IBL tests
+
+`IblBakeScheduleTests` and `IblBakeInputsTests` in `tests/SharpCraft.Engine.Rendering.Tests/IBL` cover the schedule and the no-sun and sun branches of `FromContext`. The schedule bakes on its first call, skips the same direction at any length and a Faker move under 1 degree, bakes after a Faker move over 1 degree and after two small moves that add up to more than 1 degree, and measures later moves from the baked direction.
+
+The GPU tests in `RhiGpu` run on both backends.
+
+| Test class | Proves | Tolerance |
+|---|---|---|
+| `CubeConventionTests` | `CubeConvention.hlsl`'s `CSWrite` writes `CubeDirection` of every texel center of a Faker-sized `Rgba16Float` cube through a `Texture2DArray` view, and point-sampling the `Cube` view at that direction returns the texel's direction for Faker texels on every face. | 1e-3 |
+| `FurnaceTests` | The legacy cases. `Furnace.hlsl` evaluates `EvaluateIbl` with N = V = +Z against uniform 32-texel irradiance and prefiltered cubes filled through `GpuProbe.WriteLayers` and a DFG table baked by `ibl_dfg_cs`. Dielectrics and metals at six roughnesses return the furnace radiance, the result scales with radiances of 0.001 and 1000, and absorbing dielectrics never return more than they receive. | 1% |
+| `IblSkyCaptureTests` | The legacy cases. `CaptureSkyRadiance` through `IblSkyCaptureProbe.hlsl` matches `SkyProbe`'s `SkyRadiance` for six sun elevations and view directions, and with the sun 30 degrees below the horizon it adds `NightSkyLuminance` times the night zenith tint (0.45, 0.70, 1.40). | 1%, with a 1e-6 floor |
+| `EnvironmentLightingTests` | After `Record` with the sun at 45 degrees, every irradiance texel is finite and non-negative and the +Y face center is brighter than the -Y face center. A second `Record` with the same direction leaves `IsReady` true and the irradiance unchanged. | 1e-6 for the repeat |
+
+`CubeTexelReader` reads a cube through its `Cube` view, because a cube view cannot be loaded or copied by texel. It runs `CubeConvention.hlsl`'s `CSSample`, which point-samples mip 0 at `CubeDirection` of each texel center into an `Rgba32Float` array, and reads each layer back. The furnace cases hold for any DFG values at an albedo of 1, because the multi-scatter term makes a white surface conserve energy exactly, so they prove the energy balance of `EvaluateIbl` rather than the table's contents.
+
 ## GPU testing
 
 The harness lives in `tests/SharpCraft.Rendering.TestSupport`.
@@ -1378,7 +1526,7 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `GraphProbe.hlsl` | `VSMain`, `PSFill`, `PSSample` | `GraphProbeConstants` | Draws a full-screen triangle at the depth in its pass constants. `PSFill` writes the constant color and `PSSample` loads the texture at the bindless index in its constants at the pixel position. |
 | `DefinedColor.hlsl` | `PSMain` | none | Returns its `FILL_COLOR` define times a `float4` pass constant. WARP leaves 4-pixel blocks of the target unwritten for a pixel shader whose output is a compile-time constant, and reading the constant makes it fill every pixel. |
 
-`Hammersley` in `SkyRadiance.hlsl` computes the radical inverse with `reversebits`, which gives the same bits as the legacy GLSL's shift-and-mask sequence. It stays in the probe because no pass uses it until IBL arrives in P3. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
+`SkyRadiance.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits` and gives the same bits as the legacy GLSL's shift-and-mask sequence. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
 
 | Support type | Role |
 |---|---|
