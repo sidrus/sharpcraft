@@ -118,6 +118,34 @@ public class RenderContextBuilderTests
     }
 
     [Fact]
+    public void Build_WhenGivenAnAdaptedExposure_ShouldUseItAsThePreExposure()
+    {
+        var adaptedExposure = new Faker().Random.Float(1e-6f, 10.0f);
+
+        var context = Build(NoonSun(), adaptedExposure: adaptedExposure);
+
+        context.Lighting.PreExposure.Should().Be(adaptedExposure);
+    }
+
+    [Fact]
+    public void Build_WhenGivenAnAdaptedExposure_ShouldPreExposeTheSunPointLightsAndFogByIt()
+    {
+        var faker = new Faker();
+        var adaptedExposure = faker.Random.Float(1e-6f, 10.0f);
+        var flux = faker.Random.Float(50.0f, 1600.0f);
+        var fogRed = faker.Random.Float(100.0f, 10000.0f);
+        var lights = new[] { new PointLightData(Vector3.Zero, Vector3.One, flux, faker.Random.Float(1.0f, 20.0f)) };
+
+        var context = Build(NoonSun(), lights, new Vector3(fogRed, 1.0f, 1.0f), adaptedExposure);
+
+        (context.Lighting.Sun?.IlluminanceLux ?? 0.0f).Should()
+            .BeApproximately(NoonIlluminanceLux * adaptedExposure, NoonIlluminanceLux * adaptedExposure * 1e-6f);
+        (context.Lighting.PointLights?[0].LuminousFlux ?? 0.0f).Should()
+            .BeApproximately(flux * adaptedExposure, flux * adaptedExposure * 1e-6f);
+        context.Fog.FogColor.X.Should().BeApproximately(fogRed * adaptedExposure, fogRed * adaptedExposure * 1e-6f);
+    }
+
+    [Fact]
     public void Build_WhenGivenTheDefaultSettings_ShouldBoundAutoExposureByThePhysicalCameraLimits()
     {
         var context = Build(NoonSun());
@@ -140,7 +168,8 @@ public class RenderContextBuilderTests
     private static RenderContext Build(
         DirectionalLightData sun,
         PointLightData[]? pointLights = null,
-        Vector3? fogColor = null) =>
+        Vector3? fogColor = null,
+        float? adaptedExposure = null) =>
         RenderContextBuilder.Build(
             view: Matrix4x4.Identity,
             projection: Matrix4x4.Identity,
@@ -157,5 +186,6 @@ public class RenderContextBuilderTests
             atmosphereRayleigh: 1.0f,
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
-            atmosphereMieG: 0.8f);
+            atmosphereMieG: 0.8f,
+            adaptedExposure: adaptedExposure);
 }

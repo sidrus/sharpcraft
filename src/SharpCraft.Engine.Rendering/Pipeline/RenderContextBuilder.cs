@@ -10,7 +10,10 @@ namespace SharpCraft.Engine.Rendering.Pipeline;
 /// </summary>
 public static class RenderContextBuilder
 {
-    /// <summary>Builds the render context for a single frame.</summary>
+    /// <summary>
+    /// Builds the render context for a single frame, pre-exposed by <paramref name="adaptedExposure"/>
+    /// when the latest completed frame has one.
+    /// </summary>
     public static RenderContext Build(
         Matrix4x4 view,
         Matrix4x4 projection,
@@ -27,7 +30,8 @@ public static class RenderContextBuilder
         float atmosphereRayleigh,
         float atmosphereMie,
         float atmosphereOzone,
-        float atmosphereMieG)
+        float atmosphereMieG,
+        float? adaptedExposure = null)
     {
         var fogNear = isUnderwater ? 0.0f : viewDistance * settings.FogNearFactor;
         var fogFar = isUnderwater ? 20.0f : viewDistance * settings.FogFarFactor;
@@ -36,7 +40,7 @@ public static class RenderContextBuilder
             ? pointLights[..settings.MaxPointLights]
             : pointLights;
 
-        var preExposure = DaylightModel.PreExposure(Sun.ElevationOf(sun.Direction));
+        var preExposure = PreExposureSelection.Choose(adaptedExposure, Sun.ElevationOf(sun.Direction));
         var preExposedSun = sun with { IlluminanceLux = sun.IlluminanceLux * preExposure };
         var preExposedLights = Array.ConvertAll(
             cappedLights,
