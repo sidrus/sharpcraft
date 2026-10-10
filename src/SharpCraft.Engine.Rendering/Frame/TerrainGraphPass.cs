@@ -4,7 +4,8 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Draws every frustum-visible chunk's opaque mesh lit by the unshadowed sun.
+/// Draws every frustum-visible chunk's opaque mesh lit by the shadowed sun, the clustered point lights, and the image-based
+/// or fallback ambient, followed by the static meshes.
 /// </summary>
 public static class TerrainGraphPass
 {
@@ -21,8 +22,15 @@ public static class TerrainGraphPass
         BlendMode.Opaque,
         new DepthTest(Format.D32Float, DepthCompare.Greater, true));
 
+    private static readonly GraphicsPipelineKey _staticMeshPipeline = _pipeline with
+    {
+        VertexShader = "static_mesh_vs",
+        PixelShader = "static_mesh_ps"
+    };
+
     /// <summary>
-    /// Adds the terrain pass, which waits on this frame's chunk uploads and draws over the sky with depth testing and writes.
+    /// Adds the terrain pass, which waits on this frame's chunk uploads and cluster culling, and draws the chunks and then
+    /// every static mesh placement over the sky with depth testing and writes.
     /// </summary>
     public static void Add(ScenePass scene, TerrainDraw draw)
     {
@@ -38,6 +46,13 @@ public static class TerrainGraphPass
                     pass.ReadIndexBuffer(upload.Indices);
                 }
 
+                pass.ReadBuffer(draw.Clusters.CountsBuffer, BarrierSync.PixelShading);
+                pass.ReadBuffer(draw.Clusters.IndicesBuffer, BarrierSync.PixelShading);
+                if (draw.ShadowMap is { } shadowMap)
+                {
+                    pass.ReadTexture(shadowMap, BarrierSync.PixelShading);
+                }
+
                 pass.WriteColor(draw.Targets.Color, LoadOp.Load);
                 pass.WriteDepth(draw.Targets.Depth, LoadOp.Load);
             },
@@ -51,6 +66,13 @@ public static class TerrainGraphPass
                     commands.PushConstants(material with { ChunkOrigin = mesh.Origin, VertexBufferIndex = mesh.VertexView.Value });
                     commands.SetIndexBuffer(mesh.Indices, IndexFormat.UInt32, 0);
                     commands.DrawIndexed(mesh.IndexCount, 1, 0, 0, 0);
+                }
+
+                commands.SetPipeline(scene.Pipelines.Get(_staticMeshPipeline));
+                commands.SetConstantBuffer(scene.FrameConstants);
+                foreach (var staticMesh in draw.StaticMeshes)
+                {
+                    staticMesh.Record(commands);
                 }
             });
     }
