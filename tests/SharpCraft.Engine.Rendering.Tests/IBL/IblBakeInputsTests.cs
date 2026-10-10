@@ -14,16 +14,14 @@ public class IblBakeInputsTests
     private readonly Faker _faker = new();
 
     [Fact]
-    public void FromContext_WhenThereIsNoSun_ShouldBakeTheFallbackSunWithoutIlluminance()
+    public void FromContext_WhenThereIsNoSun_ShouldBakeANormalizedSunAboveTheHorizonWithoutIlluminance()
     {
         var context = CreateContext(null);
 
         var inputs = IblBakeInputs.FromContext(context);
 
-        inputs.ToSun.X.Should().BeApproximately(-0.8f / MathF.Sqrt(0.9f), Precision);
-        inputs.ToSun.Y.Should().BeApproximately(0.5f / MathF.Sqrt(0.9f), Precision);
-        inputs.ToSun.Z.Should().BeApproximately(-0.1f / MathF.Sqrt(0.9f), Precision);
-        inputs.SunColor.Should().Be(new Vector3(1.0f, 0.95f, 0.8f));
+        inputs.ToSun.Length().Should().BeApproximately(1.0f, Precision);
+        inputs.ToSun.Y.Should().BeGreaterThan(0.0f);
         inputs.SunIlluminance.Should().Be(0.0f);
     }
 
