@@ -4,15 +4,16 @@ using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Shadows;
+using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rhi;
 
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Adds the chunk uploads, light clusters, atmosphere LUTs, image-based lighting bake, shadow cascades, ambient occlusion, sky, terrain
-/// with the static meshes, aerial perspective, sun, water, volumetrics, temporal antialiasing, auto-exposure, local exposure, bloom,
-/// and output transform to a frame's render graph.
+/// Adds the chunk uploads, occupancy clipmap upload, light clusters, atmosphere LUTs, image-based lighting bake, shadow cascades,
+/// ambient occlusion, sky, terrain with the static meshes, aerial perspective, sun, water, volumetrics, temporal antialiasing,
+/// auto-exposure, local exposure, bloom, and output transform to a frame's render graph.
 /// </summary>
 /// <param name="device">The device the frame constants are allocated on.</param>
 /// <param name="pipelines">The pipeline cache the passes draw with.</param>
@@ -22,6 +23,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="shadowMap">The sun's cascade array, redrawn every frame the sun gives light.</param>
 /// <param name="history">The temporal antialiasing history, resolved into every frame temporal antialiasing is on.</param>
 /// <param name="exposure">The histogram auto-exposure, which meters every frame.</param>
+/// <param name="skyVisibility">The occupancy clipmap the terrain and water trace for sky visibility, updated every frame.</param>
 public sealed class SceneRenderer(
     IGpuDevice device,
     PipelineLibrary pipelines,
@@ -30,7 +32,8 @@ public sealed class SceneRenderer(
     EnvironmentLighting environment,
     ShadowMap shadowMap,
     TemporalHistory history,
-    HistogramExposure exposure)
+    HistogramExposure exposure,
+    SkyVisibilityClipmap skyVisibility)
 {
     private int _frameIndex;
 
@@ -61,10 +64,12 @@ public sealed class SceneRenderer(
         var ibl = new IblMaps(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount, environment.BakedPreExposure);
         chunks.Update(frame.LoadedChunks);
         var uploaded = ChunkUploadGraphPass.Add(graph, chunks.PrepareUploads());
+        var occupancy = skyVisibility.AddUpload(graph, camera.CameraPosition, chunks.MeshedChunks, frame.LoadedChunks);
         GpuChunkMesh[] meshes = [.. chunks.Meshes];
         var clusterViews = clusters.AddPass(graph, new LightClusterFrame(camera.View, camera.Projection, context.Lighting.PointLights ?? []));
         var shadows = SunShadowCascades.Compute(context) is { } cascades ? new ShadowLighting(cascades, shadowMap.View) : null;
-        var constants = FrameConstantsUpload.Create(context, new FrameLighting(shadows, ibl, clusterViews), viewProjection);
+        var constants = FrameConstantsUpload.Create(context, new FrameLighting(shadows, ibl, clusterViews, occupancy.Lighting), viewProjection);
+        constants.FrameIndex = effects.UseTaa ? (uint)frameIndex : 0;
         var frameConstants = FrameConstantsUpload.Write(device, constants);
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         var atmosphereLuts = AtmosphereLutGraphPass.Add(scene);
@@ -78,10 +83,10 @@ public sealed class SceneRenderer(
         }
 
         var targets = SkyGraphPass.Add(scene, atmosphereLuts);
-        TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion));
+        TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion, occupancy.Upload));
         var aerialPerspective = AerialPerspectiveGraphPass.Add(scene, new AerialPerspectiveDraw(targets, atmosphereLuts));
         SunGraphPass.Add(scene, targets);
-        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef, aerialPerspective));
+        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef, aerialPerspective, occupancy.Upload));
         if (postProcessing.VolumetricEnabled && postProcessing.VolumetricIntensity > 0.0f)
         {
             VolumetricGraphPass.Add(

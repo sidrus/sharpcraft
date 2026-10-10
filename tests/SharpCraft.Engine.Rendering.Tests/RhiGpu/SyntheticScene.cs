@@ -13,6 +13,7 @@ using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Shadows;
+using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
@@ -55,6 +56,16 @@ public sealed class SyntheticScene : IDisposable
     public static readonly ResourceLocation Water = new("test", "water");
 
     /// <summary>
+    /// An unregistered block, which resolves to air, placed by edits that remove blocks.
+    /// </summary>
+    public static readonly ResourceLocation Air = new("test", "air");
+
+    /// <summary>
+    /// The stone shell of the <see cref="SyntheticPreset.Cave"/> scene, with walls on its X and Z faces and its roof at its maximum Y.
+    /// </summary>
+    public static readonly BlockBox CaveShell = new((2, 1, -4), (14, 6, 4));
+
+    /// <summary>
     /// The seconds every frame advances the exposure adaptation by, the adaptation clock's 0.25-second ceiling.
     /// </summary>
     public const float FrameSeconds = 0.25f;
@@ -68,6 +79,7 @@ public sealed class SyntheticScene : IDisposable
     private const float Night = 22.0f;
     private const float SettledExposureStops = 0.25f;
     private const int SettledFrames = 3;
+    private const string OccupancyUploadPass = "Occupancy upload";
 
     private static readonly TimeSpan _meshingTimeout = TimeSpan.FromSeconds(30);
     private static readonly ResourceLocation _ground = new("test", "ground");
@@ -77,7 +89,6 @@ public sealed class SyntheticScene : IDisposable
     private static readonly (int X, int Z, int Height)[] _pillars = [(4, 6, 5), (12, 10, 3), (-6, 14, 7), (20, 4, 4), (2, 24, 9)];
     private static readonly Vector3 _defaultCameraPosition = new(8.0f, 6.0f, -14.0f);
     private static readonly Matrix4x4 _defaultView = Matrix4x4.CreateLookAt(_defaultCameraPosition, new Vector3(8.0f, 3.5f, 0.0f), Vector3.UnitY);
-    private static readonly BlockBox _caveShell = new((2, 1, -4), (14, 6, 4));
     private static readonly Vector3 _caveCameraPosition = new(4.0f, 3.0f, 0.5f);
     private static readonly Vector3 _caveCameraTarget = new(13.0f, 2.0f, 0.5f);
     private static readonly PointLightData _caveTorch = new(new Vector3(8.5f, 1.55f, 0.5f), new Vector3(1.0f, 0.55f, 0.2f), 100.0f, 12.0f);
@@ -104,6 +115,7 @@ public sealed class SyntheticScene : IDisposable
     private readonly ShadowMap _shadowMap;
     private readonly TemporalHistory _history;
     private readonly HistogramExposure _exposure;
+    private readonly SkyVisibilityClipmap _skyVisibility;
     private readonly SceneRenderer _renderer;
     private readonly List<GpuStaticMesh> _staticMeshes = [];
     private Vector3 _cameraPosition = _defaultCameraPosition;
@@ -111,6 +123,7 @@ public sealed class SyntheticScene : IDisposable
     private bool _settlesPreExposure;
     private float? _settledExposure;
     private int _framesSinceSettledChange;
+    private bool _stagedOccupancy;
 
     /// <summary>
     /// Builds the world and uploads the block texture arrays on <paramref name="device"/>.
@@ -152,7 +165,8 @@ public sealed class SyntheticScene : IDisposable
         _shadowMap = new ShadowMap(device);
         _history = new TemporalHistory(device);
         _exposure = new HistogramExposure(device, _pipelines);
-        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap, _history, _exposure);
+        _skyVisibility = new SkyVisibilityClipmap(device, NullLogger<ChunkOccupancyStore>.Instance);
+        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap, _history, _exposure, _skyVisibility);
         _executor = new RenderGraphExecutor(device);
         _target = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba8Unorm, TextureUsage.RenderTarget | TextureUsage.CopySource));
         _sceneColor = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
@@ -299,6 +313,7 @@ public sealed class SyntheticScene : IDisposable
         var graph = new RenderGraph();
         var output = graph.ImportTexture("Output", _target.Handle, _target.Desc, _undefined, _copySource);
         _renderer.AddPasses(graph, CreateFrame(), output, Format.Rgba8Unorm);
+        RecordOccupancyStaging(graph);
         _executor.Execute(graph, commands);
         _device.EndFrame(commands);
         return ReadDisplay();
@@ -316,6 +331,7 @@ public sealed class SyntheticScene : IDisposable
         var frame = CreateFrame();
         var targets = _renderer.AddPasses(graph, frame, output, Format.Rgba8Unorm);
         var passNames = graph.Describe().Passes.Select(pass => pass.Name).ToList();
+        RecordOccupancyStaging(graph);
         graph.AddPass(
             "Scene color capture",
             pass =>
@@ -337,7 +353,8 @@ public sealed class SyntheticScene : IDisposable
     }
 
     /// <summary>
-    /// Renders frames until every chunk is meshed and uploaded and any settled pre-exposure holds, and returns the first frame that draws them all.
+    /// Renders frames until every chunk is meshed and uploaded, every occupancy build is applied and uploaded, and any settled
+    /// pre-exposure holds, and returns the first frame that draws them all.
     /// </summary>
     public Vector4[] RenderUntilMeshed()
     {
@@ -346,7 +363,11 @@ public sealed class SyntheticScene : IDisposable
         while (clock.Elapsed < _meshingTimeout)
         {
             var frame = RenderFrame();
-            var idle = Chunks.PendingMeshes == 0 && World.GetLoadedChunks().All(chunk => !chunk.IsDirty) && HasSettledPreExposure();
+            var idle = Chunks.PendingMeshes == 0
+                && World.GetLoadedChunks().All(chunk => !chunk.IsDirty)
+                && _skyVisibility.PendingChunks == 0
+                && !_stagedOccupancy
+                && HasSettledPreExposure();
             if (idle && settled)
             {
                 return frame;
@@ -390,6 +411,7 @@ public sealed class SyntheticScene : IDisposable
         _device.WaitIdle();
         _executor.Dispose();
         Chunks.Dispose();
+        _skyVisibility.Dispose();
         _clusters.Dispose();
         _environment.Dispose();
         _shadowMap.Dispose();
@@ -464,10 +486,10 @@ public sealed class SyntheticScene : IDisposable
     private void BuildCave()
     {
         VisitBlocks(
-            _caveShell,
+            CaveShell,
             (x, y, z) =>
             {
-                if (x == _caveShell.Min.X || x == _caveShell.Max.X || z == _caveShell.Min.Z || z == _caveShell.Max.Z || y == _caveShell.Max.Y)
+                if (x == CaveShell.Min.X || x == CaveShell.Max.X || z == CaveShell.Min.Z || z == CaveShell.Max.Z || y == CaveShell.Max.Y)
                 {
                     World.SetBlock(x, y, z, Stone);
                 }
@@ -501,6 +523,9 @@ public sealed class SyntheticScene : IDisposable
         _ = _target.TransitionTo(TextureState.CopySource);
         return _probe.ReadTexture(_target, new TextureRegion(0, 0, 0, Width, Height));
     }
+
+    private void RecordOccupancyStaging(RenderGraph graph) =>
+        _stagedOccupancy = graph.Describe().Passes.Any(pass => pass.Name == OccupancyUploadPass);
 
     private SceneFrame CreateFrame() => new(CreateContext(), _textures.Materials, [.. World.GetLoadedChunks()], _staticMeshes, FrameSeconds, PostProcessing);
 

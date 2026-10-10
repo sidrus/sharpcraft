@@ -14,6 +14,7 @@ using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Shadows;
+using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
@@ -50,6 +51,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
     private PipelineLibrary? _pipelines;
     private ChunkMeshManager? _meshManager;
     private GpuChunkMeshStore? _chunks;
+    private SkyVisibilityClipmap? _skyVisibility;
     private LightClusters? _clusters;
     private EnvironmentLighting? _environment;
     private ShadowMap? _shadowMap;
@@ -111,6 +113,8 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         _meshManager = meshManager;
         var chunks = new GpuChunkMeshStore(device, meshManager);
         _chunks = chunks;
+        var skyVisibility = new SkyVisibilityClipmap(device, sdk.LoggerFactory.CreateLogger<ChunkOccupancyStore>());
+        _skyVisibility = skyVisibility;
         var clusters = new LightClusters(device, pipelines);
         _clusters = clusters;
         var environment = new EnvironmentLighting(device, pipelines);
@@ -121,7 +125,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         _history = history;
         var exposure = new HistogramExposure(device, pipelines);
         _exposure = exposure;
-        _scene = new SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap, history, exposure);
+        _scene = new SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap, history, exposure, skyVisibility);
         var executor = new RenderGraphExecutor(device);
         _executor = executor;
         sdk.Huds.RegisterHud(new GpuTimingsHud(() => executor.LastTimings));
@@ -243,6 +247,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
 
         _executor?.Dispose();
         _chunks?.Dispose();
+        _skyVisibility?.Dispose();
         _clusters?.Dispose();
         _environment?.Dispose();
         _shadowMap?.Dispose();
