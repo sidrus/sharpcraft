@@ -1046,7 +1046,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 4 | `DepthIndex` | `uint` |
 | 8 | `Near` | `float` |
 
-`TaaConstants`, 156 bytes, the constant buffer of `taa_resolve_ps` at `b1`, written into a 256-byte-aligned upload allocation. `InverseViewProjection` inverts the camera's current unjittered view-projection, and `PreviousViewProjection` is the camera's unjittered view-projection in the frame that wrote the history.
+`TaaConstants`, 160 bytes, the constant buffer of `taa_resolve_ps` at `b1`, written into a 256-byte-aligned upload allocation. `InverseViewProjection` inverts the camera's current unjittered view-projection, `PreviousViewProjection` is the camera's unjittered view-projection in the frame that wrote the history, and `HistoryScale` is the current frame's pre-exposure divided by the one the history was shaded with.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -1058,6 +1058,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 140 | `HistoryValid` | `uint` |
 | 144 | `TexelSize` | `float2` |
 | 152 | `BlendFactor` | `float` |
+| 156 | `HistoryScale` | `float` |
 
 `ExposureHistogramConstants`, 24 bytes, pass constants of `exposure_histogram_cs`.
 
@@ -2150,7 +2151,7 @@ The top Decisions table holds the antialiasing choice and the history's lifetime
 |---|---|
 | `TemporalJitter.Apply` subtracts the offset from `M31` and `M32`. | Under the reversed-Z infinite projection clip w is the negated view-space z, so subtracting moves clip x and y by the offset times w and every NDC position by exactly the offset `CalculateOffset` returns. |
 | The resolve reprojects with the camera's unjittered view-projection, `RenderContext.Camera.ViewProjection`, and the history records it. | The jitter moves where the scene is sampled, not where the history lies. With the jittered matrices on both sides a static camera would sample the history at the difference of two jitter offsets, which resamples it bilinearly at a sub-pixel shift that changes every frame and blurs the converged image. The unjittered matrices map a static texel onto itself. |
-| The resolve's constants live in a constant buffer at `b1`. | `TaaConstants` is 156 bytes, and pass constants hold at most 64. |
+| The resolve's constants live in a constant buffer at `b1`. | `TaaConstants` is 160 bytes, and pass constants hold at most 64. |
 | `TemporalHistory.WriteConstants` allocates the resolve's constants. | The execute lambda has no device, and the history already holds the device that owns it, as `ShadowMap.WriteViewConstants` does. |
 | `Add` captures `PreviousViewProjection` and the history's validity into the constants and then advances the history while it declares the pass. The execute lambda only resolves the three views. | The declare lambda runs inside `AddPass` and the execute lambda runs later inside the executor, so the history must already point at the next frame's textures when `Add` returns, while the resolve still reads the state it had before. A caller executes every graph in the frame that builds it, so the advance always matches a recorded resolve. |
 | The resolve writes its target with `LoadOp.DontCare`, and the target is imported from `Undefined`. | The resolve writes every texel, and the target's previous contents are a history two frames old that nothing reads. |
@@ -2158,6 +2159,7 @@ The top Decisions table holds the antialiasing choice and the history's lifetime
 | Both imports end in `TextureAccess(PixelShading \| ComputeShading, ShaderResource, ShaderResource)`. | The exposure histogram reads a scene color from a compute shader and the other post-process passes read it from pixel shaders, and the texture the next frame reads must already be in the state its import names. |
 | `Add` prepares the history at the camera's screen size every frame. A new size releases both textures through the release queue, creates new ones, and invalidates the history. | A history at another size cannot be reprojected texel for texel, and the release queue keeps the old textures alive for the frames still reading them. |
 | The blend weight of the current frame is 0.1. | The history then averages about the last 10 frames. |
+| The resolve multiplies the history by the current pre-exposure divided by the one the history recorded, before the neighborhood clamp. | The history holds colors pre-exposed by the frame that wrote it, and the pre-exposure follows the adapted exposure, so it changes every frame while the eye adapts. Unscaled, the history would pull the blend toward the old pre-exposure's brightness, and the clamp would compare colors from two different scales. |
 
 ### Jitter
 
@@ -2179,7 +2181,8 @@ The top Decisions table holds the antialiasing choice and the history's lifetime
 | `ReadTexture`, `WriteTexture` | The texture the next resolve reads and the one it writes. |
 | `PreviousViewProjection` | The camera's unjittered view-projection in the frame that wrote `ReadTexture`. |
 | `State` | `TemporalHistoryState.Resolved` when `ReadTexture` holds a resolved frame. It is `Empty` until the first `Advance`, after every size change, and after `Invalidate`. |
-| `Advance(viewProjection)` | Swaps the read and write textures, records the view-projection, and sets the state to `Resolved`. |
+| `Advance(viewProjection, preExposure)` | Swaps the read and write textures, records the view-projection and the pre-exposure the written frame was shaded with, and sets the state to `Resolved`. |
+| `CalculateHistoryScale(preExposure)` | Returns the pre-exposure divided by the recorded one while the state is `Resolved`, and 1 otherwise. |
 | `Invalidate()` | Sets the state to `Empty` and keeps the textures. `SceneRenderer` calls it on every frame with TAA off. |
 | `WriteConstants(constants)` | Writes `TaaConstants` into a 256-byte-aligned upload allocation of the current frame. |
 | `Dispose()` | Releases both textures through the device's release queue. |
@@ -2192,13 +2195,13 @@ The top Decisions table holds the antialiasing choice and the history's lifetime
 
 1. It calls `History.Prepare` with the camera's screen size and inverts the camera's unjittered `ViewProjection`, throwing `ArgumentException` when the matrix has no inverse.
 2. It imports `ReadTexture` as "TAA history", from the resolved read state when the state is `Resolved` and from `Undefined` otherwise, and `WriteTexture` as "TAA resolved" from `Undefined`. Both end in the resolved read state.
-3. It adds the pass and then calls `History.Advance` with the camera's unjittered `ViewProjection`.
+3. It adds the pass and then calls `History.Advance` with the camera's unjittered `ViewProjection` and the frame's `Lighting.PreExposure`.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
 | TAA resolve | `ReadTexture` on the scene color, the depth, and the read history, and `WriteColor` on the write target with `DontCare`. | `fullscreen_vs`, `taa_resolve_ps`, `Rgba16Float`, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `TaaConstants` bound at `b1` through `SetConstantBuffer`. |
 
-The constants carry the inverse of the camera's `ViewProjection`, the previous view-projection and state from before the advance, the resolved views of the scene color, the history, and the depth, the texel size from the camera's screen size, and a `BlendFactor` of 0.1.
+The constants carry the inverse of the camera's `ViewProjection`, the previous view-projection and state from before the advance, the resolved views of the scene color, the history, and the depth, the texel size from the camera's screen size, a `BlendFactor` of 0.1, and a `HistoryScale` from `History.CalculateHistoryScale` of the frame's `Lighting.PreExposure`, computed before the advance.
 
 ### Passes/TaaResolve.hlsl
 
@@ -2207,7 +2210,7 @@ The constants carry the inverse of the camera's `ViewProjection`, the previous v
 - It reads the current color at `Uv` and returns it when `HistoryValid` is 0.
 - It raises the depth to at least 1e-4, so a sky texel reconstructs at a large finite distance and reprojects by the camera's rotation alone. It reconstructs the world position from `Ndc` and that depth through `InverseViewProjection` and projects it through `PreviousViewProjection` to a top-left uv with `NdcToScreenUv`.
 - A reprojected uv outside [0, 1] returns the current color.
-- Otherwise it samples the history at the reprojected uv, clamps it in YCoCg to the minimum and maximum of the 3 by 3 neighborhood of current texels, converts it back to RGB, and returns `lerp(history, current, BlendFactor)`.
+- Otherwise it samples the history at the reprojected uv, multiplies it by `HistoryScale`, clamps it in YCoCg to the minimum and maximum of the 3 by 3 neighborhood of current texels, converts it back to RGB, and returns `lerp(history, current, BlendFactor)`.
 
 | Behavior | Reason |
 |---|---|
@@ -2219,9 +2222,9 @@ The constants carry the inverse of the camera's `ViewProjection`, the previous v
 
 ### TAA tests
 
-`TemporalJitterTests` and `TemporalHistoryTests` in `tests/SharpCraft.Engine.Rendering.Tests/Temporal` need no GPU. The jitter tests check frame 0's offset of (0, -1 / (3 * height)), that frame `i + 8` repeats frame `i`, that one cycle gives eight distinct offsets within half a pixel of the center, and that a Faker view-space point in the frustum lands exactly the offset away in NDC under the jittered reversed-Z projection, within 1e-6. The history tests run on a substituted `IGpuDevice`. They check that the first `Prepare` creates two distinct textures with an `Empty` history, that `Advance` swaps them, records the view-projection, and sets `Resolved`, that `Invalidate` empties the history and keeps the textures, that `Prepare` at the same size keeps the textures and the history, and that `Prepare` at a new size releases both textures, creates new ones, and empties the history.
+`TemporalJitterTests` and `TemporalHistoryTests` in `tests/SharpCraft.Engine.Rendering.Tests/Temporal` need no GPU. The jitter tests check frame 0's offset of (0, -1 / (3 * height)), that frame `i + 8` repeats frame `i`, that one cycle gives eight distinct offsets within half a pixel of the center, and that a Faker view-space point in the frustum lands exactly the offset away in NDC under the jittered reversed-Z projection, within 1e-6. The history tests run on a substituted `IGpuDevice`. They check that the first `Prepare` creates two distinct textures with an `Empty` history, that `Advance` swaps them, records the view-projection, and sets `Resolved`, that `Invalidate` empties the history and keeps the textures, that `Prepare` at the same size keeps the textures and the history, that `Prepare` at a new size releases both textures, creates new ones, and empties the history, and that `CalculateHistoryScale` after an `Advance` at a Faker pre-exposure returns the ratio of a second Faker pre-exposure to it within 1e-6 relative, and returns 1 on an empty history and after `Invalidate`.
 
-`TemporalAaTests` in `RhiGpu` run on both backends through `TaaResolveRig`, which renders each frame between `BeginFrame` and `EndFrame` with its own graph and executor run. Each frame clears a depth with `ShaderResource` usage to 0, renders from a static camera with an identity view and a 90 degree reversed-Z infinite projection, writes frame constants whose view-projection carries the rig's `Jitter` as `SceneRenderer` applies it, adds the resolve, and copies the resolved texture through `GraphProbe.hlsl`'s `PSSample` into an `Rgba32Float` target for readback.
+`TemporalAaTests` in `RhiGpu` run on both backends through `TaaResolveRig`, which renders each frame between `BeginFrame` and `EndFrame` with its own graph and executor run. Each frame clears a depth with `ShaderResource` usage to 0, renders from a static camera with an identity view and a 90 degree reversed-Z infinite projection, sets `Lighting.PreExposure` to the rig's `PreExposure`, writes frame constants whose view-projection carries the rig's `Jitter` as `SceneRenderer` applies it, adds the resolve, and copies the resolved texture through `GraphProbe.hlsl`'s `PSSample` into an `Rgba32Float` target for readback.
 
 | Case | Proves | Tolerance |
 |---|---|---|
@@ -2229,6 +2232,7 @@ The constants carry the inverse of the camera's `ViewProjection`, the previous v
 | No valid history | The first frame's resolve of a Faker-sized current frame of Faker half-precision colors equals that frame. | 1e-3 |
 | New size | After 1 to 4 frames at one Faker size, the first frame at a taller size equals its current frame. | 1e-3 |
 | Jitter alignment | After 8 frames of one Faker-sized current frame of Faker half-precision colors, each jittered by `TemporalJitter.CalculateOffset` of its frame index, the resolve equals that frame. | 1e-3 |
+| Pre-exposure change | After 8 frames of one Faker-sized current frame at a Faker power-of-two pre-exposure P1, one frame of that image times a Faker ratio in [1.0625, 1.5] or [0.6875, 0.9375] at pre-exposure P1 times the ratio resolves to the scaled image. Channels are multiples of 1/8 in [0.5, 4] and the ratio a multiple of 1/32, so the scaled image is exact in half precision and the check measures the rescale, not rounding. | 1e-3 relative |
 
 ## Auto-exposure
 
