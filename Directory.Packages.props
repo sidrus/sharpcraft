@@ -3,6 +3,7 @@
     <PropertyGroup>
         <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
         <SilkVersion>2.23.0</SilkVersion>
+        <VorticeVersion>3.8.3</VorticeVersion>
     </PropertyGroup>
 
     <ItemGroup Label="App Dependencies">
@@ -21,12 +22,25 @@
         <PackageVersion Include="StbImageSharp" Version="2.30.15" />
     </ItemGroup>
 
+    <ItemGroup Label="Rendering Dependencies">
+        <PackageVersion Include="Microsoft.Direct3D.D3D12" Version="1.619.6" />
+        <PackageVersion Include="Vortice.Direct3D12" Version="$(VorticeVersion)" />
+        <PackageVersion Include="Vortice.Dxc" Version="$(VorticeVersion)" />
+        <PackageVersion Include="Vortice.Dxc.Native" Version="1.0.5" />
+        <PackageVersion Include="Vortice.DXGI" Version="$(VorticeVersion)" />
+        <PackageVersion Include="Vortice.SPIRV.Reflect" Version="1.1.0" />
+        <PackageVersion Include="Vortice.Vulkan" Version="3.3.0" />
+        <PackageVersion Include="Vortice.VulkanMemoryAllocator" Version="1.8.0" />
+    </ItemGroup>
+
     <ItemGroup Label="Test Dependencies">
         <PackageVersion Include="AwesomeAssertions" Version="9.5.0" />
         <PackageVersion Include="Bogus" Version="35.6.5" />
         <PackageVersion Include="coverlet.collector" Version="10.0.1" />
+        <PackageVersion Include="Microsoft.Direct3D.WARP" Version="1.0.21" />
         <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.8.1" />
         <PackageVersion Include="NSubstitute" Version="6.0.0" />
+        <PackageVersion Include="Stride.Dependencies.Lavapipe" Version="2026.5.30" />
         <PackageVersion Include="xunit" Version="2.9.3" />
         <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     </ItemGroup>

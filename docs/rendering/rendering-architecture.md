@@ -23,6 +23,14 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | GPU tests | Every GPU test runs on both backends. Hardware devices by default, WARP and lavapipe as software devices. | Proves backend equivalence continuously and runs on machines without a GPU. |
 | Frames in flight | Two frames in flight, three swapchain buffers. | Lowest latency that keeps the GPU fed. |
 | Device loss | Logged and the game exits. No recovery. | No current requirement for recovery. |
+| RHI namespace | Every RHI type lives in `SharpCraft.Engine.Rhi` in the project root. The RHI defines its own `Rectangle` and `Extent2D`. | The contract carries no Silk.NET, `System.Drawing`, or native type, so backends and tests depend on nothing but the RHI. |
+| Descriptor scope | Descriptors carry only the fields P1 uses. `TextureDimension`, `DepthOrLayers`, primitive topology, depth state, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
+| Pipeline caching | Pipelines are not cached. A cache keyed by descriptor equality arrives with hot reload. | Nothing creates a pipeline twice until hot reload does. |
+| Timestamps | `WriteTimestamp` joins `ICommandList` in P2 with the GPU timing overlay. | P1 has no consumer for timestamps. |
+| Readback | Readback goes through `MemoryKind.Readback` buffers, `CopyTextureToBuffer`, and the persistent span from `MapBuffer`. | One path serves GPU tests and later CPU-side queries, with no staging API. |
+| Copy row pitch | Every buffer-to-texture and texture-to-buffer copy lays rows out at `TextureCopy.RowPitch`, the row bytes rounded up to 256. | Direct3D 12 requires 256-byte row alignment. Vulkan accepts it, so one layout serves both backends and the readback helpers. |
+| Device creation | Each backend exposes `static Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)` on its device class. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. | The composition root and the GPU test fixture create devices the same way, and the RHI stays free of logging types. |
+| lavapipe packaging | `Stride.Dependencies.Lavapipe` is referenced with `ExcludeAssets="all"` and `GeneratePathProperty`. `SharpCraft.Rendering.TestSupport` copies the `win-x64` and `linux-x64` natives to `runtimes/<rid>/native/` in the output. | The package's `linux-x64-nodmabuf` folder makes NuGet asset resolution raise NETSDK1206, which fails the build under `TreatWarningsAsErrors`. |
 
 ## Projects
 
@@ -32,13 +40,15 @@ References point downward only.
 |---|---|---|---|
 | `SharpCraft.Sdk` | none | StbImageSharp until P5 | The modding contract. |
 | `SharpCraft.Engine` | Sdk | ImGui.NET, Microsoft.Extensions.Logging | World, physics, mods. |
-| `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, `IShaderCompiler`, the shader manifest model, the binding-model validator, and the pure allocators. No native or Silk.NET types. |
+| `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, `IShaderCompiler`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
 | `SharpCraft.Engine.Rhi.D3D12` | Rhi | Vortice.Direct3D12, Vortice.DXGI, Microsoft.Direct3D.D3D12, Microsoft.Extensions.Logging.Abstractions | The Direct3D 12 device, swapchain, and command list. The Agility runtime is copied to `D3D12\` beside the executable. |
 | `SharpCraft.Engine.Rhi.Vulkan` | Rhi | Vortice.Vulkan, Vortice.VulkanMemoryAllocator, Microsoft.Extensions.Logging.Abstractions | The Vulkan device, swapchain, and command list. |
 | `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, Silk.NET.Maths, StbImageSharp, and Silk.NET.OpenGL until P4 | The render graph, passes, mesh upload, lighting, the ImGui renderer, and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
 | `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler` (implements `IShaderCompiler`) and the console entry point the build runs. |
 | `SharpCraft.CoreMods` | Sdk | none | Base-game content. |
 | `SharpCraft.Client` | everything above | Silk.NET.Windowing, Silk.NET.Input, Facepunch.Steamworks | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
+
+The backends, the shader compiler, `SharpCraft.Rendering.TestSupport`, and `SharpCraft.Engine.Rhi.Tests` carry native dependencies and build for x64 only, like the client.
 
 `SharpCraft.Engine.Rendering` holds a build-order-only reference to the shader compiler (`ReferenceOutputAssembly="false"`) so the tool exists before the shader build step runs. The client references `SharpCraft.ShaderCompiler` as an assembly only in the Debug configuration.
 
@@ -86,7 +96,7 @@ The surface is passed in `GpuDeviceOptions` because Vulkan must pick a queue fam
 
 ## RHI
 
-One type per file. Everything below lives in `SharpCraft.Engine.Rhi`.
+One type per file. Every RHI type lives in the `SharpCraft.Engine.Rhi` namespace in the project root.
 
 ### Handles and descriptors
 
@@ -96,13 +106,50 @@ public readonly record struct BufferHandle(uint Index, uint Generation);
 public readonly record struct PipelineHandle(uint Index, uint Generation);
 public readonly record struct BindlessIndex(uint Value);
 
-public sealed record TextureDesc(int Width, int Height, int DepthOrLayers, int MipLevels, Format Format, TextureUsage Usage, TextureDimension Dimension);
+public readonly record struct Extent2D(int Width, int Height);
+public readonly record struct Rectangle(int X, int Y, int Width, int Height);
+public readonly record struct Viewport(float X, float Y, float Width, float Height, float MinDepth, float MaxDepth);
+public readonly record struct TextureRegion(int MipLevel, int X, int Y, int Width, int Height);
+public readonly record struct SubresourceRange(int FirstMip, int MipCount);
+public readonly record struct UploadAllocation(BufferHandle Buffer, long Offset, int Size, BindlessIndex RawView, nint CpuAddress);
+
+public sealed record TextureDesc(int Width, int Height, int MipLevels, Format Format, TextureUsage Usage);
 public sealed record BufferDesc(long Size, int Stride, BufferUsage Usage, MemoryKind Memory);
-public sealed record GraphicsPipelineDesc(ShaderBytecode Vertex, ShaderBytecode Pixel, IReadOnlyList<Format> ColorFormats, Format DepthFormat, RasterState Raster, DepthState Depth, BlendState Blend, PrimitiveTopology Topology);
+public sealed record ShaderBytecode(byte[] Code, string EntryPoint);
+public sealed record GraphicsPipelineDesc(ShaderBytecode Vertex, ShaderBytecode Pixel, IReadOnlyList<Format> ColorFormats, CullMode Cull, BlendMode Blend);
 public sealed record ComputePipelineDesc(ShaderBytecode Compute);
+public sealed record TextureViewDesc(Format Format, int MostDetailedMip, int MipCount);
+public sealed record BufferViewDesc(BufferViewKind Kind, long Offset, long Size);
+public sealed record SwapchainDesc(Extent2D Size, bool VSync);
+public sealed record ColorAttachment(TextureHandle Texture, LoadOp Load, StoreOp Store, Vector4 ClearColor);
+public sealed record RenderingDesc(IReadOnlyList<ColorAttachment> Colors, Rectangle Area);
+public sealed record GpuCapabilities(string AdapterName, GpuBackend Backend, bool IsSoftware, int MaxAnisotropy, double TimestampPeriodNanoseconds);
+public sealed record GpuDeviceOptions(GpuAdapterKind Adapter, bool EnableValidation, IPresentationSurface? Surface);
 ```
 
-Handles are generation-checked through `HandlePool<T>`, so a released handle is rejected rather than aliasing a new resource. Graphics pipelines are described against formats, not render targets, and have no vertex input layout because all geometry is vertex-pulled from structured buffers. Pipelines are cached by descriptor equality. `Format` starts with the formats the current renderer uses and grows by need.
+| Enum | Members |
+|---|---|
+| `GpuBackend` | `D3D12`, `Vulkan` |
+| `GpuAdapterKind` | `Hardware`, `Software` |
+| `Format` | `Unknown`, `Rgba8Unorm`, `Rgba8UnormSrgb`, `Bgra8Unorm`, `Rgba16Float`, `Rgba32Float` |
+| `TextureUsage` (flags) | `None`, `ShaderResource`, `UnorderedAccess`, `RenderTarget`, `CopySource`, `CopyDest` |
+| `BufferUsage` (flags) | `None`, `ShaderResource`, `UnorderedAccess`, `Index`, `CopySource`, `CopyDest` |
+| `MemoryKind` | `DeviceLocal`, `Upload`, `Readback` |
+| `IndexFormat` | `UInt16`, `UInt32` |
+| `LoadOp` | `Load`, `Clear`, `DontCare` |
+| `StoreOp` | `Store`, `DontCare` |
+| `CullMode` | `None`, `Back` |
+| `BlendMode` | `Opaque`, `AlphaBlend` |
+| `BufferViewKind` | `Structured`, `Raw` |
+| `GpuDeviceUnavailableReason` | `NoAdapter`, `MissingCapabilities`, `CreationFailed` |
+
+Handles are generation-checked through `HandlePool<T>`, so a released handle is rejected rather than aliasing a new resource. Graphics pipelines are described against formats, not render targets, draw triangle lists, and have no vertex input layout because all geometry is vertex-pulled from structured buffers. Descriptors carry only the fields P1 uses. `TextureDimension`, `DepthOrLayers`, the depth format and depth state, primitive topology, and a full blend description join the descriptors in the phase that first needs them. Pipelines are not cached until hot reload needs a cache keyed by descriptor equality. `Format` starts with the formats the current renderer uses and grows by need.
+
+`UploadAllocation` exposes its mapped bytes through a `Span` property over `CpuAddress` and `Size`. `RawView` is a `ByteAddressBuffer` view of the whole upload ring, so a shader reads an allocation at `RawView` plus `Offset`.
+
+`TextureCopy.RowPitch(format, width)` is the row width in bytes rounded up to `TextureCopy.RowPitchAlignment` (256). Every copy between a buffer and a texture lays rows out at that pitch on both backends.
+
+`GpuDiagnostics` counts validation errors with `Interlocked`, because driver callbacks arrive on other threads. `GpuDeviceUnavailableException` carries `Reason` and `MissingCapabilities`, and its message names both.
 
 ### Device, command list, swapchain
 
@@ -112,6 +159,8 @@ public interface IGpuDevice : IDisposable
     GpuBackend Backend { get; }
 
     GpuCapabilities Capabilities { get; }
+
+    GpuDiagnostics Diagnostics { get; }
 
     TextureHandle CreateTexture(TextureDesc desc, string debugName);
 
@@ -132,6 +181,8 @@ public interface IGpuDevice : IDisposable
     void Release(BufferHandle buffer);
 
     void Release(BindlessIndex view);
+
+    Span<byte> MapBuffer(BufferHandle buffer);
 
     ISwapchain CreateSwapchain(SwapchainDesc desc);
 
@@ -176,17 +227,49 @@ public interface ICommandList
 
     void CopyBufferToTexture(UploadAllocation source, TextureHandle destination, TextureRegion region);
 
+    void CopyTextureToBuffer(TextureHandle source, TextureRegion region, BufferHandle destination);
+
     void BeginEvent(string name);
 
     void EndEvent();
-
-    void WriteTimestamp(int queryIndex);
 }
 ```
 
-`ISwapchain` exposes `Format`, `Size`, `VSync`, `AcquireNextImage()` returning the back buffer's `TextureHandle`, `Present()`, and `Resize(width, height)`. Vulkan's acquire and present semaphores stay inside the Vulkan swapchain.
+```csharp
+public interface ISwapchain : IDisposable
+{
+    Format Format { get; }
 
-Commands added by later phases (`DrawIndexedIndirectCount` and `DispatchIndirect` in P10, ray tracing in P12) join `ICommandList` when their phase needs them.
+    Extent2D Size { get; }
+
+    bool VSync { get; set; }
+
+    TextureHandle AcquireNextImage();
+
+    void Present();
+
+    void Resize(Extent2D size);
+}
+```
+
+```csharp
+public interface IPresentationSurface
+{
+    nint Win32Handle { get; }
+
+    IReadOnlyList<string> VulkanInstanceExtensions { get; }
+
+    ulong CreateVulkanSurface(nint instance);
+}
+```
+
+`AcquireNextImage` returns the back buffer's `TextureHandle`. Vulkan's acquire and present semaphores stay inside the Vulkan swapchain.
+
+Each backend creates its device through a static factory on its device class, `Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)`. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. A failure throws `GpuDeviceUnavailableException`.
+
+Readback goes through a `MemoryKind.Readback` buffer. `CopyTextureToBuffer` writes the region from offset 0 at `TextureCopy.RowPitch`, and the CPU reads it through the persistent span `MapBuffer` returns once the frame's fence has passed. `MapBuffer` serves `Upload` and `Readback` buffers.
+
+`WriteTimestamp` joins `ICommandList` in P2 with the GPU timing overlay. Commands added by later phases (`DrawIndexedIndirectCount` and `DispatchIndirect` in P10, ray tracing in P12) join `ICommandList` when their phase needs them.
 
 ### Frame lifecycle and memory
 
@@ -256,7 +339,16 @@ Both backends expose exactly one binding model, and every shader uses it.
 
 - One root signature serves every graphics and compute pipeline on Direct3D 12. One pipeline layout with two sets serves every pipeline on Vulkan.
 - The resource heap holds 262,144 descriptors on both backends. `DescriptorAllocator` hands out indices from a free list, and an index means the same slot on both backends.
-- The sampler heap holds a fixed table written at device creation. `SamplerSlot` names the entries and `Samplers.hlsli` mirrors the indices. The entries are point-clamp, linear-clamp, linear-wrap, anisotropic-16x-wrap (full linear minification, magnification, and mip filtering), a `GREATER` comparison sampler for reversed-Z shadows, and trilinear-clamp.
+- The sampler heap holds a fixed table written at device creation. `SamplerSlot` names the entries and `Samplers.hlsli` mirrors the indices.
+
+  | `SamplerSlot` | Index | Filtering | Addressing |
+  |---|---|---|---|
+  | `PointClamp` | 0 | Point minification, magnification, and mip | Clamp |
+  | `LinearClamp` | 1 | Linear minification and magnification, point mip | Clamp |
+  | `LinearWrap` | 2 | Linear minification and magnification, point mip | Wrap |
+  | `AnisotropicWrap` | 3 | 16x anisotropic with linear minification, magnification, and mip | Wrap |
+  | `ShadowCompare` | 4 | Linear comparison with `GREATER` for reversed-Z shadows | Clamp |
+  | `TrilinearClamp` | 5 | Linear minification, magnification, and mip | Clamp |
 - The frame constants buffer lives in its own Vulkan set because Vulkan forbids dynamic uniform buffers in an update-after-bind set.
 
 DXC's SPIR-V backend implements `ResourceDescriptorHeap` as one unbounded runtime array per loaded type, all aliased at the same binding, which is legal only with `VK_EXT_mutable_descriptor_type`. The build pins the heaps with `-fvk-bind-resource-heap 0 0` and `-fvk-bind-sampler-heap 1 0`. UAV counters would add a third binding, so `Append`/`Consume` buffers and `IncrementCounter` are not used, and counters are explicit atomics on a `RWByteAddressBuffer`. Buffers in the heap are always `StructuredBuffer` or `ByteAddressBuffer` (and their `RW` forms). Typed `Buffer<T>` and heap-loaded `ConstantBuffer<T>` are not used, because texel and uniform buffers are outside the mutable type list. The shader compiler reflects every SPIR-V module and fails the build on any binding outside this table. That validator is pure logic in the RHI and is unit tested.
@@ -474,7 +566,7 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 
 ## Packages
 
-All versions are pinned in `Directory.Packages.props`.
+All versions are pinned in `Directory.Packages.props`. The Vortice packages that share a release line use the `VorticeVersion` property.
 
 | Package | Version | Used by | Phase |
 |---|---|---|---|
@@ -487,7 +579,7 @@ All versions are pinned in `Directory.Packages.props`.
 | Vortice.Dxc.Native (DXC 1.9.2602.17) | 1.0.5 | ShaderCompiler, referenced directly so the compiler version is pinned | P1 |
 | Vortice.SPIRV.Reflect | 1.1.0 | ShaderCompiler | P1 |
 | Microsoft.Direct3D.WARP | 1.0.21 | Rendering.TestSupport | P1 |
-| Stride.Dependencies.Lavapipe | 2026.5.30 | Rendering.TestSupport, native assets only | P1 |
+| Stride.Dependencies.Lavapipe | 2026.5.30 | Rendering.TestSupport, which copies the `win-x64` and `linux-x64` natives itself | P1 |
 | Silk.NET.Windowing, Silk.NET.Input, Silk.NET.Core, Silk.NET.Maths | 2.23.0 | Client, Rendering | kept |
 | ImGui.NET | 1.91.6.1 | Engine, Rendering, Client | kept |
 | Microsoft.Extensions.Logging, .Abstractions, .Console | 10.0.10 | all | kept |

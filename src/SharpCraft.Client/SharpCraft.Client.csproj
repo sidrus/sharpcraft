@@ -12,6 +12,9 @@
       <ProjectReference Include="..\SharpCraft.Sdk\SharpCraft.Sdk.csproj" />
       <ProjectReference Include="..\SharpCraft.Engine\SharpCraft.Engine.csproj" />
       <ProjectReference Include="..\SharpCraft.Engine.Rendering\SharpCraft.Engine.Rendering.csproj" />
+      <ProjectReference Include="..\SharpCraft.Engine.Rhi\SharpCraft.Engine.Rhi.csproj" />
+      <ProjectReference Include="..\SharpCraft.Engine.Rhi.D3D12\SharpCraft.Engine.Rhi.D3D12.csproj" />
+      <ProjectReference Include="..\SharpCraft.Engine.Rhi.Vulkan\SharpCraft.Engine.Rhi.Vulkan.csproj" />
     </ItemGroup>
 
     <ItemGroup>

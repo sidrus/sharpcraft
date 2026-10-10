@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Bogus" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="coverlet.collector">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SharpCraft.Engine.Rhi\SharpCraft.Engine.Rhi.csproj" />
+    <ProjectReference Include="..\..\src\SharpCraft.Engine.Rhi.D3D12\SharpCraft.Engine.Rhi.D3D12.csproj" />
+    <ProjectReference Include="..\..\src\SharpCraft.Engine.Rhi.Vulkan\SharpCraft.Engine.Rhi.Vulkan.csproj" />
+    <ProjectReference Include="..\SharpCraft.Rendering.TestSupport\SharpCraft.Rendering.TestSupport.csproj" />
+  </ItemGroup>
+
+</Project>
