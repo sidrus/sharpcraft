@@ -61,7 +61,6 @@ public sealed class SyntheticScene : IDisposable
 
     private const int TextureSize = 4;
     private const byte MiddleGraySrgb = 118;
-    private const byte TextureShade = 16;
     private const float InstantAdaptationSpeed = 1000.0f;
     private const float ConvergedChange = 1.0f / 255.0f;
     private const float Noon = 12.0f;
@@ -70,9 +69,9 @@ public sealed class SyntheticScene : IDisposable
 
     private static readonly TimeSpan _meshingTimeout = TimeSpan.FromSeconds(30);
     private static readonly ResourceLocation _ground = new("test", "ground");
-    private static readonly ResourceLocation _groundTopTexture = new("test", "ground_top");
-    private static readonly ResourceLocation _dirtTexture = new("test", "dirt");
-    private static readonly ResourceLocation _stoneTexture = new("test", "stone");
+    private static readonly ResourceLocation _groundTopMaterial = new("test", "ground_top");
+    private static readonly ResourceLocation _dirtMaterial = new("test", "dirt");
+    private static readonly ResourceLocation _stoneMaterial = new("test", "stone");
     private static readonly (int X, int Z, int Height)[] _pillars = [(4, 6, 5), (12, 10, 3), (-6, 14, 7), (20, 4, 4), (2, 24, 9)];
     private static readonly Vector3 _defaultCameraPosition = new(8.0f, 6.0f, -14.0f);
     private static readonly Matrix4x4 _defaultView = Matrix4x4.CreateLookAt(_defaultCameraPosition, new Vector3(8.0f, 3.5f, 0.0f), Vector3.UnitY);
@@ -97,7 +96,7 @@ public sealed class SyntheticScene : IDisposable
     private readonly PipelineHandle _capture;
     private readonly PipelineLibrary _pipelines;
     private readonly RenderGraphExecutor _executor;
-    private readonly GpuBlockAtlas _atlas;
+    private readonly GpuBlockTextures _textures;
     private readonly LightClusters _clusters;
     private readonly EnvironmentLighting _environment;
     private readonly ShadowMap _shadowMap;
@@ -109,24 +108,39 @@ public sealed class SyntheticScene : IDisposable
     private Matrix4x4 _view = _defaultView;
 
     /// <summary>
-    /// Builds the world and uploads the atlas on <paramref name="device"/>.
+    /// Builds the world and uploads the block texture arrays on <paramref name="device"/>.
     /// </summary>
     public SyntheticScene(IGpuDevice device)
+        : this(device, [])
+    {
+    }
+
+    /// <summary>
+    /// Builds the world and uploads the block texture arrays on <paramref name="device"/>, with one more solid block per entry of
+    /// <paramref name="materialBlocks"/>, named by its location and showing its material on every face.
+    /// </summary>
+    public SyntheticScene(IGpuDevice device, IReadOnlyList<KeyValuePair<ResourceLocation, BlockMaterialImages>> materialBlocks)
     {
         _device = device;
         _probe = new GpuProbe(device);
         var blocks = new BlockRegistry();
-        blocks.Register(_ground, new BlockDefinition(_ground, "Ground", TextureTop: _groundTopTexture, TextureBottom: _dirtTexture, TextureSides: _dirtTexture));
-        blocks.Register(Stone, new BlockDefinition(Stone, "Stone", TextureSides: _stoneTexture));
+        blocks.Register(_ground, new BlockDefinition(_ground, "Ground", MaterialTop: _groundTopMaterial, MaterialBottom: _dirtMaterial, MaterialSides: _dirtMaterial));
+        blocks.Register(Stone, new BlockDefinition(Stone, "Stone", MaterialSides: _stoneMaterial));
         blocks.Register(Water, new BlockDefinition(Water, "Water", BlockFlags.Transparent | BlockFlags.Fluid));
-        var atlas = AtlasPacker.Pack(
+        foreach (var (location, _) in materialBlocks)
+        {
+            blocks.Register(location, new BlockDefinition(location, location.Path, MaterialSides: location));
+        }
+
+        var arrays = BlockTextureArrayBuilder.Build(
         [
-            new(_groundTopTexture, CreateTexture((MiddleGraySrgb, MiddleGraySrgb, MiddleGraySrgb), 0)),
-            new(_dirtTexture, CreateTexture((134, 96, 67), TextureShade)),
-            new(_stoneTexture, CreateTexture((128, 128, 128), TextureShade))
+            new(_groundTopMaterial, CreateMaterial((MiddleGraySrgb, MiddleGraySrgb, MiddleGraySrgb))),
+            new(_dirtMaterial, CreateMaterial((134, 96, 67))),
+            new(_stoneMaterial, CreateMaterial((128, 128, 128))),
+            .. materialBlocks
         ]);
         World = CreateWorld(blocks);
-        Chunks = new GpuChunkMeshStore(device, new ChunkMeshManager(World, new BlockAtlas(atlas, blocks).ResolveUvs, NullLogger<ChunkMeshManager>.Instance));
+        Chunks = new GpuChunkMeshStore(device, new ChunkMeshManager(World, new BlockTextureLayers(arrays.Layers, blocks).ResolveUvs, NullLogger<ChunkMeshManager>.Instance));
         _pipelines = new PipelineLibrary(device, new ShaderLibrary(Path.Combine(AppContext.BaseDirectory, "Shaders"), device.Backend));
         _clusters = new LightClusters(device, _pipelines);
         _environment = new EnvironmentLighting(device, _pipelines);
@@ -142,7 +156,7 @@ public sealed class SyntheticScene : IDisposable
             _capturePixel.Name);
 
         var commands = device.BeginFrame();
-        _atlas = GpuBlockAtlas.Upload(commands, device, atlas);
+        _textures = GpuBlockTextures.Upload(commands, device, arrays);
         device.EndFrame(commands);
     }
 
@@ -376,7 +390,7 @@ public sealed class SyntheticScene : IDisposable
 
         _device.Release(_capture);
         _pipelines.Dispose();
-        _atlas.Release();
+        _textures.Release();
         _device.Release(_target.Handle);
         _device.Release(_sceneColor.Handle);
         foreach (var chunk in World.GetLoadedChunks())
@@ -415,19 +429,10 @@ public sealed class SyntheticScene : IDisposable
         return world;
     }
 
-    private static TextureData CreateTexture((byte Red, byte Green, byte Blue) color, byte oddShade)
+    private static BlockMaterialImages CreateMaterial((byte Red, byte Green, byte Blue) color)
     {
-        var pixels = new byte[TextureSize * TextureSize * 4];
-        for (var texel = 0; texel < TextureSize * TextureSize; texel++)
-        {
-            var shade = texel % 2 == 0 ? 0 : oddShade;
-            pixels[texel * 4] = (byte)(color.Red - shade);
-            pixels[(texel * 4) + 1] = (byte)(color.Green - shade);
-            pixels[(texel * 4) + 2] = (byte)(color.Blue - shade);
-            pixels[(texel * 4) + 3] = 255;
-        }
-
-        return new TextureData(TextureSize, TextureSize, pixels);
+        byte[] pixels = [.. Enumerable.Range(0, TextureSize * TextureSize).SelectMany(_ => new[] { color.Red, color.Green, color.Blue, (byte)255 })];
+        return BlockMaterialImages.Create(new RgbaImage(TextureSize, TextureSize, pixels), null, null);
     }
 
     private static void VisitBlocks(BlockBox box, Action<int, int, int> visit)
@@ -485,7 +490,7 @@ public sealed class SyntheticScene : IDisposable
         return _probe.ReadTexture(_target, new TextureRegion(0, 0, 0, Width, Height));
     }
 
-    private SceneFrame CreateFrame() => new(CreateContext(), _atlas.Materials, [.. World.GetLoadedChunks()], _staticMeshes, FrameSeconds, PostProcessing);
+    private SceneFrame CreateFrame() => new(CreateContext(), _textures.Materials, [.. World.GetLoadedChunks()], _staticMeshes, FrameSeconds, PostProcessing);
 
     private RenderContext CreateContext()
     {
