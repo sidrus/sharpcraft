@@ -63,4 +63,99 @@ public struct FrameConstants
     /// The reciprocal of <see cref="ScreenSize"/>.
     /// </summary>
     public Vector2 InverseScreenSize;
+
+    /// <summary>
+    /// Transforms a world position into cascade 0's reversed-depth shadow clip space.
+    /// </summary>
+    public Matrix4x4 ShadowMatrix0;
+
+    /// <summary>
+    /// Transforms a world position into cascade 1's reversed-depth shadow clip space.
+    /// </summary>
+    public Matrix4x4 ShadowMatrix1;
+
+    /// <summary>
+    /// Transforms a world position into cascade 2's reversed-depth shadow clip space.
+    /// </summary>
+    public Matrix4x4 ShadowMatrix2;
+
+    /// <summary>
+    /// Transforms a world position into cascade 3's reversed-depth shadow clip space.
+    /// </summary>
+    public Matrix4x4 ShadowMatrix3;
+
+    /// <summary>
+    /// The view depth in meters at which each cascade ends.
+    /// </summary>
+    public Vector4 CascadeSplits;
+
+    /// <summary>
+    /// The shadow-map UV each cascade's penumbra widens by per meter between blocker and receiver.
+    /// </summary>
+    public Vector4 PenumbraScales;
+
+    /// <summary>
+    /// The meters each cascade's depth range spans.
+    /// </summary>
+    public Vector4 DepthRanges;
+
+    /// <summary>
+    /// The bindless index of the cascade texture array.
+    /// </summary>
+    public uint ShadowMapIndex;
+
+    /// <summary>
+    /// The number of cascades, or 0 when the frame has no shadow map and receivers are fully lit.
+    /// </summary>
+    public uint CascadeCount;
+
+    /// <summary>
+    /// The size of one shadow-map texel in UV.
+    /// </summary>
+    public float ShadowMapTexelSize;
+
+    /// <summary>
+    /// Bit 0 is set when the IBL maps are valid and enabled.
+    /// </summary>
+    public uint LightingFlags;
+
+    /// <summary>
+    /// The bindless index of the irradiance cube.
+    /// </summary>
+    public uint IrradianceIndex;
+
+    /// <summary>
+    /// The bindless index of the prefiltered specular cube.
+    /// </summary>
+    public uint PrefilterIndex;
+
+    /// <summary>
+    /// The bindless index of the DFG lookup texture.
+    /// </summary>
+    public uint DfgIndex;
+
+    /// <summary>
+    /// The prefiltered cube's last mip level.
+    /// </summary>
+    public float PrefilterMaxMip;
+
+    /// <summary>
+    /// The raw view over the frame's point light list.
+    /// </summary>
+    public uint ClusterLightsIndex;
+
+    /// <summary>
+    /// The byte offset of the first light in the light list.
+    /// </summary>
+    public uint ClusterLightsByteOffset;
+
+    /// <summary>
+    /// The raw view over one light count per cluster.
+    /// </summary>
+    public uint ClusterCountsIndex;
+
+    /// <summary>
+    /// The raw view over each cluster's slot of light indices.
+    /// </summary>
+    public uint ClusterIndicesIndex;
 }

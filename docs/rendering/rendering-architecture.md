@@ -133,7 +133,7 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 2. Create a `ShaderLibrary` over the client's compiled `Shaders` directory, create and select the ImGui context with the default font, build `ImGuiRenderer` over the swapchain format, and subscribe `ImGuiInputBridge`.
 3. Start the Steam avatar load through `AvatarLoader` over `RhiGuiTextureStore`.
 4. Pack the registered block textures with `AtlasPacker` and upload the block content in a frame of its own. An empty texture registry throws `InvalidOperationException`, because the scene cannot draw terrain without an atlas.
-5. Create the `PipelineLibrary` over the same `ShaderLibrary`, the `ChunkMeshManager`, the `GpuChunkMeshStore`, the `SceneRenderer`, and the `RenderGraphExecutor`.
+5. Create the `PipelineLibrary` over the same `ShaderLibrary`, the `ChunkMeshManager`, the `GpuChunkMeshStore`, the `LightClusters` over the pipeline library, the `SceneRenderer`, and the `RenderGraphExecutor`.
 6. Register `GpuTimingsHud` over the executor's `LastTimings`.
 7. In Debug, create `ShaderHotReloader` for the device's backend with `ShaderSourceRoot.Read()` and start it.
 
@@ -149,7 +149,7 @@ The `ChunkMeshManager`'s UV resolver reads `Uvs` from the current content on eve
 4. `AcquireNextImage`.
 5. Build a new `RenderGraph` and import the swapchain image as "Swapchain" with the swapchain's size and format, `RenderTarget` usage, the initial state from `SwapchainImageStates`, and the final state `SwapchainImageStates.Presented`.
 6. Build the render context through `GameRenderContextBuilder` at the framebuffer size.
-7. `SceneRenderer.AddPasses` with the context, the atlas materials, the world's loaded chunks, and the swapchain image as the output in the swapchain format. This adds the chunk upload, sky, terrain, sun, and output passes.
+7. `SceneRenderer.AddPasses` with the context, the atlas materials, the world's loaded chunks, and the swapchain image as the output in the swapchain format. This adds the chunk upload, light clusters, sky, terrain, sun, and output passes.
 8. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, and `ImGui.Render`. The HUD context carries the chunk mesh manager as `MeshManager` and the avatar, and no `PostProcessing`.
 9. Add the "ImGui" pass, which writes the swapchain image with `LoadOp.Load` and records `ImGuiRenderer.Render` with the frame's draw data.
 10. `RenderGraphExecutor.Execute`, `EndFrame`, and `Present`.
@@ -162,7 +162,7 @@ The ImGui pass writes the imported swapchain image, so it always survives cullin
 
 `Resize` passes the size to `ISwapchain.Resize`. The swapchain image import takes the swapchain's size after `AcquireNextImage`, and the scene's transient color and depth targets take the camera's screen size. A new size changes their descriptors, so the transient pool creates targets at the new size and destroys the old ones after three idle frames.
 
-`Dispose` stops the Debug hot reloader first, so no compile hands bytecode to the library afterward, then waits for the device to idle. It then disposes the executor with its pooled transients, the chunk store, the block content's atlas and GUI texture, the pipeline library, the avatar, the ImGui renderer and input bridge, the ImGui context, the swapchain, and the device. Every release before the device's disposal goes through the release queue.
+`Dispose` stops the Debug hot reloader first, so no compile hands bytecode to the library afterward, then waits for the device to idle. It then disposes the executor with its pooled transients, the chunk store, the light clusters, the block content's atlas and GUI texture, the pipeline library, the avatar, the ImGui renderer and input bridge, the ImGui context, the swapchain, and the device. Every release before the device's disposal goes through the release queue.
 
 ### GUI textures
 
@@ -705,7 +705,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 20 | `VertexByteOffset` | `uint` |
 | 24 | `TextureIndex` | `uint` |
 
-`FrameConstants`, 256 bytes, the constant buffer at `b1`.
+`FrameConstants`, 608 bytes, the constant buffer at `b1`.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -720,8 +720,27 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 236 | `PreExposure` | `float` |
 | 240 | `ScreenSize` | `float2` |
 | 248 | `InverseScreenSize` | `float2` |
+| 256 | `ShadowMatrix0` | `float4x4` |
+| 320 | `ShadowMatrix1` | `float4x4` |
+| 384 | `ShadowMatrix2` | `float4x4` |
+| 448 | `ShadowMatrix3` | `float4x4` |
+| 512 | `CascadeSplits` | `float4` |
+| 528 | `PenumbraScales` | `float4` |
+| 544 | `DepthRanges` | `float4` |
+| 560 | `ShadowMapIndex` | `uint` |
+| 564 | `CascadeCount` | `uint` |
+| 568 | `ShadowMapTexelSize` | `float` |
+| 572 | `LightingFlags` | `uint` |
+| 576 | `IrradianceIndex` | `uint` |
+| 580 | `PrefilterIndex` | `uint` |
+| 584 | `DfgIndex` | `uint` |
+| 588 | `PrefilterMaxMip` | `float` |
+| 592 | `ClusterLightsIndex` | `uint` |
+| 596 | `ClusterLightsByteOffset` | `uint` |
+| 600 | `ClusterCountsIndex` | `uint` |
+| 604 | `ClusterIndicesIndex` | `uint` |
 
-`SunDirection` is the direction sunlight travels, as `DirectionalLightData.Direction`. `SunIlluminance` is pre-exposed lux, so the terrain's sun radiance is `SunColor * SunIlluminance`, matching the legacy `dirLight.color`.
+`SunDirection` is the direction sunlight travels, as `DirectionalLightData.Direction`. `SunIlluminance` is pre-exposed lux, so the terrain's sun radiance is `SunColor * SunIlluminance`, matching the legacy `dirLight.color`. The members from offset 256 carry every frame-wide lighting resource, because a pass's push constants hold at most 64 bytes and `TerrainConstants` already uses 56. The shadow matrices are the reversed-depth cascades from `ShadowCascades.ComputeReversedDepth`, and the `float4` members hold one value per cascade. `CascadeCount` 0 means the frame has no shadow map and receivers are fully lit. Bit 0 of `LightingFlags` means the IBL maps are valid and enabled. The cluster members are the views from `ClusterLightViews`, read as Clustered lights describes.
 
 `SkyConstants`, 44 bytes, pass constants of `sky_ps`.
 
@@ -1122,7 +1141,7 @@ The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The
 
 ## Scene renderer
 
-`SceneRenderer(device, pipelines, chunks)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size.
+`SceneRenderer(device, pipelines, chunks, clusters)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. `clusters` is the `LightClusters` that culls the frame's point lights. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size.
 
 | Type | Contents |
 |---|---|
@@ -1132,22 +1151,32 @@ The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The
 | `TerrainDraw(Targets, Materials, Meshes, Uploads)` | The terrain pass's targets, atlas views, resident chunk meshes, and this frame's uploaded buffers. |
 | `OutputDraw(SceneColor, Target, TargetFormat)` | The scene color the output pass reads and the display target it writes. |
 | `ChunkUploadBuffers(Vertices, Indices)` | The graph references of one uploaded chunk mesh's buffers. |
+| `FrameLighting(Shadows, Ibl, Clusters)` | The frame-wide lighting resources `FrameConstantsUpload` writes into the frame constants, described in Frame and pass constants. |
 
-`AddPasses` calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()`, writes the frame constants through `FrameConstantsUpload.Write`, and adds five passes in this order. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`.
+`AddPasses` calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It then adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. It writes the frame constants through `FrameConstantsUpload.Write` with `FrameLighting(null, null, clusterViews)`, and adds the sky, terrain, sun, and output passes. Shadows and IBL stay null until the passes that produce them join the scene. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
 | Chunk upload | Imports every buffer `PrepareUploads` returned, with no access and no stages as the initial state and a null final state, and declares each `CopyDest`. | none | `ChunkUpload.Record` for each upload. |
+| Light clusters | Imports the cluster count and index buffers and declares `WriteBuffer` on both, as described in LightClusters. | `cluster_cull_cs` | 54 thread groups with `ClusterCullConstants`. |
 | Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` usage). `WriteColor` with `Clear` to (0, 0, 0, 1) and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`. |
 | Terrain | `ReadBuffer` at `VertexShading` on each uploaded vertex buffer and `ReadIndexBuffer` on each uploaded index buffer, then `WriteColor` and `WriteDepth` with `Load`. | `terrain_vs`, `terrain_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, Greater, true)` | Per visible chunk, `TerrainConstants`, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. |
 | Sun | `WriteColor` with `Load` and `ReadDepth`. | `sun_vs`, `sun_ps`, `CullMode.None`, `AlphaBlend`, `DepthTest(D32Float, GreaterEqual, false)` | Six billboard vertices with `SunConstants`, or nothing when `SunDiskConstants.Compute` returns null. |
 | Output | `ReadTexture` on the scene color and `WriteColor` on the output with `DontCare`. | `fullscreen_vs`, `output_ps`, the output format, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `OutputConstants`. |
 
-The terrain's buffer reads tie the upload pass to the terrain pass, so the upload pass survives culling whenever it uploads anything, and the compiler places the `CopyDest` to `ShaderResource` and `IndexBuffer` barriers between them. An edited chunk's new buffers are copied and drawn in the same frame, and the replaced buffers stay alive through the release queue until that frame's fence passes. A frame therefore draws either the whole old mesh or the whole new mesh of a chunk, never a mix of the two. Chunks without an upload this frame are not imported, because their buffers are already in their read state from the frame that uploaded them.
+The terrain's buffer reads tie the upload pass to the terrain pass, so the upload pass survives culling whenever it uploads anything, and the compiler places the `CopyDest` to `ShaderResource` and `IndexBuffer` barriers between them. An edited chunk's new buffers are copied and drawn in the same frame, and the replaced buffers stay alive through the release queue until that frame's fence passes. A frame therefore draws either the whole old mesh or the whole new mesh of a chunk, never a mix of the two. Chunks without an upload this frame are not imported, because their buffers are already in their read state from the frame that uploaded them. The light clusters pass writes imported buffers, so it survives culling even before a shading pass reads the lists.
 
 ### Frame and pass constants
 
-`FrameConstantsUpload.Write(device, context)` fills `FrameConstants` in a 256-byte upload allocation aligned to 256. `ViewProjection` is the unjittered `Camera.ViewProjection`, because there is no TAA before P4. `SunDirection`, `SunColor`, and `SunIlluminance` come from the pre-exposed sun. A context without a sun gets a straight-down direction, a white color, and 0 lux, which matches the legacy sky's fallback.
+`FrameConstantsUpload.Write(device, context, lighting)` writes `FrameConstantsUpload.Create(context, lighting)` into a 608-byte upload allocation aligned to 256. `ViewProjection` is the unjittered `Camera.ViewProjection`, because there is no TAA before P4. `SunDirection`, `SunColor`, and `SunIlluminance` come from the pre-exposed sun. A context without a sun gets a straight-down direction, a white color, and 0 lux, which matches the legacy sky's fallback.
+
+`FrameLighting(Shadows, Ibl, Clusters)` in `SharpCraft.Engine.Rendering.Frame` carries the frame-wide lighting resources, each null when the frame lacks it. `ShadowLighting(Cascades, Map)` holds a `ShadowCascades.Result` and the cascade array's sampled view. `IblMaps(Irradiance, Prefilter, Dfg, PrefilterMipCount)` holds the three sampled views and the prefiltered cube's mip count. `Clusters` is the `ClusterLightViews` that `LightClusters.AddPass` returns. `Create` fills the lighting members by these rules, and every member a rule does not set stays 0.
+
+- With `Shadows`, the four shadow matrices, `CascadeSplits`, `PenumbraScales`, and `DepthRanges` take the cascades in order, `ShadowMapIndex` is the map's view, `CascadeCount` is the number of cascades, and `ShadowMapTexelSize` is `1 / ShadowMapSettings.MapSize`. A cascade past the result's count is 0 in every member.
+- With `Ibl` and `Effects.UseIbl`, `LightingFlags` sets bit 0, the three IBL indices take the views, and `PrefilterMaxMip` is `PrefilterMipCount - 1`. Either one missing leaves the flag and the indices at 0, so the shading passes test one bit.
+- With `Clusters`, the four cluster members take the light list's view and byte offset and the count and index SRVs.
+
+`Create` is public rather than internal, because `SharpCraft.Engine.Rendering` grants no `InternalsVisibleTo`, and it matches the other tested pure frame functions, `SunDiskConstants.Compute` and `ChunkVisibility.SelectVisible`. `FrameConstantsUploadTests` cover only its branches, which are the cascade count and shadow map index with and without shadows, the IBL flag with the maps and the effect, without the effect, and without the maps, and `PrefilterMaxMip`.
 
 - `SkyConstants` follow `SkyboxRenderer`. `MoonDirection` is the negated sun direction, `MoonColor` is (0.5, 0.6, 1.0), and `MoonLuminance` and `NightSkyLuminance` are `Photometry.FullMoonLuminance` and `Photometry.NightSkyLuminance` times the pre-exposure. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `MieG` is `AtmosphereSettings.MieG` and `Samples` is 16, the legacy `atmosphereSamples` default.
 - `TerrainConstants` take the chunk's `Origin`, its vertex view, the five atlas views, and the `PbrSettings` toggles and strengths. `MaterialFlags` sets bit 0 for `UseNormalMap`, bit 1 for `UseAoMap`, bit 2 for `UseMetallicMap`, and bit 3 for `UseRoughnessMap`.

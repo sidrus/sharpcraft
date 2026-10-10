@@ -8,6 +8,7 @@ using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
+using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Sdk;
@@ -41,6 +42,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     private PipelineLibrary? _pipelines;
     private ChunkMeshManager? _meshManager;
     private GpuChunkMeshStore? _chunks;
+    private LightClusters? _clusters;
     private SceneRenderer? _scene;
     private RenderGraphExecutor? _executor;
     private RhiBlockContent? _content;
@@ -83,7 +85,9 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _meshManager = meshManager;
         var chunks = new GpuChunkMeshStore(device, meshManager);
         _chunks = chunks;
-        _scene = new SceneRenderer(device, pipelines, chunks);
+        var clusters = new LightClusters(device, pipelines);
+        _clusters = clusters;
+        _scene = new SceneRenderer(device, pipelines, chunks, clusters);
         var executor = new RenderGraphExecutor(device);
         _executor = executor;
         sdk.Huds.RegisterHud(new GpuTimingsHud(() => executor.LastTimings));
@@ -190,6 +194,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
 
         _executor?.Dispose();
         _chunks?.Dispose();
+        _clusters?.Dispose();
         if (_content is { } content)
         {
             content.Atlas.Release();

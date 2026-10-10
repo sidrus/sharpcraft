@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using SharpCraft.Engine.Rendering.Gpu;
+using SharpCraft.Engine.Rendering.Shadows;
 using SharpCraft.Engine.Rhi;
 
 namespace SharpCraft.Engine.Rendering.Frame;
@@ -11,14 +12,26 @@ namespace SharpCraft.Engine.Rendering.Frame;
 public static class FrameConstantsUpload
 {
     private const int ConstantBufferAlignment = 256;
+    private const uint IblFlag = 1;
 
     private static readonly Vector3 _fallbackSunDirection = -Vector3.UnitY;
 
     /// <summary>
-    /// Allocates a constant-buffer-aligned upload allocation and fills it from the render context.
+    /// Allocates a constant-buffer-aligned upload allocation and fills it from the render context and the frame's lighting.
     /// Call between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
     /// </summary>
-    public static UploadAllocation Write(IGpuDevice device, RenderContext context)
+    public static UploadAllocation Write(IGpuDevice device, RenderContext context, FrameLighting lighting)
+    {
+        var constants = Create(context, lighting);
+        var allocation = device.AllocateUpload(Marshal.SizeOf<FrameConstants>(), ConstantBufferAlignment);
+        MemoryMarshal.Write(allocation.Span, in constants);
+        return allocation;
+    }
+
+    /// <summary>
+    /// Returns the frame constants for the render context and the frame's lighting.
+    /// </summary>
+    public static FrameConstants Create(RenderContext context, FrameLighting lighting)
     {
         var camera = context.Camera;
         var sun = context.Lighting.Sun;
@@ -39,10 +52,47 @@ public static class FrameConstantsUpload
             InverseScreenSize = Vector2.One / screenSize
         };
 
-        var allocation = device.AllocateUpload(Marshal.SizeOf<FrameConstants>(), ConstantBufferAlignment);
-        MemoryMarshal.Write(allocation.Span, in constants);
-        return allocation;
+        if (lighting.Shadows is { } shadows)
+        {
+            var cascades = shadows.Cascades;
+            var matrices = cascades.LightSpaceMatrices;
+            constants.ShadowMatrix0 = matrices.ElementAtOrDefault(0);
+            constants.ShadowMatrix1 = matrices.ElementAtOrDefault(1);
+            constants.ShadowMatrix2 = matrices.ElementAtOrDefault(2);
+            constants.ShadowMatrix3 = matrices.ElementAtOrDefault(3);
+            constants.CascadeSplits = ToVector4(cascades.SplitDepths);
+            constants.PenumbraScales = ToVector4(cascades.PenumbraScales);
+            constants.DepthRanges = ToVector4(cascades.DepthRanges);
+            constants.ShadowMapIndex = shadows.Map.Value;
+            constants.CascadeCount = (uint)matrices.Length;
+            constants.ShadowMapTexelSize = 1.0f / ShadowMapSettings.MapSize;
+        }
+
+        if (lighting.Ibl is { } ibl && context.Effects.UseIbl)
+        {
+            constants.LightingFlags = IblFlag;
+            constants.IrradianceIndex = ibl.Irradiance.Value;
+            constants.PrefilterIndex = ibl.Prefilter.Value;
+            constants.DfgIndex = ibl.Dfg.Value;
+            constants.PrefilterMaxMip = ibl.PrefilterMipCount - 1;
+        }
+
+        if (lighting.Clusters is { } clusters)
+        {
+            constants.ClusterLightsIndex = clusters.Lights.Value;
+            constants.ClusterLightsByteOffset = (uint)clusters.LightsByteOffset;
+            constants.ClusterCountsIndex = clusters.Counts.Value;
+            constants.ClusterIndicesIndex = clusters.Indices.Value;
+        }
+
+        return constants;
     }
+
+    private static Vector4 ToVector4(float[] values) => new(
+        values.ElementAtOrDefault(0),
+        values.ElementAtOrDefault(1),
+        values.ElementAtOrDefault(2),
+        values.ElementAtOrDefault(3));
 
     /// <summary>
     /// Returns the direction sunlight travels, straight down when the frame has no sun.

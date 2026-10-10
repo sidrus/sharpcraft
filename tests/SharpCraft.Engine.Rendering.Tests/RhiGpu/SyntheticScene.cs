@@ -62,6 +62,7 @@ public sealed class SyntheticScene : IDisposable
     private readonly PipelineLibrary _pipelines;
     private readonly RenderGraphExecutor _executor;
     private readonly GpuBlockAtlas _atlas;
+    private readonly LightClusters _clusters;
     private readonly SceneRenderer _renderer;
     private readonly RenderContext _context;
 
@@ -84,7 +85,8 @@ public sealed class SyntheticScene : IDisposable
         World = CreateWorld(blocks);
         Chunks = new GpuChunkMeshStore(device, new ChunkMeshManager(World, new BlockAtlas(atlas, blocks).ResolveUvs, NullLogger<ChunkMeshManager>.Instance));
         _pipelines = new PipelineLibrary(device, new ShaderLibrary(Path.Combine(AppContext.BaseDirectory, "Shaders"), device.Backend));
-        _renderer = new SceneRenderer(device, _pipelines, Chunks);
+        _clusters = new LightClusters(device, _pipelines);
+        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters);
         _executor = new RenderGraphExecutor(device);
         _target = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba8Unorm, TextureUsage.RenderTarget | TextureUsage.CopySource));
         _context = CreateContext();
@@ -148,6 +150,7 @@ public sealed class SyntheticScene : IDisposable
         _device.WaitIdle();
         _executor.Dispose();
         Chunks.Dispose();
+        _clusters.Dispose();
         _pipelines.Dispose();
         _atlas.Release();
         _device.Release(_target.Handle);
