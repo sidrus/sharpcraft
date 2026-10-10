@@ -24,7 +24,7 @@ public sealed class SceneRenderer(IGpuDevice device, PipelineLibrary pipelines, 
     {
         chunks.Update(frame.LoadedChunks);
         var uploads = chunks.PrepareUploads();
-        var scene = new ScenePass(graph, pipelines, FrameConstantsUpload.Write(device, frame.Context), frame.Context);
+        var scene = new ScenePass(graph, pipelines, FrameConstantsUpload.Write(device, frame.Context, new FrameLighting(null, null, null)), frame.Context);
         var uploaded = ChunkUploadGraphPass.Add(graph, uploads);
         var targets = SkyGraphPass.Add(scene);
         TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, [.. chunks.Meshes], uploaded));
