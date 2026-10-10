@@ -10,7 +10,7 @@ static const float ClusterNearDepth = 0.1;
 static const float ClusterFarDepth = 400.0;
 static const uint ClusterMaxLights = 256;
 static const uint ClusterMaxLightsPerCluster = 100;
-static const uint PointLightStride = 44;
+static const uint PointLightStride = 32;
 
 uint ClusterSlice(float viewZ)
 {
@@ -67,11 +67,7 @@ float3 PointLightRadiance(PointLight light, float3 worldPosition, out float3 toL
     float3 offset = light.Position - worldPosition;
     float distance = length(offset);
     toLight = offset / max(distance, 1e-6);
-    if (distance > light.Range)
-    {
-        return 0.0;
-    }
-
-    float attenuation = light.Attenuation.x + light.Attenuation.y * distance + light.Attenuation.z * distance * distance;
-    return light.Color * light.Intensity / attenuation;
+    float ratio = distance / light.Range;
+    float window = saturate(1.0 - ratio * ratio * ratio * ratio);
+    return light.Color * light.Intensity * window * window / max(distance * distance, 0.01 * 0.01);
 }

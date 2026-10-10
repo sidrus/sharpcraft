@@ -17,7 +17,7 @@ public class SceneLightingTests(GpuDeviceFixture fixture, ITestOutputHelper outp
     private const float GroundTop = 1.0f;
     private const float LightHeight = 0.3f;
     private const float LightRange = 2.0f;
-    private const float LightIntensityToSun = 4.0f;
+    private const float LightIlluminanceToSun = 4.0f;
     private const float NearRadiusPixels = 2.0f;
     private const float FarRadiusPixels = 40.0f;
     private const float MinNearBrightening = 1.5f;
@@ -42,8 +42,8 @@ public class SceneLightingTests(GpuDeviceFixture fixture, ITestOutputHelper outp
         scene.RenderUntilMeshed();
         var unlit = scene.CaptureFrame().SceneColor;
         var position = new Vector3(_faker.Random.Float(6.0f, 10.0f), GroundTop + LightHeight, _faker.Random.Float(-8.0f, -5.0f));
-        var intensity = LightIntensityToSun * scene.SunIlluminance;
-        scene.PointLights = [new PointLightData(position, Vector3.One, intensity, 1.0f, 0.0f, 1.0f, LightRange)];
+        var flux = 4.0f * MathF.PI * LightIlluminanceToSun * scene.SunIlluminance * LightHeight * LightHeight;
+        scene.PointLights = [new PointLightData(position, Vector3.One, flux, LightRange)];
 
         var lit = scene.CaptureFrame().SceneColor;
 

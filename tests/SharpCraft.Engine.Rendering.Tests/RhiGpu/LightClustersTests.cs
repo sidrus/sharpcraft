@@ -51,7 +51,7 @@ public class LightClustersTests(GpuDeviceFixture fixture)
     {
         var camera = CreateCamera();
         var culled = Enumerable.Range(0, ClusterGrid.MaxLights).Select(_ => CreateLight(camera, PastTheScreenSpread));
-        var beyondCap = Enumerable.Range(0, 300 - ClusterGrid.MaxLights).Select(_ => new PointLightData(camera.Position, Vector3.One, Range: 1000f));
+        var beyondCap = Enumerable.Range(0, 300 - ClusterGrid.MaxLights).Select(_ => new PointLightData(camera.Position, Vector3.One, _faker.Random.Float(50f, 1600f), 1000f));
 
         var lists = Run(backend, new LightClusterFrame(camera.View, camera.Projection, [.. culled, .. beyondCap]));
 
@@ -159,10 +159,7 @@ public class LightClustersTests(GpuDeviceFixture fixture)
         return new PointLightData(
             Vector3.Transform(viewPosition, inverseView),
             new Vector3(_faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float()),
-            _faker.Random.Float(0.1f, 10f),
-            _faker.Random.Float(0.5f, 2f),
-            _faker.Random.Float(0f, 0.5f),
-            _faker.Random.Float(0f, 0.1f),
+            _faker.Random.Float(50f, 1600f),
             _faker.Random.Float(0.5f, 10f));
     }
 

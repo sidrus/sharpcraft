@@ -114,8 +114,7 @@ public sealed class LightClusters : IDisposable
                 Position = light.Position,
                 Range = light.Range,
                 Color = light.Color,
-                Intensity = light.Intensity,
-                Attenuation = new Vector3(light.Constant, light.Linear, light.Quadratic)
+                Intensity = Photometry.PointLightIntensity(light.LuminousFlux)
             };
             MemoryMarshal.Write(span[(index * _lightStride)..], in record);
         }

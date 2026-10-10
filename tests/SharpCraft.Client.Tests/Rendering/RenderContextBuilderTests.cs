@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Bogus;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Sdk.UI;
@@ -8,6 +9,14 @@ namespace SharpCraft.Client.Tests.Rendering;
 
 public class RenderContextBuilderTests
 {
+    private readonly Faker _faker = new();
+
+    private PointLightData CreateLight() => new(
+        new Vector3(_faker.Random.Float(-50f, 50f), _faker.Random.Float(0f, 100f), _faker.Random.Float(-50f, 50f)),
+        Vector3.One,
+        _faker.Random.Float(50f, 1600f),
+        _faker.Random.Float(1f, 20f));
+
     private static RenderContext Build(IGraphicsSettings settings, bool isUnderwater, float viewDistance)
     {
         return RenderContextBuilder.Build(
@@ -45,12 +54,7 @@ public class RenderContextBuilderTests
     public void Build_WithMorePointLightsThanCap_ShouldTruncateToMaxPointLights()
     {
         var settings = new GraphicsSettings { MaxPointLights = 2 };
-        var lights = new[]
-        {
-            new PointLightData(Vector3.Zero, Vector3.One, 1f, 1f, 0.1f, 0.1f),
-            new PointLightData(Vector3.One, Vector3.One, 1f, 1f, 0.1f, 0.1f),
-            new PointLightData(new Vector3(2f), Vector3.One, 1f, 1f, 0.1f, 0.1f),
-        };
+        var lights = new[] { CreateLight(), CreateLight(), CreateLight() };
 
         var context = RenderContextBuilder.Build(
             Matrix4x4.Identity, Matrix4x4.Identity, Vector3.Zero,
@@ -69,7 +73,7 @@ public class RenderContextBuilderTests
     public void Build_WithFewerPointLightsThanCap_ShouldKeepAll()
     {
         var settings = new GraphicsSettings { MaxPointLights = 8 };
-        var lights = new[] { new PointLightData(Vector3.Zero, Vector3.One, 1f, 1f, 0.1f, 0.1f) };
+        var lights = new[] { CreateLight() };
 
         var context = RenderContextBuilder.Build(
             Matrix4x4.Identity, Matrix4x4.Identity, Vector3.Zero,
