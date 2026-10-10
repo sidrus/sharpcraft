@@ -1035,6 +1035,71 @@ Each `Execute` records the timed pass names under `commands.FrameNumber` in a `P
 - `PassTimings.FromTimestamps(passNames, ticks, periodNanoseconds)` in `SharpCraft.Engine.Rendering.Gpu` returns one `PassTiming(Name, Milliseconds)` per pass, `(end - begin) * periodNanoseconds / 1e6` from ticks `2i` and `2i + 1`. An end tick below its begin tick reports 0 ms, because some GPUs resolve timestamps slightly out of order. Fewer than `2 * passNames.Count` ticks throws `ArgumentException`, and extra ticks are ignored.
 - `GpuTimingsHud` in `SharpCraft.Client.UI` is an `IHud` named "GPU Timings" over a `Func<IReadOnlyList<PassTiming>>`, which the renderer binds to `LastTimings`. Each draw shows one row per pass with its name and milliseconds to two decimals, then a separator and the total. It draws through `IGui` only, in a window first placed below the diagnostics HUD.
 
+## Shadows
+
+The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The cascades render into one `D32Float` texture array with a layer per cascade, sampled through `SamplerShadowCompare`.
+
+| Decision | Reason |
+|---|---|
+| Cascades use reversed depth, so the light's near plane maps to depth 1 and the far end of the cascade's range to 0. | The RHI then needs no conventional-depth compare or sampler. `DepthCompare` keeps only `Greater` and `GreaterEqual`, the shadow pass clears to 0 like every other depth target, and `ShadowCompare` keeps its single `GREATER` comparison. |
+
+### Cascades
+
+`ShadowMapSettings` in `SharpCraft.Engine.Rendering.Shadows` holds the RHI renderer's values, which match the legacy pipeline: `CascadeCount` 4, `MapSize` 2048 texels, and `ShadowDistance` 300 meters.
+
+`ShadowCascades.Compute(view, projection, lightDir, shadowDistance, shadowMapSize, cascadeCount, lambda = 0.6)` returns a `Result(LightSpaceMatrices, SplitDepths, PenumbraScales, DepthRanges)` with one entry per cascade.
+
+- It recovers the camera's near plane, vertical field of view, and aspect from the reversed-Z infinite projection. Split `i` of `n` lies at `lambda * near * (far / near)^p + (1 - lambda) * (near + (far - near) * p)` with `p = (i + 1) / n` and `far = shadowDistance`, so the last split is the shadow distance.
+- Each cascade fits a bounding sphere around its view-frustum slice, with the radius `r` rounded up to a sixteenth of a meter. The light camera looks at the sphere's center from `center - lightDir * 2r` through an orthographic box of half extent `r` and depth range `[0, 4r]`, so every slice corner projects inside [-1, 1] in X and Y.
+- The matrix is translated so the projected world origin lands on the texel grid of a `shadowMapSize` map, which keeps the shadows still while the camera moves.
+- `DepthRanges` holds `4r`, the meters the cascade's depth spans, and `PenumbraScales` holds `PenumbraScale(r)`.
+
+`Compute` gives conventional depth, which the legacy OpenGL renderer uses. `ComputeReversedDepth` takes the same arguments and returns the same result with every light-space matrix post-multiplied by the depth flip `z' = w - z`. A point on the light's near plane maps to depth 1, the cascade center to 0.5, and the far end of the range to 0, while X and Y equal `Compute`'s.
+
+### Common/Shadows.hlsli
+
+`Common/Shadows.hlsli` ports the cascaded part of the legacy `shadows.glsl` to reversed depth. It keeps the legacy sample counts (16 blocker search samples, 32 filter samples), the 8-texel search radius, the penumbra clamp of 1 to 8 texels, and the slope-scaled bias `max(0.0006 * (1 - cos), 0.0001)`.
+
+| Function | Contents |
+|---|---|
+| `FibonacciDisk(index, count)` | The golden-angle spiral sample `index` of `count` on the unit disk. |
+| `ShadowNoise(seed, index)` | The legacy `random` hash, in [0, 1). |
+| `PenumbraRadiusTexels(depthDelta, depthRange, penumbraScale, texelSize)` | Half the sun's penumbra in texels for a blocker `depthDelta` of depth ahead of the receiver, `0.5 * penumbraScale * depthDelta * depthRange / texelSize`. |
+| `BlockerDepth(map, uv, layer, receiverDepth, searchTexels, texelSize)` | Reads raw depth through `SamplerPointClamp` with `SampleLevel` over the search disk and returns the mean depth of the texels whose depth is greater than `receiverDepth`, or -1 when none are. |
+| `CalcShadowCsm(map, lightSpacePosition, layer, normal, lightDir, penumbraScale, depthRange, texelSize)` | Returns 0 for lit and 1 for fully shadowed. `lightDir` points toward the light. |
+
+`CalcShadowCsm` follows these reversed-depth rules.
+
+- It converts the light-space NDC to a top-left uv with `NdcToScreenUv`, matching the top-left texel origin on both backends. A uv outside [0, 1] or a depth below 0 is outside the cascade and returns 0.
+- The reference depth is the receiver depth plus the bias, which moves it toward the light. A texel whose depth is greater than the reference is a blocker.
+- The blocker distance is `blockerDepth - receiverDepth`. With no blocker the result is 0.
+- The filter rotates the 32-sample Fibonacci disk by `ShadowNoise` of the uv and depth and averages `SampleCmpLevelZero` through `SamplerShadowCompare` at the reference depth. A sample is lit where the reference is strictly greater than the stored depth.
+
+### Shadow caster pass
+
+`Passes/Shadow.hlsl` renders the casters into one cascade layer. `VSMain` pulls the 32-byte terrain vertex's position from the `ByteAddressBuffer` at `VertexBufferIndex` at `SV_VertexID * 32`, adds `ChunkOrigin`, and outputs `mul(float4(world, 1), ViewProjection)`. `PSMain` has no outputs, so the pass writes depth only.
+
+`ShadowCasterConstants`, 16 bytes, pass constants of `Shadow.hlsl`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ChunkOrigin` | `float3` |
+| 12 | `VertexBufferIndex` | `uint` |
+
+`ShadowViewConstants`, 64 bytes, the constant buffer of `Shadow.hlsl` at `b1`, bound with `CONSTANT_BUFFER` from one upload allocation per cascade. Shadow casting therefore does not depend on `FrameConstants`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ViewProjection` | `float4x4` |
+
+`ViewProjection` is the cascade's matrix from `ComputeReversedDepth`.
+
+### Shadow tests
+
+`ShadowCascadesTests` in `tests/SharpCraft.Engine.Rendering.Tests/Shadows` run on a Faker camera, sun, and shadow distance. For `ComputeReversedDepth` they check that the cascade center maps to depth 0.5, a point moved toward the sun maps to a greater depth than the center, `center - lightDir * 2r` maps to 1 and `center + lightDir * 2r` to 0 within 1e-5, and X and Y equal `Compute`'s. For `Compute` they check that the splits ascend to the shadow distance and follow the split formula for a Faker lambda, every slice corner projects inside [-1, 1], and the world origin lies on the texel grid within 1e-3 texels.
+
+`ShadowPenumbraShaderTests` in `RhiGpu` ports the legacy test of the same name on both backends. The compute probe `Penumbra.hlsl` includes `Common/Shadows.hlsli` and stores `PenumbraRadiusTexels` through `StorageReadback`, with the mirror `PenumbraConstants(DepthDelta, DepthRange, PenumbraScale, TexelSize, OutputIndex)`. For a cascade radius of 50 meters, a depth range of 200 meters, and a 2048-texel map, blockers at 0.25, 1, 8, and 30 meters give half of `Photometry.SunPenumbraWidth` in texels within 1%, and a blocker touching the receiver gives exactly 0.
+
 ## Scene renderer
 
 `SceneRenderer(device, pipelines, chunks)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size.

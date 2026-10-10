@@ -10,6 +10,12 @@ namespace SharpCraft.Engine.Rendering.Shadows;
 /// </summary>
 public static class ShadowCascades
 {
+    private static readonly Matrix4x4 _depthFlip = new(
+        1f, 0f, 0f, 0f,
+        0f, 1f, 0f, 0f,
+        0f, 0f, -1f, 0f,
+        0f, 0f, 1f, 1f);
+
     public readonly record struct Result(
         Matrix4x4[] LightSpaceMatrices,
         float[] SplitDepths,
@@ -136,5 +142,34 @@ public static class ShadowCascades
         }
 
         return new Result(matrices, splitDepths, penumbraScales, depthRanges);
+    }
+
+    /// <summary>
+    /// Returns <see cref="Compute"/>'s cascades with reversed depth, so the light's near plane maps to depth 1 and the far
+    /// end of each cascade's range to 0, for the RHI's <c>GREATER</c> shadow compare. X and Y are unchanged.
+    /// </summary>
+    /// <param name="view">Main camera view matrix.</param>
+    /// <param name="projection">Main camera reversed-Z infinite projection.</param>
+    /// <param name="lightDir">Normalized direction the sunlight travels.</param>
+    /// <param name="shadowDistance">Far end of the shadowed range.</param>
+    /// <param name="shadowMapSize">Per-cascade texture size, for texel snapping.</param>
+    /// <param name="cascadeCount">Number of cascades.</param>
+    /// <param name="lambda">Blend between uniform (0) and logarithmic (1) splits.</param>
+    public static Result ComputeReversedDepth(
+        Matrix4x4 view,
+        Matrix4x4 projection,
+        Vector3 lightDir,
+        float shadowDistance,
+        uint shadowMapSize,
+        int cascadeCount,
+        float lambda = 0.6f)
+    {
+        var result = Compute(view, projection, lightDir, shadowDistance, shadowMapSize, cascadeCount, lambda);
+        for (int c = 0; c < result.LightSpaceMatrices.Length; c++)
+        {
+            result.LightSpaceMatrices[c] *= _depthFlip;
+        }
+
+        return result;
     }
 }
