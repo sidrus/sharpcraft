@@ -665,6 +665,34 @@ A frame-start upload pass copies pending chunk meshes and buffer updates before 
 
 Transient memory aliasing and async compute are not part of the graph until a profile asks for them.
 
+## ImGui
+
+`ImGuiRenderer` in `SharpCraft.Engine.Rendering.Gpu` draws ImGui through the RHI on both backends. Its constructor takes the device and an `ImGuiRendererSetup(ShaderLibrary Shaders, Format TargetFormat)` and creates one graphics pipeline from `imgui_vs` and `imgui_ps` with the target format, `CullMode.None`, and `BlendMode.AlphaBlend`. The client calls three entry points.
+
+| Call | When | Effect |
+|---|---|---|
+| `PrepareFrame(commands)` | Every frame, before `ImGui.NewFrame` and outside a rendering scope | On the first call, uploads the font atlas from `GetTexDataAsRGBA32`, stores its view as the font texture id, and sets `ImGuiBackendFlags.RendererHasVtxOffset`. Later calls do nothing. |
+| `Render(commands, drawData)` | Inside `BeginRendering` on the target | Records the draw data. |
+| `ToTextureId(view)` | When passing a texture to `ImGui.Image` | Converts a `BindlessIndex` into the `nint` texture id. |
+
+`Render` copies every list's 20-byte `ImDrawVert` records into one upload allocation and every 16-bit index into another, binds the index allocation as the index buffer, and sets the viewport to the display size in framebuffer pixels. Each draw command pushes `ImGuiConstants`, the C# mirror of `Shared/ImGuiConstants.hlsli`.
+
+| Field | Value |
+|---|---|
+| `Scale` | `(2 / width, -2 / height)` of the display size |
+| `Translate` | `(-1 - 2 * displayX / width, 1 + 2 * displayY / height)` |
+| `VertexBufferIndex` | The vertex allocation's `RawView` |
+| `VertexByteOffset` | The vertex allocation's offset plus `(list vertex base + VtxOffset) * 20` |
+| `TextureIndex` | The command's texture id |
+
+`DrawIndexed` always passes a vertex offset of 0, because the vertex base lives in `VertexByteOffset` and `SV_VertexID` then equals the index value on both backends. Texture ids are `BindlessIndex` values carried in `nint`, so any sampled view in the resource heap can be drawn without a binding table. User callbacks in draw commands are not supported.
+
+`ClipRectScissor.Convert(clipRect, ImGuiViewportTransform)` turns a clip rectangle into a scissor. It subtracts the display position, multiplies by the framebuffer scale, clamps both corners to the framebuffer, and truncates to whole pixels. An empty or inverted clip returns a zero-size rectangle, and `Render` skips that draw.
+
+`TextureUploader.Upload(commands, RgbaImage)` creates an `Rgba8Unorm` texture with `ShaderResource` and `CopyDest` usage and copies the image rows into an upload allocation at `TextureCopy.RowPitch`. The allocation is aligned to 512 bytes, the Direct3D 12 texture placement alignment. It records a barrier from `Undefined` with `Discard` to `CopyDest`, the copy, and a barrier from `CopyDest` to `ShaderResource` for pixel shading, then creates the sampled view. It returns `UploadedTexture(Texture, View)`, and the caller releases both. The client uploads the HUD avatar and the block atlas's diffuse layer through it.
+
+`AtlasPacker.Pack` is the one CPU packer for block textures, and both renderers upload its result. It lays textures out in a square grid of tiles sized to the largest texture and returns a `PackedAtlas` that holds the width, height, six RGBA8 layers (diffuse, normal, ambient occlusion, specular, metallic, roughness), and the UV rectangle of each texture through `IAtlasUvs`. A texture without a material map gets a constant tile in that layer: flat normal `(128, 128, 255, 255)`, white ambient occlusion and roughness, and black specular and metallic. The OpenGL `TextureAtlas` uploads a `PackedAtlas` and keeps its public behavior.
+
 ## GPU testing
 
 - GPU tests carry `[Trait("Category", "Gpu")]` and run in a non-parallel collection over `GpuDeviceFixture`, which creates one headless Direct3D 12 device and one headless Vulkan device. Each probe is a theory over `GpuBackend`, so every GPU test runs on both backends.
