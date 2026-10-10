@@ -274,12 +274,49 @@ Readback goes through a `MemoryKind.Readback` buffer. `CopyTextureToBuffer` writ
 ### Frame lifecycle and memory
 
 - `BeginFrame` waits on the fence value of the frame two frames back, resets that frame's command allocator and upload ring, and retires the release queue up to the completed fence value.
-- `Release` never destroys immediately. It enqueues the resource with the current fence value, and the `ReleaseQueue` frees it once the GPU has passed that value.
+- `Release` never destroys immediately. It enqueues the resource with the current fence value, and the `ReleaseQueue` frees it once the GPU has passed that value. `Release(BindlessIndex)` returns the descriptor to the `DescriptorAllocator` through the same queue, so a heap index is never reused while an in-flight frame can still read it.
 - Both backends use one graphics queue. Direct3D 12 uses an `ID3D12Fence` and Vulkan uses a timeline semaphore, so fence values mean the same thing on both.
-- Each frame owns a 64 MB slice of a persistently mapped upload ring. `UploadRing` is pure logic that hands out aligned offsets, wraps, and refuses to overwrite a slice whose fence has not completed.
+- Each frame owns a 64 MB slice of a persistently mapped upload ring of two slices. `UploadRing` is pure logic that hands out aligned offsets, wraps, and refuses to overwrite a slice whose fence has not completed.
 - Direct3D 12 uses committed resources. Vulkan uses VMA. Transient aliasing and placed resources wait until a profile asks for them.
 
-`HandlePool<T>`, `DescriptorAllocator`, `UploadRing`, `ReleaseQueue`, and `RendererSelection` are the pure pieces, each developed red-first.
+`HandlePool<T>`, `DescriptorAllocator`, `UploadRing`, `ReleaseQueue<T>`, and `RendererSelection` are the pure pieces, each developed red-first.
+
+```csharp
+public readonly record struct PoolSlot(uint Index, uint Generation);
+
+public sealed class HandlePool<T>
+{
+    public PoolSlot Add(T item);
+    public T Get(PoolSlot slot);
+    public T Remove(PoolSlot slot);
+}
+
+public sealed class DescriptorAllocator(int capacity)
+{
+    public BindlessIndex Allocate();
+    public void Free(BindlessIndex index);
+}
+
+public sealed class UploadRing(long sliceSize, int sliceCount)
+{
+    public void BeginFrame(ulong signalValue, ulong completedValue);
+    public long Allocate(int size, int alignment);
+}
+
+public sealed class ReleaseQueue<T>
+{
+    public void Enqueue(T item, ulong fenceValue);
+    public IReadOnlyList<T> Retire(ulong completedFenceValue);
+}
+```
+
+Each device keeps one `HandlePool` per resource kind and converts a slot to its typed handle with `new TextureHandle(slot.Index, slot.Generation)`. Generations start at 1, so a default handle is never valid. `Remove` frees the index and advances its generation, and `Add` reuses freed indices, most recently freed first, before growing. `Get` or `Remove` with a stale generation or an index never handed out throws `StaleHandleException`, which carries the slot's `Index` and `Generation`.
+
+The resource heap's `DescriptorAllocator` has 262,144 entries. `Allocate` reuses freed indices, most recently freed first, before untouched ones, and throws `DescriptorHeapExhaustedException` carrying `Capacity` once every index is taken. `Free` of an index that is not allocated throws `InvalidOperationException`.
+
+`UploadRing.BeginFrame(signalValue, completedValue)` advances to the next slice, and the first call enters slice 0. It throws `UploadSlicePendingException`, carrying `Slice` and `PendingFenceValue`, when the fence value recorded for that slice is greater than `completedValue`, and leaves the ring on its current slice. Otherwise it records `signalValue` for the slice and resets the slice's cursor. `Allocate` returns an absolute offset into the ring, the slice index times the slice size plus the cursor rounded up to `alignment`. It throws `InvalidOperationException` before the first `BeginFrame`, `ArgumentException` for an alignment that is not a power of two, and `UploadRingExhaustedException`, carrying `Requested` and `Available`, when the slice lacks room.
+
+Each device owns one `ReleaseQueue`. `Retire(completedFenceValue)` removes and returns, in enqueue order, every item whose fence value is less than or equal to `completedFenceValue`.
 
 ### Barriers
 
