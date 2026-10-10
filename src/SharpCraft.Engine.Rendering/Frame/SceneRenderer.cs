@@ -32,7 +32,7 @@ public sealed class SceneRenderer(
     TemporalHistory history,
     HistogramExposure exposure)
 {
-    private readonly IblMaps _ibl = new(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount);
+    private readonly IblMaps _ibl = new(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount, environment.BakedPreExposure);
     private int _frameIndex;
 
     /// <summary>

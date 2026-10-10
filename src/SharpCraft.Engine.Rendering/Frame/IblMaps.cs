@@ -9,4 +9,5 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="Prefilter">The sampled view of the prefiltered specular cube.</param>
 /// <param name="Dfg">The sampled view of the DFG lookup texture.</param>
 /// <param name="PrefilterMipCount">The number of mips in the prefiltered cube.</param>
-public sealed record IblMaps(BindlessIndex Irradiance, BindlessIndex Prefilter, BindlessIndex Dfg, int PrefilterMipCount);
+/// <param name="BakedPreExposure">The pre-exposure the cubes hold this frame, or 0 before the first bake.</param>
+public sealed record IblMaps(BindlessIndex Irradiance, BindlessIndex Prefilter, BindlessIndex Dfg, int PrefilterMipCount, float BakedPreExposure);

@@ -77,6 +77,7 @@ public static class FrameConstantsUpload
             constants.PrefilterIndex = ibl.Prefilter.Value;
             constants.DfgIndex = ibl.Dfg.Value;
             constants.PrefilterMaxMip = ibl.PrefilterMipCount - 1;
+            constants.IblExposureScale = ibl.BakedPreExposure > 0.0f ? context.Lighting.PreExposure / ibl.BakedPreExposure : 0.0f;
         }
 
         if (lighting.Clusters is { } clusters)

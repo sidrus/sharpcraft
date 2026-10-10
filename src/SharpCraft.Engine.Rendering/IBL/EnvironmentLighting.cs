@@ -133,6 +133,11 @@ public sealed class EnvironmentLighting : IDisposable
     public BindlessIndex Dfg { get; }
 
     /// <summary>
+    /// The pre-exposure the cubes hold once the scheduled bake is recorded, or 0 before the first bake is scheduled.
+    /// </summary>
+    public float BakedPreExposure { get; private set; }
+
+    /// <summary>
     /// Records the DFG bake on the first call, and the sky capture, environment mips, irradiance, and prefilter whenever the sun has moved about 1 degree since the last bake.
     /// Records nothing otherwise. Every texture ends in the shader-resource layout, readable by pixel and compute shaders.
     /// Call outside a rendering scope, between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.

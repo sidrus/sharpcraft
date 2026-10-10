@@ -158,4 +158,9 @@ public struct FrameConstants
     /// The raw view over each cluster's slot of light indices.
     /// </summary>
     public uint ClusterIndicesIndex;
+
+    /// <summary>
+    /// The frame's pre-exposure over the pre-exposure the IBL cubes were baked with, or 0 without IBL.
+    /// </summary>
+    public float IblExposureScale;
 }

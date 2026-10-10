@@ -15,6 +15,7 @@ public class FrameConstantsUploadTests
 {
     private const uint IblFlag = 1;
     private const float RoundTripTolerance = 1e-2f;
+    private const float ScaleTolerance = 1e-6f;
 
     private readonly Faker _faker = new();
 
@@ -49,6 +50,42 @@ public class FrameConstantsUploadTests
         var constants = CreateConstants(CreateContext(true), new FrameLighting(null, null, null));
 
         constants.LightingFlags.Should().Be(0);
+    }
+
+    [Fact]
+    public void Create_WhenIblMapsAreSetAndEnabled_ShouldScaleTheIblByThePreExposureOverTheBakedPreExposure()
+    {
+        var preExposure = _faker.Random.Float(1e-5f, 1.0f);
+        var bakedPreExposure = _faker.Random.Float(1e-5f, 1.0f);
+
+        var constants = CreateConstants(CreateContext(true, preExposure), new FrameLighting(null, CreateIblMaps(bakedPreExposure), null));
+
+        var expected = preExposure / bakedPreExposure;
+        constants.IblExposureScale.Should().BeApproximately(expected, expected * ScaleTolerance);
+    }
+
+    [Fact]
+    public void Create_WhenIblIsDisabled_ShouldClearTheIblExposureScale()
+    {
+        var constants = CreateConstants(CreateContext(false), new FrameLighting(null, CreateIblMaps(_faker.Random.Float(1e-5f, 1.0f)), null));
+
+        constants.IblExposureScale.Should().Be(0.0f);
+    }
+
+    [Fact]
+    public void Create_WhenTheFrameHasNoIblMaps_ShouldClearTheIblExposureScale()
+    {
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, null, null));
+
+        constants.IblExposureScale.Should().Be(0.0f);
+    }
+
+    [Fact]
+    public void Create_WhenNoBakeIsScheduledYet_ShouldClearTheIblExposureScale()
+    {
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, CreateIblMaps(0.0f), null));
+
+        constants.IblExposureScale.Should().Be(0.0f);
     }
 
     [Fact]
@@ -98,7 +135,15 @@ public class FrameConstantsUploadTests
         return context with { Effects = context.Effects with { UseIbl = useIbl } };
     }
 
-    private IblMaps CreateIblMaps() => new(CreateIndex(), CreateIndex(), CreateIndex(), _faker.Random.Int(1, 12));
+    private RenderContext CreateContext(bool useIbl, float preExposure)
+    {
+        var context = CreateContext(useIbl);
+        return context with { Lighting = context.Lighting with { PreExposure = preExposure } };
+    }
+
+    private IblMaps CreateIblMaps() => CreateIblMaps(_faker.Random.Float(1e-5f, 1.0f));
+
+    private IblMaps CreateIblMaps(float bakedPreExposure) => new(CreateIndex(), CreateIndex(), CreateIndex(), _faker.Random.Int(1, 12), bakedPreExposure);
 
     private BindlessIndex CreateIndex() => new(_faker.Random.UInt(1, 262143));
 }
