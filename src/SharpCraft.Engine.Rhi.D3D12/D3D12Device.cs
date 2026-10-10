@@ -23,12 +23,13 @@ public sealed partial class D3D12Device : IGpuDevice
     private const int MaxAnisotropy = 16;
     private const double NanosecondsPerSecond = 1_000_000_000d;
     private const int TimestampValidBits = 64;
+    private const float ReversedZClearDepth = 0f;
 
     private static readonly BlendDescription _alphaBlend = new(Blend.SourceAlpha, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha);
     private static readonly RasterizerDescription _cullBack = RasterizerDescription.CullNone with { CullMode = NativeCullMode.Back };
     private static readonly InfoQueueFilter _ignoredMessages = new()
     {
-        DenyList = new InfoQueueFilterDescription { Ids = [MessageId.ClearRenderTargetViewMismatchingClearValue, MessageId.ClearDepthStencilViewMismatchingClearValue] }
+        DenyList = new InfoQueueFilterDescription { Ids = [MessageId.ClearRenderTargetViewMismatchingClearValue] }
     };
 
     private readonly D3D12NativeDevice _native;
@@ -151,13 +152,15 @@ public sealed partial class D3D12Device : IGpuDevice
             flags |= ResourceFlags.AllowUnorderedAccess;
         }
 
+        ClearValue? optimizedClear = null;
         if (desc.Usage.HasFlag(TextureUsage.DepthStencil))
         {
             flags |= ResourceFlags.AllowDepthStencil;
+            optimizedClear = new ClearValue(D3D12Formats.ToDepthStencilView(desc.Format), ReversedZClearDepth, 0);
         }
 
         var description = ResourceDescription1.Texture2D(D3D12Formats.ToResource(desc),(ulong)desc.Width, (uint)desc.Height, 1, (ushort)desc.MipLevels, flags: flags);
-        var resource = _native.Device.CreateCommittedResource3<ID3D12Resource>(HeapProperties.DefaultHeapProperties, HeapFlags.None, description, BarrierLayout.Common, null, null, null);
+        var resource = _native.Device.CreateCommittedResource3<ID3D12Resource>(HeapProperties.DefaultHeapProperties, HeapFlags.None, description, BarrierLayout.Common, optimizedClear, null, null);
         resource.Name = debugName;
         return RegisterTexture(resource, desc);
     }
