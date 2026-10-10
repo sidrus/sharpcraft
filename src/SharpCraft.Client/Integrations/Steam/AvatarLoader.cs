@@ -1,22 +1,23 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
+using SharpCraft.Client.Rendering;
+using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Sdk.UI;
-using Silk.NET.OpenGL;
 using Steamworks;
 
 namespace SharpCraft.Client.Integrations.Steam;
 
-public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : IDisposable, IAvatarProvider
+public sealed partial class AvatarLoader(IGuiTextureStore textures, ILogger<AvatarLoader> logger) : IDisposable, IAvatarProvider
 {
     private readonly object _pendingLock = new();
     private PendingAvatar? _pending;
 
-    public uint? AvatarTexture
+    public string Name => SteamClient.IsValid ? SteamClient.Name : "Unknown";
+
+    public GuiTextureId? AvatarTextureId
     {
         get; private set;
     }
 
-    public string Name => SteamClient.IsValid ? SteamClient.Name : "Unknown";
-    public GuiTextureId? AvatarTextureId => AvatarTexture.HasValue ? new GuiTextureId((nint)AvatarTexture.Value) : null;
     public bool IsValid => SteamClient.IsValid;
 
     public void BeginLoadSteamAvatar()
@@ -30,7 +31,7 @@ public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : 
     }
 
     /// <summary>
-    /// Uploads a fetched avatar image to a GL texture. Must be called on the GL thread.
+    /// Uploads a fetched avatar image through the texture store. Call where the store may upload.
     /// </summary>
     public void ProcessPending()
     {
@@ -46,12 +47,12 @@ public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : 
             return;
         }
 
-        if (AvatarTexture.HasValue)
+        if (AvatarTextureId is { } previous)
         {
-            gl.DeleteTexture(AvatarTexture.Value);
+            textures.Release(previous);
         }
 
-        AvatarTexture = CreateTextureFromRgba(image.Data, image.Width, image.Height);
+        AvatarTextureId = textures.Upload(new RgbaImage((int)image.Width, (int)image.Height, image.Data));
     }
 
     private async Task FetchAvatarAsync()
@@ -77,27 +78,6 @@ public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : 
 
     private readonly record struct PendingAvatar(byte[] Data, uint Width, uint Height);
 
-    private uint CreateTextureFromRgba(byte[] data, uint width, uint height)
-    {
-        var handle = gl.GenTexture();
-        gl.BindTexture(TextureTarget.Texture2D, handle);
-
-        gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)GLEnum.ClampToEdge);
-        gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)GLEnum.ClampToEdge);
-        gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)GLEnum.Linear);
-        gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)GLEnum.Linear);
-
-        unsafe
-        {
-            fixed (byte* ptr = data)
-            {
-                gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba, width, height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, ptr);
-            }
-        }
-
-        return handle;
-    }
-
     public void Dispose()
     {
         if (_disposed)
@@ -105,10 +85,10 @@ public sealed partial class AvatarLoader(GL gl, ILogger<AvatarLoader> logger) : 
             return;
         }
 
-        if (AvatarTexture.HasValue)
+        if (AvatarTextureId is { } texture)
         {
-            gl.DeleteTexture(AvatarTexture.Value);
-            AvatarTexture = null;
+            textures.Release(texture);
+            AvatarTextureId = null;
         }
 
         _disposed = true;

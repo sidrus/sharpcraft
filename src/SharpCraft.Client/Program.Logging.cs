@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using SharpCraft.Engine.Rhi;
 using SharpCraft.Sdk.Resources;
 using System.Runtime.InteropServices;
 
@@ -42,8 +43,14 @@ internal static partial class ProgramLog
     [LoggerMessage(LogLevel.Critical, "Invalid --renderer argument")]
     public static partial void InvalidRendererArgument(ILogger logger, Exception ex);
 
-    [LoggerMessage(LogLevel.Critical, "The {renderer} renderer is not available in this build. Run with --renderer legacy-gl")]
-    public static partial void RhiRendererUnavailable(ILogger logger, RendererChoice renderer);
+    [LoggerMessage(LogLevel.Critical, "The {request} renderer cannot run on {platform}")]
+    public static partial void RendererUnsupportedOnPlatform(ILogger logger, RendererRequest request, OSPlatform platform);
+
+    [LoggerMessage(LogLevel.Information, "Creating the {backend} device...")]
+    public static partial void CreatingGpuDevice(ILogger logger, GpuBackend backend);
+
+    [LoggerMessage(LogLevel.Critical, "The {backend} device is unavailable ({reason}). Missing capabilities: [{missingCapabilities}]")]
+    public static partial void GpuDeviceUnavailable(ILogger logger, GpuBackend backend, GpuDeviceUnavailableReason reason, string missingCapabilities, Exception ex);
 
     [LoggerMessage(LogLevel.Information, "Creating game window...")]
     public static partial void CreatingWindow(ILogger logger);

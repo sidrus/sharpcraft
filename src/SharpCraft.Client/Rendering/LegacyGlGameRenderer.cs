@@ -69,7 +69,7 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
         _huds = setup.Huds;
         _imGui = new ImGuiController(gl, window, setup.Input);
 
-        _avatarLoader = new AvatarLoader(gl, sdk.LoggerFactory.CreateLogger<AvatarLoader>());
+        _avatarLoader = new AvatarLoader(new GlGuiTextureStore(gl), sdk.LoggerFactory.CreateLogger<AvatarLoader>());
         _avatarLoader.BeginLoadSteamAvatar();
 
         var atlas = new TextureAtlas(gl, sdk.Assets);
