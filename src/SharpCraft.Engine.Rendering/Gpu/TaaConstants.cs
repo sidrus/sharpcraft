@@ -48,4 +48,9 @@ public struct TaaConstants
     /// The weight of the current frame in the blend.
     /// </summary>
     public float BlendFactor;
+
+    /// <summary>
+    /// The factor that rescales the history from the pre-exposure that wrote it to the current frame's.
+    /// </summary>
+    public float HistoryScale;
 }

@@ -34,6 +34,7 @@ public static class TaaGraphPass
             throw new ArgumentException("The camera's view-projection has no inverse.", nameof(scene));
         }
 
+        var preExposure = scene.Context.Lighting.PreExposure;
         var hasHistory = history.State == TemporalHistoryState.Resolved;
         var constants = new TaaConstants
         {
@@ -41,7 +42,8 @@ public static class TaaGraphPass
             PreviousViewProjection = history.PreviousViewProjection,
             HistoryValid = hasHistory ? 1u : 0u,
             TexelSize = new Vector2(1.0f / camera.ScreenWidth, 1.0f / camera.ScreenHeight),
-            BlendFactor = BlendFactor
+            BlendFactor = BlendFactor,
+            HistoryScale = history.CalculateHistoryScale(preExposure)
         };
         var graph = scene.Graph;
         var read = graph.ImportTexture("TAA history", history.ReadTexture, history.Desc, hasHistory ? _resolved : _undefined, _resolved);
@@ -67,7 +69,7 @@ public static class TaaGraphPass
                 context.Commands.SetConstantBuffer(history.WriteConstants(passConstants));
                 context.Commands.Draw(3, 1, 0, 0);
             });
-        history.Advance(viewProjection, scene.Context.Lighting.PreExposure);
+        history.Advance(viewProjection, preExposure);
         return target;
     }
 }

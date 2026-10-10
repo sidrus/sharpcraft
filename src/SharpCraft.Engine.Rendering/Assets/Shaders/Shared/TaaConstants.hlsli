@@ -10,4 +10,5 @@ struct TaaConstants
     uint HistoryValid;
     float2 TexelSize;
     float BlendFactor;
+    float HistoryScale;
 };
