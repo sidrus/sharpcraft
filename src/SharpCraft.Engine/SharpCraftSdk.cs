@@ -19,6 +19,10 @@ public sealed class SharpCraftSdk : ISharpCraftSdk
     {
         get; init;
     }
+    public required IRegistry<BlockMaterial> Materials
+    {
+        get; init;
+    }
     public required IBlockRegistry Blocks
     {
         get; init;

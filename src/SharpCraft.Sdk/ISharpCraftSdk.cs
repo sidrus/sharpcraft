@@ -23,6 +23,14 @@ public interface ISharpCraftSdk
     }
 
     /// <summary>
+    /// Gets the registry of LabPBR block materials that block definitions name per face.
+    /// </summary>
+    IRegistry<BlockMaterial> Materials
+    {
+        get;
+    }
+
+    /// <summary>
     /// Gets the block registry.
     /// </summary>
     IBlockRegistry Blocks

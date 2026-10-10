@@ -12,6 +12,7 @@ using SharpCraft.Engine.Rhi.D3D12;
 using SharpCraft.Engine.Rhi.Vulkan;
 using SharpCraft.Engine.UI;
 using SharpCraft.Engine.Universe;
+using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using SharpCraft.Sdk.Universe;
@@ -59,6 +60,7 @@ catch (ArgumentException e)
 
 // SDK Initialization
 var assets = new Registry<TextureData>();
+var materials = new Registry<BlockMaterial>();
 var blocks = new BlockRegistry();
 var channels = new ChannelManager(loggerFactory);
 var commands = new CommandRegistry(loggerFactory.CreateLogger<CommandRegistry>());
@@ -69,6 +71,7 @@ var graphicsSettings = new GraphicsSettings();
 var sdk = new SharpCraftSdk
 {
     Assets = assets,
+    Materials = materials,
     Blocks = blocks,
     Channels = channels,
     Commands = commands,
