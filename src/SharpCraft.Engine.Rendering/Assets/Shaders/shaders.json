@@ -1,0 +1,18 @@
+{
+  "shaders": [
+    {
+      "name": "imgui_vs",
+      "source": "Passes/ImGui.hlsl",
+      "entryPoint": "VSMain",
+      "stage": "Vertex",
+      "defines": []
+    },
+    {
+      "name": "imgui_ps",
+      "source": "Passes/ImGui.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    }
+  ]
+}
