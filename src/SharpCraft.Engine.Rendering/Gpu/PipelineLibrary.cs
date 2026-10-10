@@ -106,11 +106,13 @@ public sealed class PipelineLibrary(IGpuDevice device, ShaderLibrary shaders) : 
     private PipelineHandle Create(object key) => key switch
     {
         GraphicsPipelineKey graphics => device.CreateGraphicsPipeline(
-            new GraphicsPipelineDesc(Load(graphics.VertexShader), Load(graphics.PixelShader), [graphics.ColorFormat], graphics.Cull, graphics.Blend, graphics.Depth),
+            new GraphicsPipelineDesc(Load(graphics.VertexShader), Load(graphics.PixelShader), ListColorFormats(graphics), graphics.Cull, graphics.Blend, graphics.Depth),
             $"{graphics.VertexShader} + {graphics.PixelShader}"),
         ComputePipelineKey compute => device.CreateComputePipeline(new ComputePipelineDesc(Load(compute.ComputeShader)), compute.ComputeShader),
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
     };
+
+    private static Format[] ListColorFormats(GraphicsPipelineKey key) => key.ColorFormat == Format.Unknown ? [] : [key.ColorFormat];
 
     private ShaderBytecode Load(string name) => _replacements.GetValueOrDefault(name) ?? shaders.Load(name);
 }

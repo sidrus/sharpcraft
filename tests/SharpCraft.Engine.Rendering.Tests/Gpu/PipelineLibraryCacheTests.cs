@@ -49,6 +49,29 @@ public sealed class PipelineLibraryCacheTests : IDisposable
     }
 
     [Fact]
+    public void Get_WhenColorFormatIsUnknown_ShouldCreateADepthOnlyPipeline()
+    {
+        var key = CreateGraphicsKey(AddShader(ShaderStage.Vertex), AddShader(ShaderStage.Pixel)) with { ColorFormat = Format.Unknown };
+        using var pipelines = CreateLibrary();
+
+        var pipeline = pipelines.Get(key);
+
+        _graphicsPipelines[pipeline].ColorFormats.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Get_WhenColorFormatIsKnown_ShouldCreateOneColorAttachmentOfThatFormat()
+    {
+        var format = _faker.PickRandom(Enum.GetValues<Format>().Where(format => format != Format.Unknown));
+        var key = CreateGraphicsKey(AddShader(ShaderStage.Vertex), AddShader(ShaderStage.Pixel)) with { ColorFormat = format };
+        using var pipelines = CreateLibrary();
+
+        var pipeline = pipelines.Get(key);
+
+        _graphicsPipelines[pipeline].ColorFormats.Should().Equal(format);
+    }
+
+    [Fact]
     public void Get_WhenReplacementIsPending_ShouldReturnThePreviousPipeline()
     {
         var pixelShader = AddShader(ShaderStage.Pixel);
