@@ -7,6 +7,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="SharpCraft.Engine.Rhi.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="..\SharpCraft.Engine.Rhi\SharpCraft.Engine.Rhi.csproj" />
     </ItemGroup>
 

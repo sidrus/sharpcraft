@@ -1,0 +1,116 @@
+using Vortice.Vulkan;
+
+namespace SharpCraft.Engine.Rhi.Vulkan;
+
+/// <summary>
+/// Maps RHI formats and usages onto Vulkan.
+/// </summary>
+internal static class VulkanFormats
+{
+    /// <summary>
+    /// Returns the Vulkan format for an RHI format.
+    /// </summary>
+    public static VkFormat ToVk(Format format) => format switch
+    {
+        Format.Rgba8Unorm => VkFormat.R8G8B8A8Unorm,
+        Format.Rgba8UnormSrgb => VkFormat.R8G8B8A8Srgb,
+        Format.Bgra8Unorm => VkFormat.B8G8R8A8Unorm,
+        Format.Rgba16Float => VkFormat.R16G16B16A16Sfloat,
+        Format.Rgba32Float => VkFormat.R32G32B32A32Sfloat,
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
+    };
+
+    /// <summary>
+    /// Returns the Vulkan image usage for an RHI texture usage.
+    /// </summary>
+    public static VkImageUsageFlags ToVk(TextureUsage usage)
+    {
+        var flags = VkImageUsageFlags.None;
+        if (usage.HasFlag(TextureUsage.ShaderResource))
+        {
+            flags |= VkImageUsageFlags.Sampled;
+        }
+
+        if (usage.HasFlag(TextureUsage.UnorderedAccess))
+        {
+            flags |= VkImageUsageFlags.Storage;
+        }
+
+        if (usage.HasFlag(TextureUsage.RenderTarget))
+        {
+            flags |= VkImageUsageFlags.ColorAttachment;
+        }
+
+        if (usage.HasFlag(TextureUsage.CopySource))
+        {
+            flags |= VkImageUsageFlags.TransferSrc;
+        }
+
+        if (usage.HasFlag(TextureUsage.CopyDest))
+        {
+            flags |= VkImageUsageFlags.TransferDst;
+        }
+
+        return flags;
+    }
+
+    /// <summary>
+    /// Returns the Vulkan buffer usage for an RHI buffer usage.
+    /// </summary>
+    public static VkBufferUsageFlags ToVk(BufferUsage usage)
+    {
+        var flags = VkBufferUsageFlags.None;
+        if (usage.HasFlag(BufferUsage.ShaderResource) || usage.HasFlag(BufferUsage.UnorderedAccess))
+        {
+            flags |= VkBufferUsageFlags.StorageBuffer;
+        }
+
+        if (usage.HasFlag(BufferUsage.Index))
+        {
+            flags |= VkBufferUsageFlags.IndexBuffer;
+        }
+
+        if (usage.HasFlag(BufferUsage.CopySource))
+        {
+            flags |= VkBufferUsageFlags.TransferSrc;
+        }
+
+        if (usage.HasFlag(BufferUsage.CopyDest))
+        {
+            flags |= VkBufferUsageFlags.TransferDst;
+        }
+
+        return flags;
+    }
+
+    /// <summary>
+    /// Returns the Vulkan load operation for an RHI load operation.
+    /// </summary>
+    public static VkAttachmentLoadOp ToVk(LoadOp load) => load switch
+    {
+        LoadOp.Load => VkAttachmentLoadOp.Load,
+        LoadOp.Clear => VkAttachmentLoadOp.Clear,
+        LoadOp.DontCare => VkAttachmentLoadOp.DontCare,
+        _ => throw new ArgumentOutOfRangeException(nameof(load), load, null)
+    };
+
+    /// <summary>
+    /// Returns the Vulkan store operation for an RHI store operation.
+    /// </summary>
+    public static VkAttachmentStoreOp ToVk(StoreOp store) => store switch
+    {
+        StoreOp.Store => VkAttachmentStoreOp.Store,
+        StoreOp.DontCare => VkAttachmentStoreOp.DontCare,
+        _ => throw new ArgumentOutOfRangeException(nameof(store), store, null)
+    };
+
+    /// <summary>
+    /// Returns the Vulkan index type for an RHI index format.
+    /// </summary>
+    public static VkIndexType ToVk(IndexFormat format) => format switch
+    {
+        IndexFormat.UInt16 => VkIndexType.Uint16,
+        IndexFormat.UInt32 => VkIndexType.Uint32,
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
+    };
+}
