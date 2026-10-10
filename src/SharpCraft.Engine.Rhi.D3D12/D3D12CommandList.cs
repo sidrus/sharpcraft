@@ -71,7 +71,19 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
             }
         }
 
-        Native.OMSetRenderTargets(views, null);
+        CpuDescriptorHandle? depthView = null;
+        if (rendering.Depth is { } depth)
+        {
+            var view = GetDepthStencilView(depth.Texture);
+            if (depth.Load == LoadOp.Clear)
+            {
+                Native.ClearDepthStencilView(view, ClearFlags.Depth, depth.ClearDepth, 0);
+            }
+
+            depthView = view;
+        }
+
+        Native.OMSetRenderTargets(views, depthView);
         var area = rendering.Area;
         SetViewport(new Viewport(area.X, area.Y, area.Width, area.Height, 0f, 1f));
         SetScissor(area);
@@ -205,6 +217,13 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
         var view = resources.Get(texture).RenderTargetView
             ?? throw new InvalidOperationException($"Texture {texture.Index} was not created with TextureUsage.RenderTarget.");
         return resources.RenderTargetViews.GetCpuHandle(view);
+    }
+
+    private CpuDescriptorHandle GetDepthStencilView(TextureHandle texture)
+    {
+        var view = resources.Get(texture).DepthStencilView
+            ?? throw new InvalidOperationException($"Texture {texture.Index} was not created with TextureUsage.DepthStencil.");
+        return resources.DepthStencilViews.GetCpuHandle(view);
     }
 
     private static NativeGlobalBarrier[] ToNative(ReadOnlySpan<GlobalBarrier> barriers)

@@ -57,6 +57,16 @@ public class TexelDecoderTests
     }
 
     [Fact]
+    public void Decode_WhenTheFormatIsD32Float_ShouldReturnTheDepthInRedWithOpaqueAlpha()
+    {
+        var depth = _faker.Random.Float();
+
+        var decoded = TexelDecoder.Decode(BitConverter.GetBytes(depth), Format.D32Float);
+
+        decoded.Should().Be(new Vector4(depth, 0f, 0f, 1f));
+    }
+
+    [Fact]
     public void Decode_WhenTheFormatHasNoTexelLayout_ShouldThrowArgumentOutOfRangeException()
     {
         var decode = () => TexelDecoder.Decode(_faker.Random.Bytes(16), Format.Unknown);

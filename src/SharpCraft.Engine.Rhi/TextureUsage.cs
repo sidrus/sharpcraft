@@ -34,5 +34,10 @@ public enum TextureUsage
     /// <summary>
     /// Written by copy commands.
     /// </summary>
-    CopyDest = 16
+    CopyDest = 16,
+
+    /// <summary>
+    /// Bound as a depth attachment. Only <see cref="Format.D32Float"/> textures may carry it.
+    /// </summary>
+    DepthStencil = 32
 }

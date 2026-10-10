@@ -23,6 +23,21 @@ internal static class D3D12Formats
     };
 
     /// <summary>
+    /// Returns the DXGI format a texture's resource is created with, typeless for depth attachments so they also take <c>R32_FLOAT</c> views.
+    /// </summary>
+    public static DxgiFormat ToResource(TextureDesc desc) =>
+        desc.Usage.HasFlag(TextureUsage.DepthStencil) ? DxgiFormat.R32_Typeless : ToDxgi(desc.Format);
+
+    /// <summary>
+    /// Returns the DXGI format of a depth stencil view and of a pipeline's depth attachment.
+    /// </summary>
+    public static DxgiFormat ToDepthStencilView(Format format) => format switch
+    {
+        Format.D32Float => DxgiFormat.D32_Float,
+        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
+    };
+
+    /// <summary>
     /// Returns the DXGI format for an RHI index width.
     /// </summary>
     public static DxgiFormat ToDxgi(IndexFormat format) => format switch

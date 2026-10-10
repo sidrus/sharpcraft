@@ -23,7 +23,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     private readonly HandlePool<VulkanPipeline> _pipelines = new();
     private readonly HashSet<TextureHandle> _ownedTextures = [];
     private readonly HashSet<BufferHandle> _ownedBuffers = [];
-    private readonly List<VkPipeline> _ownedPipelines = [];
+    private readonly HashSet<PipelineHandle> _ownedPipelines = [];
     private readonly Dictionary<BindlessIndex, VkImageView> _views = [];
     private readonly DescriptorAllocator _descriptors = new(VulkanBindingModel.ResourceHeapSize);
     private readonly UploadRing _uploadRing = new(UploadSliceSize, FramesInFlight);
@@ -166,6 +166,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     /// <inheritdoc />
     public TextureHandle CreateTexture(TextureDesc desc, string debugName)
     {
+        TextureDescValidator.Validate(desc);
         var imageInfo = new VkImageCreateInfo
         {
             imageType = VkImageType.Image2D,
@@ -182,7 +183,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         var allocationInfo = new VmaAllocationCreateInfo { usage = VmaMemoryUsage.Auto };
         vmaCreateImage(_allocator, in imageInfo, in allocationInfo, out var image, out var allocation).Check();
         NameObject(new VkDebugUtilsObjectNameInfoEXT { objectType = VkObjectType.Image, objectHandle = image.Handle }, debugName);
-        var attachmentView = desc.Usage.HasFlag(TextureUsage.RenderTarget)
+        var attachmentView = desc.Usage.HasFlag(TextureUsage.RenderTarget) || desc.Usage.HasFlag(TextureUsage.DepthStencil)
             ? CreateImageView(image, new TextureViewDesc(desc.Format, 0, 1))
             : VkImageView.Null;
         var slot = _textures.Add(new VulkanTexture(image, allocation, attachmentView, desc.Format));
@@ -278,6 +279,14 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         }
 
         _releases.Enqueue(() => DestroyView(view, imageView), _submittedValue + 1);
+    }
+
+    /// <inheritdoc />
+    public void Release(PipelineHandle pipeline)
+    {
+        var released = _pipelines.Remove(new PoolSlot(pipeline.Index, pipeline.Generation));
+        _ownedPipelines.Remove(pipeline);
+        _releases.Enqueue(() => _api.vkDestroyPipeline(released.Pipeline), _submittedValue + 1);
     }
 
     /// <inheritdoc />
@@ -773,9 +782,10 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     private PipelineHandle AddPipeline(VulkanPipeline pipeline, string debugName)
     {
         NameObject(new VkDebugUtilsObjectNameInfoEXT { objectType = VkObjectType.Pipeline, objectHandle = pipeline.Pipeline.Handle }, debugName);
-        _ownedPipelines.Add(pipeline.Pipeline);
         var slot = _pipelines.Add(pipeline);
-        return new PipelineHandle(slot.Index, slot.Generation);
+        var handle = new PipelineHandle(slot.Index, slot.Generation);
+        _ownedPipelines.Add(handle);
+        return handle;
     }
 
     private VkImageView CreateImageView(VkImage image, TextureViewDesc view)
@@ -895,9 +905,9 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
             vmaDestroyBuffer(_allocator, buffer.Buffer, buffer.Allocation);
         }
 
-        foreach (var pipeline in _ownedPipelines)
+        foreach (var pipeline in _ownedPipelines.Select(Resolve))
         {
-            _api.vkDestroyPipeline(pipeline);
+            _api.vkDestroyPipeline(pipeline.Pipeline);
         }
 
         foreach (var frame in _frames)
