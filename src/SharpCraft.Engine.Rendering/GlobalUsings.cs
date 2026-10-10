@@ -1,9 +1,6 @@
 ﻿global using SharpCraft.Engine.Rendering.Chunks;
 global using SharpCraft.Engine.Rendering.Lighting;
-global using SharpCraft.Engine.Rendering.Passes;
 global using SharpCraft.Engine.Rendering.Pipeline;
-global using SharpCraft.Engine.Rendering.PostProcessing;
-global using SharpCraft.Engine.Rendering.Renderers;
 global using SharpCraft.Engine.Rendering.Shadows;
 global using SharpCraft.Sdk;
 global using SharpCraft.Sdk.Blocks;
@@ -11,4 +8,3 @@ global using SharpCraft.Sdk.Lifecycle;
 global using SharpCraft.Sdk.Rendering;
 global using SharpCraft.Sdk.Resources;
 global using SharpCraft.Sdk.Universe;
-global using Silk.NET.OpenGL;
