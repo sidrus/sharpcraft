@@ -94,7 +94,7 @@ Until P4 the client has two game renderers behind `IGameRenderer`, the legacy GL
 |---|---|
 | `Load(GameRendererSetup)` | Creates every GPU resource. The legacy renderer also creates its GL context here, while the RHI renderer receives its device from `Program.cs`. The setup carries the input context (for the ImGui backend), the `HudManager`, and the `Hotbar`. The renderer registers `HotbarHud`, because the hotbar draws from the renderer's atlas texture. |
 | `Render(GameFrame)` | Draws one frame. `GameFrame` carries the camera, the interpolation alpha between the last two fixed steps, the frame delta time, and the game-owned part of the `HudContext`. |
-| `Resize(Vector2D<int>)` | Adapts to a new framebuffer size. |
+| `Resize(Vector2D<int>)` | Adapts to the framebuffer size that `Game` receives from `IWindow.FramebufferResize`. |
 | `PlaceTorch(Vector3)` | Adds a torch model at a base position. |
 | `ReloadContent()` | Rebuilds content-derived GPU resources after the mods re-register. |
 | `PendingChunkMeshes` | The chunk count waiting for a mesh build or upload, shown in diagnostics. |
@@ -117,7 +117,7 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 5. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, `ImGui.Render`, and `ImGuiRenderer.Render`.
 6. `EndRendering`, a barrier from `RenderTarget` to `Present`, `EndFrame`, and `Present`.
 
-It draws no chunk meshes and no torch models until later phases, so `PlaceTorch` does nothing and `PendingChunkMeshes` is 0. `Game` still registers torch lights. The HUD context carries the avatar but no `MeshManager` or `PostProcessing`, so the HUDs that read them skip what depends on them. `Resize` passes the window's framebuffer size to `ISwapchain.Resize`. `Dispose` waits for the device to idle, releases the atlas, the avatar, and the ImGui font, destroys the ImGui context, and disposes the swapchain and the device.
+It draws no chunk meshes and no torch models until later phases, so `PlaceTorch` does nothing and `PendingChunkMeshes` is 0. `Game` still registers torch lights. The HUD context carries the avatar but no `MeshManager` or `PostProcessing`, so the HUDs that read them skip what depends on them. `Resize` passes its size to `ISwapchain.Resize`. `Dispose` waits for the device to idle, releases the atlas, the avatar, and the ImGui font, destroys the ImGui context, and disposes the swapchain and the device.
 
 ### GUI textures
 

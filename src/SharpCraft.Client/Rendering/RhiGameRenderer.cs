@@ -109,7 +109,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     /// <inheritdoc />
     public void Resize(Vector2D<int> size)
     {
-        _swapchain?.Resize(ToExtent(session.Window.FramebufferSize));
+        _swapchain?.Resize(ToExtent(size));
     }
 
     /// <inheritdoc />

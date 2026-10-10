@@ -62,11 +62,11 @@ public sealed partial class Game : IDisposable
         _window.Load += OnLoad;
         _window.Update += OnUpdate;
         _window.Render += OnRender;
-        _window.Resize += OnResize;
+        _window.FramebufferResize += OnFramebufferResize;
         _window.Closing += Dispose;
     }
 
-    private void OnResize(Vector2D<int> size)
+    private void OnFramebufferResize(Vector2D<int> size)
     {
         _renderer.Resize(size);
     }
