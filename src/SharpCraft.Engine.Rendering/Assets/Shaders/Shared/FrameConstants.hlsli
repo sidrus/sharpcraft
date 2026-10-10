@@ -32,4 +32,5 @@ struct FrameConstants
     uint ClusterLightsByteOffset;
     uint ClusterCountsIndex;
     uint ClusterIndicesIndex;
+    float IblExposureScale;
 };

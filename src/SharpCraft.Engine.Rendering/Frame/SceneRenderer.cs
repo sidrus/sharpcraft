@@ -32,7 +32,6 @@ public sealed class SceneRenderer(
     TemporalHistory history,
     HistogramExposure exposure)
 {
-    private readonly IblMaps _ibl = new(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount);
     private int _frameIndex;
 
     /// <summary>
@@ -58,13 +57,13 @@ public sealed class SceneRenderer(
             : camera.Projection;
         var viewProjection = camera.View * projection;
 
-        AddIblBake(graph, IblBakeInputs.FromContext(context));
+        var ibl = AddIblBake(graph, IblBakeInputs.FromContext(context));
         chunks.Update(frame.LoadedChunks);
         var uploaded = ChunkUploadGraphPass.Add(graph, chunks.PrepareUploads());
         GpuChunkMesh[] meshes = [.. chunks.Meshes];
         var clusterViews = clusters.AddPass(graph, new LightClusterFrame(camera.View, camera.Projection, context.Lighting.PointLights ?? []));
         var shadows = SunShadowCascades.Compute(context) is { } cascades ? new ShadowLighting(cascades, shadowMap.View) : null;
-        var constants = FrameConstantsUpload.Create(context, new FrameLighting(shadows, _ibl, clusterViews), viewProjection);
+        var constants = FrameConstantsUpload.Create(context, new FrameLighting(shadows, ibl, clusterViews), viewProjection);
         var frameConstants = FrameConstantsUpload.Write(device, constants);
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         TextureRef? shadowRef = shadows is null ? null : ShadowGraphPass.Add(scene, new ShadowDraw(shadowMap, shadows.Cascades, meshes, uploaded));
@@ -120,6 +119,10 @@ public sealed class SceneRenderer(
         return targets;
     }
 
-    private void AddIblBake(RenderGraph graph, IblBakeInputs inputs) =>
-        graph.AddPass("IBL bake", pass => pass.MarkSideEffects(), context => environment.Record(context.Commands, inputs));
+    private IblMaps AddIblBake(RenderGraph graph, IblBakeInputs inputs)
+    {
+        environment.ScheduleBake(inputs);
+        graph.AddPass("IBL bake", pass => pass.MarkSideEffects(), context => environment.Record(context.Commands));
+        return new IblMaps(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount, environment.BakedPreExposure);
+    }
 }

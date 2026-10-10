@@ -93,6 +93,7 @@ public sealed class EnvironmentLighting : IDisposable
     private readonly BindlessIndex _dfgWrite;
     private bool _dfgBaked;
     private bool _baked;
+    private IblBakeInputs? _pending;
 
     /// <summary>
     /// Creates the four textures and every view the bake and the shading passes use.
@@ -133,11 +134,31 @@ public sealed class EnvironmentLighting : IDisposable
     public BindlessIndex Dfg { get; }
 
     /// <summary>
-    /// Records the DFG bake on the first call, and the sky capture, environment mips, irradiance, and prefilter whenever the sun has moved about 1 degree since the last bake.
-    /// Records nothing otherwise. Every texture ends in the shader-resource layout, readable by pixel and compute shaders.
+    /// The pre-exposure the cubes hold once the scheduled bake is recorded, or 0 before the first bake is scheduled.
+    /// </summary>
+    public float BakedPreExposure { get; private set; }
+
+    /// <summary>
+    /// Schedules a bake of the cubes with these inputs when the sun has moved about 1 degree since the last bake, and sets
+    /// <see cref="BakedPreExposure"/> to the inputs' pre-exposure when it does.
+    /// </summary>
+    public void ScheduleBake(IblBakeInputs inputs)
+    {
+        if (_schedule.FindBakeDirection(inputs.ToSun) is null)
+        {
+            return;
+        }
+
+        _pending = inputs;
+        BakedPreExposure = inputs.PreExposure;
+    }
+
+    /// <summary>
+    /// Records the DFG bake on the first call, and the sky capture, environment mips, irradiance, and prefilter of the scheduled bake, if any.
+    /// Every texture ends in the shader-resource layout, readable by pixel and compute shaders.
     /// Call outside a rendering scope, between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
     /// </summary>
-    public void Record(ICommandList commands, IblBakeInputs inputs)
+    public void Record(ICommandList commands)
     {
         if (!_dfgBaked)
         {
@@ -145,10 +166,12 @@ public sealed class EnvironmentLighting : IDisposable
             _dfgBaked = true;
         }
 
-        if (_schedule.FindBakeDirection(inputs.ToSun) is null)
+        if (_pending is not { } inputs)
         {
             return;
         }
+
+        _pending = null;
 
         commands.BeginEvent("IBL bake");
         var toWrite = _baked ? _readToWrite : _undefinedToWrite;

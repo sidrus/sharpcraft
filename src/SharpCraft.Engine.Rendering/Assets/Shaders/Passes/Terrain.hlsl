@@ -263,7 +263,7 @@ float4 PSMain(TerrainVaryings input) : SV_Target
             g_Frame.IrradianceIndex,
             g_Frame.PrefilterIndex,
             g_Frame.DfgIndex,
-            g_Frame.PrefilterMaxMip);
+            g_Frame.PrefilterMaxMip) * g_Frame.IblExposureScale;
     }
     else
     {
