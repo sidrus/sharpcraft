@@ -10,4 +10,6 @@ struct ExposureAverageConstants
     float InversePreExposure;
     float MinEv100;
     float MaxEv100;
+    float LowPercentile;
+    float HighPercentile;
 };

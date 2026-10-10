@@ -60,7 +60,7 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Tangent frame | Shaders derive the tangent and bitangent per pixel from the screen derivatives of the world position and uv, through `CalculateCotangentFrame` in `Common/Parallax.hlsli`. | The chunk vertex layout has no tangents, and the P10 greedy meshes will tile uvs across merged quads, which the derivative frame follows without any vertex data. |
 | Antialiasing | Temporal antialiasing is the RHI renderer's only antialiasing, with no FXAA. | TAA resolves the edges over frames, so FXAA would only soften the resolved image. |
 | TAA history lifetime | `TemporalHistory` owns the two history textures outside the graph, and the graph imports both every frame with fixed states. A frame with TAA off empties the history, so the first resolve after TAA is turned back on passes its frame through. | The history must outlive the frame, and both textures end every frame in the same read state, so the next frame states their layout without asking the executor. A history from before TAA was turned off holds an old frame and an old view-projection, which the resolve would blend into the new frame. |
-| Adapted exposure | The adapted gain lives only in a persistent GPU buffer that the auto-exposure passes write and a later pass reads through `LoadExposure`. The CPU never reads it. | The gain depends on the previous frame's gain, so keeping it on the GPU needs no readback, no stall, and no frame of latency. |
+| Adapted exposure | The adapted absolute exposure lives in a persistent GPU buffer that the auto-exposure passes write and the output pass reads through `LoadExposure` in the same frame. The CPU reads a copy two frames later, through `HistogramExposure.ReadCompletedExposure`, only to choose a later frame's pre-exposure. | The exposure depends on the previous frame's exposure, so keeping it on the GPU puts no frame of latency between metering and display. The device keeps two frames in flight, so the copy from two frames earlier is complete when `BeginFrame` returns and reading it needs no stall. |
 | Post-process pyramids | The local exposure and bloom pyramids are chains of separate single-mip transient textures, one per level, each drawn by a full-screen pixel pass from the previous level. | The executor rejects color attachments at a mip other than 0, so each level must be its own texture to be rendered into, and pixel passes between separate textures need no new RHI command on either backend. |
 | Log-luminance downsample taps | `log_luminance_ps` and `log_luminance_downsample_ps` average four bilinear taps half a source texel diagonally from the destination texel's center through `SamplerLinearClamp`. | On an even source axis the taps land on the centers of the 2 by 2 source block, which is their box average. On an odd axis the taps blend the neighboring texels in, so the footprint stays centered on the destination texel and the last row or column contributes instead of being dropped. |
 | Bloom upsample | Each upsample writes a separate "Bloom up i" texture. Its shader lerps the downsampled level i toward the 3x3 tent of the next smaller level by `BloomPyramid.CalculateUpsampleWeight`, which is accumulated / (accumulated + 1). | `BlendMode` has no constant-alpha member, and the shader lerp needs none. A pass cannot sample the texture it renders into, so the result goes to a new texture instead of back into the downsampled level. |
@@ -1086,7 +1086,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 16 | `Width` | `uint` |
 | 20 | `Height` | `uint` |
 
-`ExposureAverageConstants`, 32 bytes, pass constants of `exposure_average_cs`.
+`ExposureAverageConstants`, 40 bytes, pass constants of `exposure_average_cs`.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -1098,6 +1098,8 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 20 | `InversePreExposure` | `float` |
 | 24 | `MinEv100` | `float` |
 | 28 | `MaxEv100` | `float` |
+| 32 | `LowPercentile` | `float` |
+| 36 | `HighPercentile` | `float` |
 
 `LogLuminanceConstants`, 12 bytes, pass constants of `log_luminance_ps` and `log_luminance_downsample_ps`. `SourceTexelSize` is the reciprocal of the source texture's size.
 
@@ -1659,7 +1661,7 @@ The passes run in declaration order.
 - In `SkyConstants`, `MoonDirection` is the negated sun direction, `MoonColor` is (0.5, 0.6, 1.0), and `MoonLuminance` and `NightSkyLuminance` are `Photometry.FullMoonLuminance` and `Photometry.NightSkyLuminance` times the pre-exposure. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `MieG` is `AtmosphereSettings.MieG` and `Samples` is 16.
 - `TerrainConstants` take the chunk's `Origin`, its vertex view, the three array views, `PbrSettings.NormalStrength` and `AoMapStrength`, and a `ParallaxDepth` of 0.25. `MaterialFlags` sets bit 0 for `UseNormalMap`, bit 1 for `UseAoMap`, bit 2 for `UseSpecularMap`, and bit 3 for `UseParallax`. With an occlusion texture it sets bit 4, and `ScreenOcclusionIndex` is the occlusion's view, resolved in the execute lambda. `PbrSettings(UseNormalMap, NormalStrength, UseAoMap, AoMapStrength, UseSpecularMap, UseParallax)` comes from the `GraphicsSettings` members of the same names, where `UseSpecularMap` and `UseParallax` default to true.
 - `SunDiskConstants.Compute(sun)` returns null for no sun, an illuminance of 0 or less, or a sun more than 0.03 below the horizon in the sine of its elevation. Otherwise `ToSun` is the normalized negated direction, `Elevation` is its Y component, `ElevationFade` rises linearly from 0 at -0.03 to 1 at the horizon, `Luminance` is `Photometry.SunDiskLuminance` of the pre-exposed illuminance capped at `Photometry.HalfPrecisionSceneCeiling`, and `Size` is `100 * tan(SunAngularRadiusRadians)`.
-- `OutputConstants.Exposure` is `ExposureSettings.Exposure`, the compensation that multiplies the adapted gain. `Underwater` is 1 when `IsUnderwater` is set, `Time` is `RenderContext.Time`, and `InverseScreenSize` is the reciprocal of the camera's screen size. `ExposureIndex` is the exposure buffer's raw SRV, `BloomStrength` is `PostProcessSettings.BloomIntensity`, and `LocalStrength` is `ExposureSettings.LocalExposureStrength`. `Flags` sets bit 0 with a bloom result and bit 1 with local exposure levels, and `BloomIndex`, `LocalRegionIndex`, and `LocalFrameIndex` are their views, resolved in the execute lambda, or 0 without them.
+- `OutputConstants.Exposure` is `ExposureSettings.Exposure / Lighting.PreExposure`, the compensation times the inverse pre-exposure, so `output_ps` multiplies the pre-exposed scene by the adapted absolute exposure, the compensation, and the inverse pre-exposure. `Underwater` is 1 when `IsUnderwater` is set, `Time` is `RenderContext.Time`, and `InverseScreenSize` is the reciprocal of the camera's screen size. `ExposureIndex` is the exposure buffer's raw SRV, `BloomStrength` is `PostProcessSettings.BloomIntensity`, and `LocalStrength` is `ExposureSettings.LocalExposureStrength`. `Flags` sets bit 0 with a bloom result and bit 1 with local exposure levels, and `BloomIndex`, `LocalRegionIndex`, and `LocalFrameIndex` are their views, resolved in the execute lambda, or 0 without them.
 
 ### Visibility
 
@@ -1682,7 +1684,7 @@ The scene test classes in `RhiGpu` run on both backends.
 | `ScenePostProcessingTests` | A default frame declares the depth prepass, GTAO, sky, terrain, volumetric, TAA resolve, exposure, log luminance, bloom, and output passes in that order, with the level counts of `LocalExposurePyramid.CalculateLevelSizes` and `BloomPyramid.CalculateLevelSizes`. | exact |
 | `SceneExposureTests` | With TAA and the volumetrics off, once the exposure has converged, the mean display channel within 4 pixels of open ground at (8, 1, -9) lies between the display values `output_ps` gives middle gray one stop darker and one stop brighter, through `OutputTransformProbe`. | 1 stop |
 
-`SceneExposureTests` meters the ground top, which is a uniform middle-gray texture (sRGB 118) with no shading. The histogram is center-weighted and includes the brighter horizon sky, so the ground displays about 0.6 stop below middle gray, at 0.157 against the 0.236 of middle gray, inside the measured bounds of 0.127 to 0.396 on hardware devices and on WARP and lavapipe. One stop holds that offset with margin and fails an exposure that is off by more than a stop. The exposure buffer's seed gain of 1 displays the ground at 0.190, inside the bounds, so the test does not detect metering that never adapts from the seed.
+`SceneExposureTests` meters the ground top, which is a uniform middle-gray texture (sRGB 118) with no shading. The histogram is center-weighted and includes the brighter horizon sky, so the ground displays about 0.6 stop below middle gray, at 0.155 against the 0.236 of middle gray, inside the measured bounds of 0.127 to 0.396 on hardware devices. One stop holds that offset with margin and fails an exposure that is off by more than a stop. The exposure buffer's seed of 0 displays black, so metering that never writes the buffer fails the test.
 
 `SceneLightingTests` covers these cases.
 
@@ -2306,37 +2308,43 @@ The constants carry the inverse of the camera's `ViewProjection`, the previous v
 
 ## Auto-exposure
 
-`HistogramExposure` in `SharpCraft.Engine.Rendering.Exposure` is histogram-based eye adaptation. Each frame one compute pass bins the center-weighted log luminance of the pre-exposed HDR scene into 256 bins. A second pass reduces the histogram to a log average, picks the gain that displays that average at middle gray within the EV100 clamp, adapts exponentially toward it from the stored gain, and clears the histogram for the next frame. A pass that applies the exposure reads the gain through `LoadExposure` and multiplies the pre-exposed scene by it.
+`HistogramExposure` in `SharpCraft.Engine.Rendering.Exposure` is histogram-based eye adaptation. Each frame one compute pass bins the center-weighted log luminance of the pre-exposed HDR scene into 256 bins. A second pass averages the log luminance of the weight between the 10th and 90th percentiles, picks the absolute exposure that displays that average at middle gray within the EV100 clamp, adapts exponentially toward it from the stored exposure, and clears the histogram for the next frame. A copy pass then copies the stored exposure into a readback buffer. The output pass reads the exposure through `LoadExposure` and multiplies the pre-exposed scene by it and by the inverse pre-exposure.
 
-The top Decisions table holds where the adapted gain lives.
+The top Decisions table holds where the adapted exposure lives.
 
 | Decision | Reason |
 |---|---|
 | The histogram window is log2 luminance -8 to 4 of the pre-exposed scene, held once in `HistogramExposure.MinLogLuminance` and `MaxLogLuminance`. | `AutoExposureWindowTests` check that window against the daylight model, and the shaders take it from the same constants. |
-| Both shaders take their inputs as pass constants, 24 and 32 bytes. | Both fit in the 64-byte push-constant block, so neither pass needs an upload allocation or the `b1` slot. |
+| The metering averages only the histogram weight whose cumulative position lies between `HistogramExposure.MeteringLowPercentile`, 0.1, and `MeteringHighPercentile`, 0.9, of the total. | A small bright or dark feature, such as the sun-lit sky edge or a black cave mouth, no longer pulls the exposure of the rest of the frame. |
+| The exposure buffer stores the adapted absolute exposure, `PhysicalCamera.ExposureFromEv100` of the clamped EV100, with no pre-exposure factor. | Adaptation interpolates between the previous and the target exposure in log2, so storing absolute values keeps the step independent of the pre-exposure each frame was shaded with. |
+| Both shaders take their inputs as pass constants, 24 and 40 bytes. | Both fit in the 64-byte push-constant block, so neither pass needs an upload allocation or the `b1` slot. |
 | The exposure buffer is 4 bytes, one float. | Raw views count 4-byte elements on both backends, so one float needs no padding. |
-| The first `AddPasses` call adds an "Exposure reset" pass that copies 256 zeros and the seed gain 1.0 from one upload allocation into the two buffers. Later calls add no reset. | A new device-local buffer holds undefined contents on both backends. The average pass clears the histogram after reading it, so it stays zeroed from then on. |
-| The histogram import starts and ends in `BufferAccess(ComputeShading, UnorderedAccess)`, and the exposure import in `BufferAccess(PixelShading, ShaderResource)`. | Only the two compute passes touch the histogram, and a pixel pass reads the gain. The graph then emits one barrier into each write and one back out of the exposure buffer, as `LightClusters` does for its lists. |
+| The first `AddPasses` call adds an "Exposure reset" pass that copies 256 zeros and the seed exposure 0 from one upload allocation into the two buffers. Later calls add no reset. | A new device-local buffer holds undefined contents on both backends. The average pass clears the histogram after reading it, so it stays zeroed from then on. The average pass treats a stored exposure of 0 or less as its target, so the first frame adopts its target exposure. |
+| Each `AddPasses` call copies the stored exposure into one of two 4-byte `Readback` buffers, alternating, and `ReadCompletedExposure` reads the one written two calls earlier. | The device keeps two frames in flight, so `BeginFrame` has waited for the fence of the frame two back, and its copy is complete without a stall. The CPU uses the value only to choose a later frame's pre-exposure. |
+| The histogram import starts and ends in `BufferAccess(ComputeShading, UnorderedAccess)`, and the exposure import in `BufferAccess(PixelShading, ShaderResource)`. | Only the two compute passes touch the histogram, and a pixel pass reads the exposure. The graph then emits one barrier into each write and one back out of the exposure buffer, as `LightClusters` does for its lists. |
 | The histogram pass reads the scene color through the graph's whole-texture view, resolved with `ResolveBindless` in the execute lambda. | The scene color is a graph transient, so its view exists only once the executor has filled the frame's resource table. |
 
 ### Exposure types
 
 | Type | Contents |
 |---|---|
-| `ExposureAdaptation.CalculateTimeCoefficient(deltaSeconds, adaptationRate)` | `1 - exp(-clamp(deltaSeconds, 0, 0.25) * adaptationRate)`, the fraction of the way the gain moves toward its target in one frame. The 0.25-second clamp keeps a hitch from snapping the exposure. |
+| `ExposureAdaptation.CalculateTimeCoefficient(deltaSeconds, adaptationRate)` | `1 - exp(-clamp(deltaSeconds, 0, 0.25) * adaptationRate)`, the fraction of the way the exposure moves toward its target in one frame. The 0.25-second clamp keeps a hitch from snapping the exposure. |
 | `ExposureFrame(SceneColor, Width, Height, MinEv100, MaxEv100, InversePreExposure, TimeCoefficient)` | One frame's inputs. `SceneColor` is the graph reference of the pre-exposed scene color. |
 | `ExposureViews(Buffer, View)` | The exposure buffer's graph reference and its raw SRV. A reading pass declares `ReadBuffer(Buffer, PixelShading)` and passes `View` to `LoadExposure`. |
 
-`HistogramExposure(IGpuDevice, PipelineLibrary)` creates two persistent `DeviceLocal` buffers with `ShaderResource`, `UnorderedAccess`, `CopyDest`, and `CopySource` usage, each with a raw SRV and a raw UAV. They are "Exposure histogram", 256 `uint` bins, and "Exposure", one `float`. `Dispose` releases both buffers and all four views through the device.
+`HistogramExposure(IGpuDevice, PipelineLibrary)` creates two persistent `DeviceLocal` buffers with `ShaderResource`, `UnorderedAccess`, `CopyDest`, and `CopySource` usage, each with a raw SRV and a raw UAV. They are "Exposure histogram", 256 `uint` bins, and "Exposure", one `float`. It also creates two 4-byte `Readback` buffers with `CopyDest` usage, "Exposure readback 0" and "Exposure readback 1". `Dispose` releases the four buffers and all four views through the device.
 
-`AddPasses(graph, frame)` runs between `BeginFrame` and `EndFrame`.
+`AddPasses(graph, frame)` runs between `BeginFrame` and `EndFrame`, at most once per frame.
 
-1. It imports both buffers with the states in the decisions above.
+1. It imports the histogram and exposure buffers with the states in the decisions above.
 2. On its first call it adds "Exposure reset", which declares `CopyDest` on both buffers and copies from an upload allocation of 1,028 bytes aligned to 16.
 3. It adds "Exposure histogram", which declares `ReadTexture` on the scene color at `ComputeShading` and `WriteBuffer` on the histogram, sets the `exposure_histogram_cs` pipeline, pushes `ExposureHistogramConstants`, and dispatches `ceil(Width / 16)` by `ceil(Height / 16)` groups.
-4. It adds "Exposure average", which declares `WriteBuffer` on both buffers, sets the `exposure_average_cs` pipeline, pushes `ExposureAverageConstants` with the window, the frame's EV100 range, inverse pre-exposure, and time coefficient, and dispatches one group.
+4. It adds "Exposure average", which declares `WriteBuffer` on both buffers, sets the `exposure_average_cs` pipeline, pushes `ExposureAverageConstants` with the window, the frame's EV100 range, inverse pre-exposure, time coefficient, and metering percentiles, and dispatches one group.
+5. It adds "Exposure readback", which declares `CopySource` on the exposure buffer, marks side effects, and copies the exposure into readback buffer `callCount % 2`, where `callCount` counts the earlier calls.
 
-It returns the `ExposureViews` of the exposure buffer. Every pass writes an imported buffer, so none is culled.
+It returns the `ExposureViews` of the exposure buffer. Every pass writes an imported buffer or has side effects, so none is culled.
+
+`ReadCompletedExposure()` returns null until `AddPasses` has been called twice. After that it returns the float in readback buffer `callCount % 2`, which holds the exposure written two calls earlier. Call it after `BeginFrame` and before this frame's `AddPasses`.
 
 ### Exposure shaders
 
@@ -2344,14 +2352,14 @@ It returns the `ExposureViews` of the exposure buffer. Every pass writes an impo
 
 The texel's weight is `lerp(1, 0.35, smoothstep(0.15, 0.75, distance))`, where `distance` is the length from the screen center to the texel center in uv. The thread adds `uint(weight * 16 + 0.5)` to its bin with `InterlockedAdd`, a fixed-point weight whose factor 16 cancels in the average. After a group barrier each thread adds one bin to the histogram's `RWByteAddressBuffer` with `InterlockedAdd`.
 
-`Passes/ExposureAverage.hlsl` runs `[numthreads(256, 1, 1)]`, one thread per bin. Each thread loads its bin as a float weight, 0 for bin 0, stores 0 into the bin, and writes the weight and the weight times the bin index into two `groupshared` arrays, which a tree reduction sums. Thread 0 then computes these values.
+`Passes/ExposureAverage.hlsl` runs `[numthreads(256, 1, 1)]`, one thread per bin. Each thread loads its bin as a float weight, 0 for bin 0, and stores 0 into the bin. A Hillis-Steele scan in `groupshared` memory turns the weights into the inclusive prefix sum, and the last bin's prefix is the total. Each bin keeps `max(0, min(prefix, HighPercentile * total) - max(prefix - weight, LowPercentile * total))`, the part of its weight whose cumulative position lies between the two percentiles. Each thread writes the kept weight and the kept weight times the bin index into two `groupshared` arrays, which a tree reduction sums. Thread 0 then computes these values.
 
-- The log average `sum(weight * index) / max(sum(weight), 1) - 1`, mapped back to the luminance `exp2(logAverage / 254 * LogLuminanceRange + MinLogLuminance)`.
+- The log average `sum(kept * index) / max(sum(kept), 1) - 1`, mapped back to the luminance `exp2(logAverage / 254 * LogLuminanceRange + MinLogLuminance)`. A frame with no weight keeps nothing and averages to -1.
 - `EV100 = clamp(log2(max(luminance * InversePreExposure, 1e-9) * 100 / 12.5), MinEv100, MaxEv100)`, the reflected-light meter reading of the absolute luminance.
-- The target gain `(0.65 * 100) / (78 * 2^EV100) * InversePreExposure`, which is `PhysicalCamera.ExposureFromEv100` with the pre-exposure divided out.
-- The new gain `exp2(lerp(log2(previous), log2(target), TimeCoefficient))`, where `previous` is the stored gain, or the target when the stored gain is at most 0.
+- The target exposure `(0.65 * 100) / (78 * 2^EV100)`, which is `PhysicalCamera.ExposureFromEv100`.
+- The new exposure `exp2(lerp(log2(previous), log2(target), TimeCoefficient))`, where `previous` is the stored exposure, or the target when the stored exposure is at most 0.
 
-It stores the new gain at byte 0 of the exposure buffer's `RWByteAddressBuffer`. `Common/Exposure.hlsli` holds `LoadExposure(exposureIndex)`, which loads the gain from the `ByteAddressBuffer` at `exposureIndex` with `asfloat`.
+It stores the new exposure at byte 0 of the exposure buffer's `RWByteAddressBuffer`. `Common/Exposure.hlsli` holds `LoadExposure(exposureIndex)`, which loads the exposure from the `ByteAddressBuffer` at `exposureIndex` with `asfloat`.
 
 The histogram and exposure buffers are raw `RWByteAddressBuffer` views with explicit byte offsets, because buffers in the heap are `ByteAddressBuffer` or `StructuredBuffer`, as Binding model describes, and a raw view of 256 `uint`s or one `float` needs no structure.
 
@@ -2359,19 +2367,23 @@ The histogram and exposure buffers are raw `RWByteAddressBuffer` views with expl
 
 `ExposureAdaptationTests` in `tests/SharpCraft.Engine.Rendering.Tests/Exposure` check that a zero delta gives 0, that a Faker delta above 0.25 gives the same coefficient as 0.25, and that a Faker delta inside the clamp gives `1 - exp(-delta * rate)` within 1e-6. `AutoExposureWindowTests` in the same folder check that the darkest and brightest natural surfaces fall inside the histogram window at every sun elevation, with at least four stops of headroom on each side of middle gray.
 
-`AutoExposureConvergenceTests` in `RhiGpu` run on both backends. `ExposureMeter.Adapt(scene, timeCoefficient)` fills an imported 64 by 64 `Rgba32Float` scene color through `GpuProbe.WriteTexture`, with the `ExposureScene`'s top-half luminance in rows 0 to 31 and its bottom-half luminance below. It runs one frame of the reset, histogram, and average passes from a new `HistogramExposure` with `PhysicalCamera.MinEv100` and `MaxEv100`, then an `ExposureLoad.hlsl` pass that stores `LoadExposure` of the buffer's SRV. It copies both the exposure buffer and the loaded value to a `Readback` buffer as `LightClustersTests` does.
+`AutoExposureConvergenceTests` in `RhiGpu` run on both backends. An `ExposureMeter` owns one `HistogramExposure` across its frames. Each `Adapt(scene, timeCoefficient)` fills a new imported 64 by 64 `Rgba32Float` scene color through `GpuProbe.WriteTexture`, with the `ExposureScene`'s top luminance in its first `TopRows` rows and its bottom luminance below. It calls `ReadCompletedExposure` after `BeginFrame`, runs the exposure passes with `PhysicalCamera.MinEv100` and `MaxEv100`, then an `ExposureLoad.hlsl` pass that stores `LoadExposure` of the buffer's SRV. It copies both the exposure buffer and the loaded value to a `Readback` buffer as `LightClustersTests` does. A case's display value is the pre-exposed luminance times the stored exposure divided by the pre-exposure.
 
 | Case | Proves | Tolerance |
 |---|---|---|
 | Uniform scenes | A middle-gray surface under 100, 1,000, 10,000, and 100,000 lux, pre-exposed by `PhysicalCamera.ExposureFromAverageLuminance`, displays at 0.1041667 with a time coefficient of 1. | 6% |
 | Pre-exposure error | The same at 50,000 lux with the pre-exposure 8 times and 1/8 of the metered one. | 6% |
 | Mixed frame | A frame split between the 50,000 lux frame value divided by 8 and times 8 displays that frame value at middle gray. | 6% |
-| Ceiling | A scene of 1e4 at a pre-exposure of 1e-5 stores `ExposureFromEv100(MaxEv100) / preExposure`. | 1e-6 |
-| Floor | A scene of 0.1 at a pre-exposure of 100 stores `ExposureFromEv100(MinEv100) / preExposure`. | 1e-3 |
-| Half step | A Faker uniform scene, pre-exposed 1 to 3 Faker stops away from its metered exposure, adapted with a time coefficient of 0.5 from the seed gain of 1, stores a gain whose log2 is half the log2 of the gain the same scene stores with a coefficient of 1. | 1e-3 in log2 |
-| `LoadExposure` | `LoadExposure` returns exactly the stored gain. | exact |
+| Bright band | A Faker middle-gray frame whose top 6 rows, 6.9% of the center-weighted weight, are 6 stops brighter displays the rest at middle gray. The log average of all the weight displays it at 0.079. | 6% |
+| Dark band | The same with the band 6 stops darker, at a pre-exposure 8 times the metered one so the band stays above the 0.005 near-black cutoff. The log average displays the rest at 0.142. | 6% |
+| Ceiling | A scene of 1e4 at a pre-exposure of 1e-5 stores `ExposureFromEv100(MaxEv100)`. | 1e-5 relative |
+| Floor | A scene of 0.1 at a pre-exposure of 100 stores `ExposureFromEv100(MinEv100)`. | 1e-5 relative |
+| Seed | The first frame of a Faker uniform scene, pre-exposed 1 to 3 Faker stops away from its metered exposure, at a Faker time coefficient from 0.05 to 0.95, stores the exposure a new meter stores for the same scene at a coefficient of 1. | 1e-6 relative |
+| Half step | Frame 1 meters a Faker uniform scene A at a coefficient of 1 and a Faker pre-exposure P1, and frame 2 meters a Faker uniform scene B at a coefficient of 0.5 and the pre-exposure 64 * P1. The stored log2 exposure is the mean of the log2 exposures new meters store for A and for B at P1. | 1e-3 in log2 |
+| Readback | Over three frames of Faker scenes at a coefficient of 1, `ReadCompletedExposure` returns null before the first and second `AddPasses` and, before the third, exactly the exposure the first frame stored. | exact |
+| `LoadExposure` | `LoadExposure` returns exactly the stored exposure. | exact |
 
-The 6% tolerance absorbs the histogram's quantization. Each bin spans 12 / 254 stops, so a uniform scene's log average lies within half a bin, about 1.7%, of its true value, and the split frame's two halves each round by up to that much. `ExposureLoad.hlsl` has the pass constants `ExposureLoadConstants(ExposureIndex, OutputIndex)`.
+The half step meters B's reference at P1 rather than P2 so that it fails when the stored exposure depends on the pre-exposure. A factor of 64 is 6 stops, exactly 127 bins, so B quantizes to the same bin offset at both pre-exposures. The 6% tolerance absorbs the histogram's quantization. Each bin spans 12 / 254 stops, so a uniform scene's log average lies within half a bin, about 1.7%, of its true value, and the split frame's two halves each round by up to that much. `ExposureLoad.hlsl` has the pass constants `ExposureLoadConstants(ExposureIndex, OutputIndex)`.
 
 ## Local exposure
 

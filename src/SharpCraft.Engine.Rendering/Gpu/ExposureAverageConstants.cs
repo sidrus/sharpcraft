@@ -14,7 +14,7 @@ public struct ExposureAverageConstants
     public uint HistogramIndex;
 
     /// <summary>
-    /// The heap index of the writable raw view over the adapted gain.
+    /// The heap index of the writable raw view over the adapted absolute exposure.
     /// </summary>
     public uint ExposureIndex;
 
@@ -29,7 +29,7 @@ public struct ExposureAverageConstants
     public float LogLuminanceRange;
 
     /// <summary>
-    /// The fraction of the way the gain moves toward its target this frame.
+    /// The fraction of the way the exposure moves toward its target this frame.
     /// </summary>
     public float TimeCoefficient;
 
@@ -47,4 +47,14 @@ public struct ExposureAverageConstants
     /// The darkest exposure permitted, as EV100.
     /// </summary>
     public float MaxEv100;
+
+    /// <summary>
+    /// The fraction of the total histogram weight, counted from the darkest bin, below which weight is left out of the average.
+    /// </summary>
+    public float LowPercentile;
+
+    /// <summary>
+    /// The fraction of the total histogram weight, counted from the darkest bin, above which weight is left out of the average.
+    /// </summary>
+    public float HighPercentile;
 }
