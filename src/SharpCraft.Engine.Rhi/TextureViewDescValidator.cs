@@ -11,7 +11,7 @@ public static class TextureViewDescValidator
     /// <param name="texture">The texture description.</param>
     /// <param name="view">The view description.</param>
     /// <exception cref="ArgumentOutOfRangeException">The view's mips or layers lie outside the texture.</exception>
-    /// <exception cref="ArgumentException">A 2D view spans several layers, or a cube view does not cover all six layers of a cube texture.</exception>
+    /// <exception cref="ArgumentException">A 2D view targets a texture with several layers, or a cube view does not cover all six layers of a cube texture.</exception>
     public static void ValidateShaderResource(TextureDesc texture, TextureViewDesc view)
     {
         ValidateRanges(texture, view);
@@ -29,7 +29,7 @@ public static class TextureViewDescValidator
     /// <param name="texture">The texture description.</param>
     /// <param name="view">The view description.</param>
     /// <exception cref="ArgumentOutOfRangeException">The view's mips or layers lie outside the texture.</exception>
-    /// <exception cref="ArgumentException">The view is a cube, spans several mips, or is a 2D view over several layers.</exception>
+    /// <exception cref="ArgumentException">The view is a cube, spans several mips, or is a 2D view of a texture with several layers.</exception>
     public static void ValidateUnorderedAccess(TextureDesc texture, TextureViewDesc view)
     {
         ValidateRanges(texture, view);
@@ -57,9 +57,9 @@ public static class TextureViewDescValidator
             throw new ArgumentOutOfRangeException(nameof(view), $"Layers {view.FirstLayer} to {view.FirstLayer + view.LayerCount - 1} lie outside a texture of {texture.ArrayLayers}.");
         }
 
-        if (view.Dimension == TextureViewDimension.Texture2D && view.LayerCount != 1)
+        if (view.Dimension == TextureViewDimension.Texture2D && (view.LayerCount != 1 || texture.ArrayLayers != 1))
         {
-            throw new ArgumentException($"A 2D view covers one layer, not {view.LayerCount}.", nameof(view));
+            throw new ArgumentException($"A 2D view covers the one layer of a single-layer texture, not {view.LayerCount} of {texture.ArrayLayers}.", nameof(view));
         }
     }
 }

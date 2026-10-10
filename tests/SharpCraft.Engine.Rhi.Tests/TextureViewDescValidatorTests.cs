@@ -101,10 +101,33 @@ public class TextureViewDescValidatorTests
     }
 
     [Fact]
-    public void ValidateShaderResource_WhenATexture2DViewSelectsOneLayerOfAnArray_ShouldNotThrow()
+    public void ValidateShaderResource_WhenATexture2DViewSelectsOneLayerOfAnArray_ShouldThrowArgumentException()
     {
         var texture = CreateArray(_faker.Random.Int(2, 8));
         var view = new TextureViewDesc(texture.Format, 0, texture.MipLevels, TextureViewDimension.Texture2D, _faker.Random.Int(0, texture.ArrayLayers - 1));
+
+        var validate = () => TextureViewDescValidator.ValidateShaderResource(texture, view);
+
+        validate.Should().ThrowExactly<ArgumentException>().WithParameterName("view");
+    }
+
+    [Fact]
+    public void ValidateUnorderedAccess_WhenATexture2DViewSelectsOneLayerOfACube_ShouldThrowArgumentException()
+    {
+        var texture = CreateCube();
+        var view = new TextureViewDesc(texture.Format, 0, 1, TextureViewDimension.Texture2D, _faker.Random.Int(0, CubeFaces - 1));
+
+        var validate = () => TextureViewDescValidator.ValidateUnorderedAccess(texture, view);
+
+        validate.Should().ThrowExactly<ArgumentException>().WithParameterName("view");
+    }
+
+    [Fact]
+    public void ValidateShaderResource_WhenATexture2DViewCoversASingleLayerTexture_ShouldNotThrow()
+    {
+        var texture = CreateArray(1);
+        var firstMip = _faker.Random.Int(0, texture.MipLevels - 1);
+        var view = new TextureViewDesc(texture.Format, firstMip, texture.MipLevels - firstMip);
 
         var validate = () => TextureViewDescValidator.ValidateShaderResource(texture, view);
 
