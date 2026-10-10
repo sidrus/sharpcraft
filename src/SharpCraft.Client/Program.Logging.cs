@@ -43,6 +43,9 @@ internal static partial class ProgramLog
     [LoggerMessage(LogLevel.Critical, "Invalid --renderer argument")]
     public static partial void InvalidRendererArgument(ILogger logger, Exception ex);
 
+    [LoggerMessage(LogLevel.Critical, "Invalid --scene argument")]
+    public static partial void InvalidSceneArgument(ILogger logger, Exception ex);
+
     [LoggerMessage(LogLevel.Critical, "The {request} renderer cannot run on {platform}")]
     public static partial void RendererUnsupportedOnPlatform(ILogger logger, RendererRequest request, OSPlatform platform);
 
