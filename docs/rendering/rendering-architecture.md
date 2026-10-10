@@ -25,7 +25,7 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Device loss | Logged and the game exits. No recovery. | No current requirement for recovery. |
 | RHI namespace | Every RHI type lives in `SharpCraft.Engine.Rhi` in the project root. The RHI defines its own `Rectangle` and `Extent2D`. | The contract carries no Silk.NET, `System.Drawing`, or native type, so backends and tests depend on nothing but the RHI. |
 | Descriptor scope | Descriptors carry only the fields a current pass uses. `TextureDimension` with `ArrayLayers`, view dimensions and layer ranges, and the depth attachment layer serve the shadow cascades and IBL cubes. Primitive topology, stencil state, a mip on color attachments, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
-| Depth | `D32Float` is the only depth attachment format, with no stencil. `DepthCompare` holds only the reversed-Z comparisons `Greater` and `GreaterEqual`. `DepthTest.Clamp` clamps depth instead of clipping it, for shadow casters. | Reversed-Z with an infinite far plane needs nothing else, and a stencil format has no consumer. Shadow casting gives the reason for the clamp. |
+| Depth | `D32Float` is the only depth attachment format, with no stencil. `DepthCompare` holds only the reversed-Z comparisons `Greater` and `GreaterEqual`. `DepthTest.Clamp` clamps depth instead of clipping it, for shadow casters. | Reversed-Z with an infinite far plane needs nothing else, and a stencil format has no consumer. Clamping keeps casters in front of the light's near plane in the shadow map without stretching the cascade. |
 | Pipeline caching | `PipelineLibrary` caches pipelines by a key that names manifest entries. Passes ask for their pipeline every frame instead of holding the handle. | Hot reload rebuilds pipelines in place, and a key that names shaders stays equal across a replacement. |
 | Timestamps | Each frame slot owns `TimestampQueries.Capacity` (256) timestamp queries. The graph executor times up to 128 passes per frame, and the ticks are read two frames later without a stall. | The GPU timings overlay needs per-pass times, and reading them after the frame's fence never waits on the GPU. |
 | P2 exposure | The output pass uses `ManualExposure`, a physical camera metered on a middle-gray surface under the sun's horizontal illuminance. Histogram auto-exposure replaces it in P4. | It matches the legacy renderer's manual exposure path, so differences in a side-by-side comparison with it come from the port alone. |
@@ -41,7 +41,7 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Shadow casting | The caster pipeline is depth-only (`Format.Unknown` as the color format) with depth clamping, draws both faces, and every resident opaque mesh casts into every cascade with no culling against the cascade. | Clamping keeps casters between the light and the cascade's near plane in the map without stretching the cascade, and a frustum test against the cascade would drop exactly those casters. The chunk meshes keep the OpenGL winding that Terrain culling describes, and the legacy pass also disables culling and draws every loaded chunk. |
 | Shadow map lifetime | The cascade array is a persistent texture that the graph imports every frame from `Undefined` with no final state. | The frame constants carry its bindless view and are written before the graph executes, so the view must exist before any pass resolves it. Every layer is cleared and redrawn each frame, so the first barrier discards the previous contents instead of waiting on them. |
 | Sun shadows | A frame casts sun shadows only when it has a sun whose illuminance is above 0. Otherwise it adds no shadow pass and its frame constants carry `CascadeCount` 0. | Without sunlight the shadowed term is 0 everywhere, so the four cascade passes would draw every chunk for no visible change. |
-| Cluster light lists | Each cluster owns a fixed slot of 100 indices at `cluster * 100` beside one count per cluster, filled by one compute pass that computes the cluster's view-space AABB inline. | No atomic counter, no reset pass, no offset per cluster, and no AABB buffer to store, schedule, or invalidate on resize. A shading pass finds a cluster's lights from its index alone, and the AABB costs a few multiplies and two `pow` calls. |
+| Cluster light lists | Each cluster owns a fixed slot of 100 indices at `cluster * 100` beside one count per cluster, filled by one compute pass that computes the cluster's view-space AABB inline. | Fixed slots need no atomic counter, reset pass, or per-cluster offset, and the inline AABB needs no buffer to store, schedule, or invalidate on resize. A shading pass finds a cluster's lights from its index alone, and the AABB costs a few multiplies and two `pow` calls. |
 | Frame lights | The frame's point lights live in the upload ring and are read through `UploadAllocation.RawView` as a `ByteAddressBuffer`. | They change every frame, so a persistent buffer would only add a copy. |
 | IBL ownership | `EnvironmentLighting` owns the IBL textures outside the render graph and records its own barriers into the command list, as `TextureUploader` does. After every bake the textures rest in `ShaderResource` for pixel and compute shading. | The bake runs only when the sun has moved, and one queue orders it after the previous frames' reads, so it needs no graph layer tracking. Later frames read the maps through their bindless indices with no barrier. |
 | DFG table format | The DFG lookup table is `Rgba16Float` with the scale in red and the bias in green. | `Format` needs no two-channel member for one table. |
@@ -1208,12 +1208,12 @@ Each `Execute` records the timed pass names under `commands.FrameNumber` in a `P
 
 The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The cascades render into one `D32Float` texture array with a layer per cascade, sampled through `SamplerShadowCompare`.
 
-The Decisions table holds the cascade depth convention, the caster pipeline, the shadow map's lifetime, and when a frame casts sun shadows.
+The top Decisions table holds the cascade depth convention, the caster pipeline, the shadow map's lifetime, and when a frame casts sun shadows.
 
 | Decision | Reason |
 |---|---|
 | `ShadowMap.WriteViewConstants` allocates the cascade's view constants. | The execute lambda has no device, and the shadow map already holds the device that owns it. |
-| `Common/Shadows.hlsli` keeps the legacy bias constants, and the caller offsets the receiver along its normal by `CascadeSplits[layer] * 0.0016` meters before the light-space transform, as the legacy `terrain.frag` does. | `ShadowSamplingTests` measured flat ground under a 45 degree sun at up to 0.377 shadow without the offset. With it, flat ground reads 0 at 45 and 80 degrees and 0.0011 at 30 degrees, and ground under a block reads 1, so no constant needed to change. |
+| `Common/Shadows.hlsli` keeps the legacy bias constants, and the caller offsets the receiver along its normal by `CascadeSplits[layer] * 0.0016` meters before the light-space transform, as the legacy `terrain.frag` does. | With the normal offset, the legacy bias keeps flat ground at most 0.0011 shadowed between 30 and 80 degrees of sun elevation while ground under a block reads 1. |
 
 ### Cascades
 
@@ -1373,8 +1373,8 @@ The scene test classes in `RhiGpu` run on both backends.
 
 | Test class | Proves | Tolerance |
 |---|---|---|
-| `SceneShadowTests` | With an 8-block stone pillar placed 8 meters in front of the camera and the sun at 30, 45, and 70 degrees, the mean scene luminance within 1 pixel of the ground 1.6 meters from the pillar's center away from the sun is less than half that of the ground mirrored across the camera's X, which lies at the same distance in open sun, and the graph declares "Shadow cascade 0" to "Shadow cascade 3". The measured contrast is 4.6 at 30 degrees, 6.3 at 45, and 8.3 at 70 on hardware and software devices. | 2 times |
-| `SceneWaterTests` | A 5 by 4 block water pool placed on the ground in front of the camera changes the display texels within 3 pixels of its center by a mean largest-channel difference above 0.02 against the same scene without it, leaves one resident water mesh, adds the "Opaque snapshot" and "Water" passes, and keeps every scene color texel finite. The measured change is 0.194. | 0.02 |
+| `SceneShadowTests` | With an 8-block stone pillar placed 8 meters in front of the camera and the sun at 30, 45, and 70 degrees, the mean scene luminance within 1 pixel of the ground 1.6 meters from the pillar's center away from the sun is less than half that of the ground mirrored across the camera's X, which lies at the same distance in open sun, and the graph declares "Shadow cascade 0" to "Shadow cascade 3". | 2 times |
+| `SceneWaterTests` | A 5 by 4 block water pool placed on the ground in front of the camera changes the display texels within 3 pixels of its center by a mean largest-channel difference above 0.02 against the same scene without it, leaves one resident water mesh, adds the "Opaque snapshot" and "Water" passes, and keeps every scene color texel finite. | 0.02 |
 
 `SceneLightingTests` covers these cases.
 
@@ -1469,7 +1469,7 @@ The texture matches the legacy `Texture2D`, which is linear RGBA8 with nearest f
 
 Point lights, the torch's light among them, are culled into per-cluster light lists by one compute pass per frame. The grid splits the screen into 16 by 9 tiles and the view depth into 24 exponential slices between 0.1 and 400 view-space units, which gives 3,456 clusters. A frame culls at most 256 lights and a cluster holds at most 100. Tile row 0 is the top of the screen, because `SV_Position` has a top-left origin on both backends. View space is right-handed with the camera looking down -Z, as `System.Numerics` builds it.
 
-The Decisions table holds the fixed per-cluster slots, the inline AABB, and the lights in the upload ring.
+The top Decisions table holds the fixed per-cluster slots, the inline AABB, and the lights in the upload ring.
 
 | Decision | Reason |
 |---|---|
@@ -1535,7 +1535,7 @@ The GPU tests in `RhiGpu` run on both backends.
 
 `EnvironmentLighting` in `SharpCraft.Engine.Rendering.IBL` bakes the sky into image-based lighting with compute shaders and ports the legacy `IblBaker`. It captures the sky into an environment cube, builds the cube's mips, convolves the diffuse irradiance cube, prefilters the GGX specular cube, and bakes the DFG lookup table once.
 
-The Decisions table holds the bake's ownership of its textures and barriers and the DFG table's format.
+The top Decisions table holds the bake's ownership of its textures and barriers and the DFG table's format.
 
 | Decision | Reason |
 |---|---|
@@ -1624,7 +1624,7 @@ The GPU tests in `RhiGpu` run on both backends.
 
 `WaterGraphPass` in `SharpCraft.Engine.Rendering.Frame` blends the water meshes of `GpuChunkMeshStore.WaterMeshes` into the scene color as forward transparent geometry with screen-space reflections (SSR) of the opaque scene. It ports the legacy `SsrSnapshotPass`, `WaterPass`, `WaterRenderer`, `water.vert`, and `water.frag`. The water passes go after the sun pass and before the output pass, which is where the legacy pipeline draws them, so the snapshot holds the sky, terrain, and sun disk.
 
-The Decisions table holds the shader depth test and the opaque snapshot.
+The top Decisions table holds the shader depth test and the opaque snapshot.
 
 | Decision | Reason |
 |---|---|
@@ -1682,7 +1682,7 @@ The Decisions table holds the shader depth test and the opaque snapshot.
 |---|---|---|
 | Over a sky cleared to a Faker color with alpha 0, seen from above | Every texel's alpha is in [0.4, 0.97], and rendering over a second Faker clear color changes each color channel by exactly `(1 - alpha)` times the change in the clear color, so each texel lies between the clear color and the water's color in the ratio its alpha implies. | 1e-3 for the alpha bounds, 3e-3 for the color differences |
 | An opaque quad between the camera and the water | The texels the quad covers equal the same frame rendered without water, and every other texel has a water alpha. | 1e-3 |
-| A bright emissive wall standing on the water across from an oblique camera | The mean radiance of the lower half of the image, which holds the water and the wall's reflection, is more than 1.5 times higher with SSR than without. The measured gain is 2.5 to 3. | 1.5 times |
+| A bright emissive wall standing on the water across from an oblique camera | The mean radiance of the lower half of the image, which holds the water and the wall's reflection, is more than 1.5 times higher with SSR than without. | 1.5 times |
 
 ## GPU testing
 
