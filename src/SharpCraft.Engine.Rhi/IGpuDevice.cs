@@ -103,6 +103,12 @@ public interface IGpuDevice : IDisposable
     void Release(BindlessIndex view);
 
     /// <summary>
+    /// Releases a pipeline once the GPU has finished the current frame. The handle is invalid at once.
+    /// </summary>
+    /// <param name="pipeline">The pipeline.</param>
+    void Release(PipelineHandle pipeline);
+
+    /// <summary>
     /// Returns the persistent mapping of an upload or readback buffer.
     /// </summary>
     /// <param name="buffer">A buffer created with <see cref="MemoryKind.Upload"/> or <see cref="MemoryKind.Readback"/>.</param>
