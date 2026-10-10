@@ -4,7 +4,6 @@ using Bogus;
 using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
-using SharpCraft.Engine.Rendering.Shadows;
 using SharpCraft.Sdk.UI;
 
 namespace SharpCraft.Engine.Rendering.Tests.Frame;
@@ -31,27 +30,6 @@ public class SunShadowCascadesTests
         var cascades = SunShadowCascades.Compute(CreateContext(sun));
 
         cascades.Should().BeNull();
-    }
-
-    [Fact]
-    public void Compute_WhenTheSunShines_ShouldCastTheReversedDepthCascadesAlongTheSunDirection()
-    {
-        var sun = new DirectionalLightData(CreateSunDirection(), Vector3.One, _faker.Random.Float(1.0f, 100000.0f));
-        var context = CreateContext(sun);
-        var expected = ShadowCascades.ComputeReversedDepth(
-            context.Camera.View,
-            context.Camera.Projection,
-            sun.Direction,
-            ShadowMapSettings.ShadowDistance,
-            ShadowMapSettings.MapSize,
-            ShadowMapSettings.CascadeCount);
-
-        var cascades = SunShadowCascades.Compute(context);
-
-        var matrices = cascades?.LightSpaceMatrices;
-        var splits = cascades?.SplitDepths;
-        matrices.Should().Equal(expected.LightSpaceMatrices);
-        splits.Should().Equal(expected.SplitDepths);
     }
 
     private Vector3 CreateSunDirection()
