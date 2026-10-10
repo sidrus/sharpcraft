@@ -280,7 +280,7 @@ float4 PSMain(WaterVaryings input) : SV_Target
         skyReflection = prefilter.SampleLevel(trilinearClamp, r, reflectionLod).rgb;
         float3 distortedR = normalize(r + n * 0.05);
         float3 distortedReflection = prefilter.SampleLevel(trilinearClamp, distortedR, reflectionLod).rgb;
-        skyReflection = lerp(skyReflection, distortedReflection, 0.25);
+        skyReflection = lerp(skyReflection, distortedReflection, 0.25) * g_Frame.IblExposureScale;
     }
     else
     {
