@@ -1,7 +1,7 @@
 namespace SharpCraft.Engine.Rendering.Pipeline;
 
 /// <summary>
-/// The HUD-editable atmosphere, volumetric, and bloom values both game renderers read each frame, shared by reference.
+/// The HUD-editable atmosphere, volumetric, and bloom values the renderer reads each frame.
 /// </summary>
 public sealed class PostProcessSettings
 {

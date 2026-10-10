@@ -1,9 +1,8 @@
 # Building a AAA HDR PBR Rendering Pipeline — Research & Reference
 
 > Status: **Research document.** This is a from-first-principles study of how modern,
-> AAA-quality, HDR + physically-based rendering (PBR) pipelines are built. It deliberately
-> ignores SharpCraft's current shaders/pipeline — the goal is to establish the *correct*
-> target architecture before we scrap and rebuild.
+> AAA-quality, HDR + physically-based rendering (PBR) pipelines are built. It is the
+> reference for the techniques SharpCraft's renderer targets.
 >
 > **API dimension:** the theory here is API-agnostic. How SharpCraft implements it on Direct3D 12
 > and Vulkan is specified in [Rendering Architecture](rendering-architecture.md).
@@ -121,7 +120,7 @@ surface point you need:
 
 **Derived terms (the canonical remaps):**
 
-```glsl
+```hlsl
 // Perceptual roughness → BRDF alpha. Clamp the *perceptual* roughness so α² doesn't
 // underflow in fp16 (Filament clamps to 0.045, or 0.089 on half-float targets).
 float perceptualRoughness = clamp(perceptualRoughnessIn, MIN_PERCEPTUAL_ROUGHNESS, 1.0);
@@ -131,8 +130,8 @@ float a2  = a * a;                                       // α², as used by D a
 // F0 (specular reflectance at normal incidence)
 //   dielectrics: a fixed ~4% gray, optionally artist-controlled via 'reflectance'
 //   metals:      tinted by baseColor
-vec3 f0 = mix(vec3(0.16 * reflectance * reflectance), baseColor, metallic); // dielectric default 0.04
-vec3 diffuseColor = (1.0 - metallic) * baseColor;                            // metals have no diffuse
+float3 f0 = lerp((0.16 * reflectance * reflectance).xxx, baseColor, metallic); // dielectric default 0.04
+float3 diffuseColor = (1.0 - metallic) * baseColor;                             // metals have no diffuse
 ```
 
 Defaults worth memorizing: **dielectric F₀ = 0.04**, polyurethane/clear-coat IOR 1.5 → 0.04,
@@ -197,9 +196,9 @@ faster than one pixel, the thin specular highlight aliases into shimmering, craw
 that no MSAA/FXAA can fully fix (it's sub-pixel BRDF aliasing, not edge aliasing). The physically
 grounded fix is to **widen roughness to cover the normal variance inside the pixel's footprint**:
 
-```glsl
+```hlsl
 // Kaplanyan/Tokuyoshi-style geometric specular AA, evaluated per-pixel in the shading pass
-vec3  dndx = dFdx(normalWS), dndy = dFdy(normalWS);
+float3 dndx = ddx(normalWS), dndy = ddy(normalWS);
 float variance   = SIGMA2 * (dot(dndx, dndx) + dot(dndy, dndy));   // SIGMA2 = 0.15915494 (1/2π, per the paper)
 float kernelRough = min(2.0 * variance, KAPPA);                    // KAPPA = 0.18 clamp
 float a2_aa = saturate(a2 + kernelRough);                          // widen GGX α² (the kernel adds to α², not α)
@@ -269,7 +268,7 @@ IBL is unshadowed by nature, so it must be attenuated by occlusion:
 - **Specular occlusion** is *not* the same as diffuse AO — a fully occluded cavity can still
   catch a grazing reflection. Derive it from AO, roughness, and `NoV` rather than reusing the AO
   map directly (Lagarde's analytic form):
-  ```glsl
+  ```hlsl
   float specularOcclusion(float NoV, float ao, float roughness) {
       return saturate(pow(NoV + ao, exp2(-16.0*roughness - 1.0)) - 1.0 + ao);
   }
@@ -325,9 +324,9 @@ After tonemapping, a smooth HDR gradient quantized to an 8-bit sRGB framebuffer 
 **banding** (sky gradients, dark fog, vignettes are the usual offenders). Add a tiny
 **triangular-PDF (TPDF) dither** of ±1 LSB, ideally from a blue-noise texture, *after* the OETF
 and immediately before quantization:
-```glsl
-// outColor is already display-encoded (sRGB) in [0,1]
-outColor += (blueNoise(gl_FragCoord.xy) - blueNoise(gl_FragCoord.xy + offset)) / 255.0;
+```hlsl
+// outColor is already display-encoded (sRGB) in [0,1]; position is the SV_Position input
+outColor += (blueNoise(position.xy) - blueNoise(position.xy + offset)) / 255.0;
 ```
 This trades imperceptible noise for the elimination of contouring and is mandatory for a clean
 look at 8-bit. (A true 10-bit/HDR output path mostly removes the need.)

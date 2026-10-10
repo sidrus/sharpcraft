@@ -15,7 +15,7 @@ public static class ScenePresets
     private static readonly Vector3 _lakeOverlook = new(-23.5f, 80f, 0.5f);
 
     /// <summary>
-    /// Every preset, in the order the help text lists them.
+    /// Every preset, in the order invalid-argument messages list them.
     /// </summary>
     public static IReadOnlyList<ScenePreset> All { get; } =
     [

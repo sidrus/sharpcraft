@@ -19,6 +19,6 @@ public partial class Game
     [LoggerMessage(LogLevel.Error, "Content reload failed")]
     partial void LogContentReloadFailed(Exception ex);
 
-    [LoggerMessage(LogLevel.Information, "Applied scene preset {scene}; the player is frozen and world time is paused")]
+    [LoggerMessage(LogLevel.Information, "Applied scene preset {scene}, which freezes the player and pauses world time")]
     partial void LogSceneApplied(string scene);
 }
