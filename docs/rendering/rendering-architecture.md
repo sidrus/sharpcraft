@@ -45,6 +45,7 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Water depth | The water pass binds no depth attachment. It reads the scene depth as a texture and its pixel shader discards a fragment whose `SV_Position.z` is at most the opaque depth. | The pass samples the opaque depth for SSR and the bed depth, and one pass cannot sample a texture it also binds as its depth attachment. Under reversed-Z the discard is a `Greater` depth test with depth writes off. |
 | Water reflections | With SSR enabled an "Opaque snapshot" pass copies the scene color through a full-screen `copy_ps` draw, and the water pass samples the snapshot. | A pass cannot sample the color target it draws into, and the RHI has no texture-to-texture copy, so a pixel copy needs no new command on either backend. |
 | Static meshes | The torch and every other static mesh draw inside the terrain pass after the chunks. Its light is a point light in the cluster lists. | The torch is opaque geometry over the same color and depth targets, so a pass of its own would only add a render pass boundary. |
+| LabPBR metals | `DecodeLabPbrSpecular` shades the LabPBR predefined metal codes 230 to 254 as albedo metals, the same as code 255. | The predefined metal table covers only codes 230 to 237 and needs complex IOR data that no block uses. |
 | Single-channel format | `Format.R16Float` is the one single-channel format. It maps to `DXGI_FORMAT_R16_FLOAT` and `VK_FORMAT_R16_SFLOAT` and takes 2 bytes per texel. | The ambient occlusion and log-luminance targets store one value each, and a 16-bit float holds both ranges at half the bandwidth of a 32-bit channel. |
 | Blend modes | `BlendMode` is a list of named blend states, and `Transmittance` serves the volumetric composite. | `Transmittance` adds the source color to the destination times the source alpha, which scales the scene by the march's transmittance in alpha and adds the in-scattered light. Each named mode maps to one fixed state per backend, and no pass needs a free-form blend description. |
 | Post-process settings | One `PostProcessSettings` class in `SharpCraft.Engine.Rendering.Pipeline` holds the HUD-editable atmosphere, volumetric, and bloom values. `RhiGameRenderer` owns one instance and passes it to the HUDs as `HudContext.PostProcessing`. | The scene passes and `AtmosphereControlHud` share the values through one mutable instance. |
@@ -1655,6 +1656,35 @@ The texture is `Rgba8Unorm`, linear, sampled through `SamplerPointClamp` with ne
 `Dispose` releases every buffer and view the store holds.
 
 **Tests.** `GpuChunkMeshStoreTests` runs on both backends. Its water tests build chunks from the real `World`, `Chunk`, and `BlockRegistry` with a ground block and a `Transparent | Fluid` water block. They check that a chunk with water over ground fills the water buffers with exactly `TransparentMesh` and the opaque buffers with exactly `OpaqueMesh`, that a chunk with only water leaves `Meshes` empty and `WaterMeshes` with one mesh, that a remesh which removes the water empties `WaterMeshes` with validation clean across two more frames, and that `Update` without the chunk empties both collections.
+
+## Block materials
+
+### Common/LabPbr.hlsli
+
+Block materials follow LabPBR 1.3. Each block has a `_n` texture and a `_s` texture, sampled as UNORM, so every channel arrives as a float in [0, 1].
+
+| Texture | Red | Green | Blue | Alpha |
+|---|---|---|---|---|
+| `_n` | Normal x, 0 left to 255 right | Normal y in DirectX convention, 0 up to 255 down | Ambient occlusion, linear, 255 is no occlusion | Height, linear, 255 is the surface and 0 is 25% depth |
+| `_s` | Perceptual smoothness | F0 or metal code | Porosity and subsurface scattering, which SharpCraft ignores | Emission code |
+
+A decoded normal is expressed in the canonical tangent frame (T, B, N). T points along increasing u, B points along decreasing v, which is texture up because v = 0 is the top row on both backends, and N points out of the surface. LabPBR's green channel therefore maps to frame y = 1 - 2G.
+
+| Function | Returns |
+|---|---|
+| `DecodeLabPbrNormal(texel)` | `LabPbrNormal(Normal, AmbientOcclusion, Height)`. `Normal` is `normalize(x, y, sqrt(saturate(1 - x² - y²)))` with x = 2R - 1 and y = 1 - 2G. `AmbientOcclusion` is B and `Height` is A. |
+| `DecodeLabPbrSpecular(texel, albedo)` | `LabPbrSpecular(PerceptualRoughness, F0, Metallic, Emission)`. `PerceptualRoughness` is 1 - R. |
+
+`DecodeLabPbrSpecular` compares channel codes as `round(channel * 255)`.
+
+| Code | Decodes to |
+|---|---|
+| Green 0 to 229 | `F0` is the gray code / 255 and `Metallic` is 0. |
+| Green 230 to 255 | `Metallic` is 1 and `F0` is the albedo, as the top Decisions table describes. |
+| Alpha 0 to 254 | `Emission` is code / 254. |
+| Alpha 255 | `Emission` is 0. |
+
+`LabPbrDecodeTests` in `RhiGpu` run the probe `LabPbrDecode.hlsl` on both backends. Its `CSNormal`, `CSSurface`, and `CSF0` entries store the decoded normal and ambient occlusion, then the height, roughness, metallic, and emission, then `F0`. The cases cover the neutral normal (128, 128), green 0 and 255 as frame y +1 and -1, red 255 as x +1, ambient occlusion and height of Faker codes, smoothness 255 as roughness 0, green 10 as `F0` 10/255 with metallic 0, green 230 and 255 as metallic 1 with a Faker albedo as `F0`, and emission codes 254, 127, and 255. Normals are checked within 1e-3 and every other value within 1e-5.
 
 ## ImGui
 
