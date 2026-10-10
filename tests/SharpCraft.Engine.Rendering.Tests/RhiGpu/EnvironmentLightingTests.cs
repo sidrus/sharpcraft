@@ -1,5 +1,6 @@
 using System.Numerics;
 using AwesomeAssertions;
+using Bogus;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
@@ -16,9 +17,12 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
     private const int UpFace = 2;
     private const int DownFace = 3;
     private const float RepeatTolerance = 1e-6f;
+    private const float SunElevationDegrees = 45.0f;
 
     private static readonly string _shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
     private static readonly Vector3 _luminanceWeights = new(0.2126f, 0.7152f, 0.0722f);
+
+    private readonly Faker _faker = new();
 
     [Theory]
     [InlineData(GpuBackend.D3D12)]
@@ -29,7 +33,7 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
         using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
         using var lighting = new EnvironmentLighting(device, pipelines);
 
-        Record(device, lighting, CreateInputs());
+        Bake(device, lighting, CreateInputs(SunElevationDegrees, DaylightModel.PreExposure(float.DegreesToRadians(SunElevationDegrees))));
         var irradiance = new CubeTexelReader(device).Read(lighting.Irradiance, IrradianceSize);
 
         irradiance.SelectMany(face => face).Should().AllSatisfy(ShouldBeFiniteAndNonNegative);
@@ -46,35 +50,90 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
         using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
         using var lighting = new EnvironmentLighting(device, pipelines);
         var reader = new CubeTexelReader(device);
-        var inputs = CreateInputs();
-        Record(device, lighting, inputs);
+        var inputs = CreateInputs(SunElevationDegrees, CreatePreExposure());
+        Bake(device, lighting, inputs);
         var baked = reader.Read(lighting.Irradiance, IrradianceSize);
 
-        Record(device, lighting, inputs);
+        Bake(device, lighting, inputs);
         var repeated = reader.Read(lighting.Irradiance, IrradianceSize);
 
         repeated.SelectMany(face => face).ToList().ShouldBeApproximately(baked.SelectMany(face => face).ToList(), RepeatTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void ScheduleBake_WhenTheFirstBakeIsScheduled_ShouldHoldItsPreExposure(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
+        using var lighting = new EnvironmentLighting(device, pipelines);
+        var preExposure = CreatePreExposure();
+
+        Bake(device, lighting, CreateInputs(SunElevationDegrees, preExposure));
+
+        lighting.BakedPreExposure.Should().Be(preExposure);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void ScheduleBake_WhenOnlyThePreExposureChanged_ShouldKeepTheBakedIrradianceAndPreExposure(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
+        using var lighting = new EnvironmentLighting(device, pipelines);
+        var reader = new CubeTexelReader(device);
+        var bakedPreExposure = CreatePreExposure();
+        Bake(device, lighting, CreateInputs(SunElevationDegrees, bakedPreExposure));
+        var baked = reader.Read(lighting.Irradiance, IrradianceSize);
+
+        Bake(device, lighting, CreateInputs(SunElevationDegrees, CreatePreExposure()));
+        var repeated = reader.Read(lighting.Irradiance, IrradianceSize);
+
+        repeated.SelectMany(face => face).ToList().ShouldBeApproximately(baked.SelectMany(face => face).ToList(), RepeatTolerance);
+        lighting.BakedPreExposure.Should().Be(bakedPreExposure);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void ScheduleBake_WhenTheSunHasMovedMoreThanADegree_ShouldHoldTheNewPreExposure(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
+        using var lighting = new EnvironmentLighting(device, pipelines);
+        var movedPreExposure = CreatePreExposure();
+        Bake(device, lighting, CreateInputs(SunElevationDegrees, CreatePreExposure()));
+
+        Bake(device, lighting, CreateInputs(SunElevationDegrees + _faker.Random.Float(2.0f, 30.0f), movedPreExposure));
+
+        lighting.BakedPreExposure.Should().Be(movedPreExposure);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
     private static int CenterTexel => ((IrradianceSize / 2) * IrradianceSize) + (IrradianceSize / 2);
 
-    private static IblBakeInputs CreateInputs()
+    private static IblBakeInputs CreateInputs(float elevationDegrees, float preExposure)
     {
-        var elevation = float.DegreesToRadians(45.0f);
-        var preExposure = DaylightModel.PreExposure(elevation);
+        var elevation = float.DegreesToRadians(elevationDegrees);
         return new IblBakeInputs(
             new Vector3(MathF.Cos(elevation), MathF.Sin(elevation), 0.0f),
             Vector3.One,
             0.8f,
             DaylightModel.ExtraterrestrialIlluminanceLux * preExposure,
-            Photometry.NightSkyLuminance * preExposure);
+            Photometry.NightSkyLuminance * preExposure,
+            preExposure);
     }
 
-    private static void Record(IGpuDevice device, EnvironmentLighting lighting, IblBakeInputs inputs)
+    private static void Bake(IGpuDevice device, EnvironmentLighting lighting, IblBakeInputs inputs)
     {
+        lighting.ScheduleBake(inputs);
         var commands = device.BeginFrame();
-        lighting.Record(commands, inputs);
+        lighting.Record(commands);
         device.EndFrame(commands);
     }
 
@@ -86,4 +145,6 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
         texel.Y.Should().BeInRange(0.0f, float.MaxValue);
         texel.Z.Should().BeInRange(0.0f, float.MaxValue);
     }
+
+    private float CreatePreExposure() => _faker.Random.Float(1e-5f, 1e-3f);
 }
