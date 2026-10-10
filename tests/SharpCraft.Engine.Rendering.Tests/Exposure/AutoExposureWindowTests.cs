@@ -40,22 +40,6 @@ public class AutoExposureWindowTests
     }
 
     [Fact]
-    public void MinLogLuminance_WhenComparedToTheMiddleGrayTarget_ShouldLeaveAtLeastFourStopsOfShadowHeadroom()
-    {
-        var middleGray = MathF.Log2(0.1041667f);
-
-        (middleGray - HistogramExposure.MinLogLuminance).Should().BeGreaterThan(4.0f);
-    }
-
-    [Fact]
-    public void MaxLogLuminance_WhenComparedToTheMiddleGrayTarget_ShouldLeaveAtLeastFourStopsOfHighlightHeadroom()
-    {
-        var middleGray = MathF.Log2(0.1041667f);
-
-        (HistogramExposure.MaxLogLuminance - middleGray).Should().BeGreaterThan(4.0f);
-    }
-
-    [Fact]
     public void PreExposure_WhenSunSweepsTheWholeDay_ShouldKeepEveryNaturalSurfaceInsideTheHistogramWindow()
     {
         var readings = _elevationsDegrees

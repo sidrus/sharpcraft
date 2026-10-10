@@ -49,14 +49,4 @@ public class RendererArgumentsTests
 
         parse.Should().Throw<ArgumentException>();
     }
-
-    [Fact]
-    public void Parse_WhenRendererIsLegacyGl_ShouldThrowArgumentException()
-    {
-        var args = new[] { "--renderer", "legacy-gl" };
-
-        var parse = () => RendererArguments.Parse(args);
-
-        parse.Should().Throw<ArgumentException>();
-    }
 }

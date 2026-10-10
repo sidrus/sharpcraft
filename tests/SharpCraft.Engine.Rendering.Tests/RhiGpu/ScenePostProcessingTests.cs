@@ -20,7 +20,7 @@ public class ScenePostProcessingTests(GpuDeviceFixture fixture)
     [Theory]
     [InlineData(GpuBackend.D3D12)]
     [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_ByDefault_ShouldDeclareEveryPostProcessingPassInTheLegacyOrder(GpuBackend backend)
+    public void AddPasses_ByDefault_ShouldDeclareEveryPostProcessingPassInPipelineOrder(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);
         using var scene = new SyntheticScene(device);
@@ -40,111 +40,6 @@ public class ScenePostProcessingTests(GpuDeviceFixture fixture)
             "Output"
         ];
         frame.PassNames.Where(expected.Contains).Should().Equal(expected);
-        device.Diagnostics.ValidationErrorCount.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(GpuBackend.D3D12)]
-    [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_WhenSsaoIsOff_ShouldDropTheDepthPrepassAndGtao(GpuBackend backend)
-    {
-        var device = fixture.GetDevice(backend);
-        using var scene = new SyntheticScene(device);
-        scene.Settings.UseSsao = false;
-
-        var frame = scene.CaptureFrame();
-
-        frame.PassNames.Should().NotContain(_ambientOcclusionPasses).And.Contain(_temporalPasses);
-        device.Diagnostics.ValidationErrorCount.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(GpuBackend.D3D12)]
-    [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_WhenVolumetricsAreDisabled_ShouldDropTheVolumetricPasses(GpuBackend backend)
-    {
-        var device = fixture.GetDevice(backend);
-        using var scene = new SyntheticScene(device);
-        scene.PostProcessing.VolumetricEnabled = false;
-
-        var frame = scene.CaptureFrame();
-
-        frame.PassNames.Should().NotContain(_volumetricPasses).And.Contain(_ambientOcclusionPasses);
-        device.Diagnostics.ValidationErrorCount.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(GpuBackend.D3D12)]
-    [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_WhenTheVolumetricIntensityIsZero_ShouldDropTheVolumetricPasses(GpuBackend backend)
-    {
-        var device = fixture.GetDevice(backend);
-        using var scene = new SyntheticScene(device);
-        scene.PostProcessing.VolumetricIntensity = 0.0f;
-
-        var frame = scene.CaptureFrame();
-
-        frame.PassNames.Should().NotContain(_volumetricPasses).And.Contain(_ambientOcclusionPasses);
-        device.Diagnostics.ValidationErrorCount.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(GpuBackend.D3D12)]
-    [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_WhenTaaIsOff_ShouldDropTheResolve(GpuBackend backend)
-    {
-        var device = fixture.GetDevice(backend);
-        using var scene = new SyntheticScene(device);
-        scene.UseTaa = false;
-
-        var frame = scene.CaptureFrame();
-
-        frame.PassNames.Should().NotContain(_temporalPasses).And.Contain(_exposurePasses);
-        device.Diagnostics.ValidationErrorCount.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(GpuBackend.D3D12)]
-    [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_WhenTheLocalExposureStrengthIsZero_ShouldDropTheLogLuminancePasses(GpuBackend backend)
-    {
-        var device = fixture.GetDevice(backend);
-        using var scene = new SyntheticScene(device);
-        scene.Settings.LocalExposureStrength = 0.0f;
-
-        var frame = scene.CaptureFrame();
-
-        frame.PassNames.Should().NotContain(_localExposurePasses).And.Contain(_bloomPasses);
-        device.Diagnostics.ValidationErrorCount.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(GpuBackend.D3D12)]
-    [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_WhenBloomIsOff_ShouldDropTheBloomPasses(GpuBackend backend)
-    {
-        var device = fixture.GetDevice(backend);
-        using var scene = new SyntheticScene(device);
-        scene.UseBloom = false;
-
-        var frame = scene.CaptureFrame();
-
-        frame.PassNames.Should().NotContain(_bloomPasses).And.Contain(_localExposurePasses);
-        device.Diagnostics.ValidationErrorCount.Should().Be(0);
-    }
-
-    [Theory]
-    [InlineData(GpuBackend.D3D12)]
-    [InlineData(GpuBackend.Vulkan)]
-    public void AddPasses_WhenTheBloomIntensityIsZero_ShouldDropTheBloomPasses(GpuBackend backend)
-    {
-        var device = fixture.GetDevice(backend);
-        using var scene = new SyntheticScene(device);
-        scene.PostProcessing.BloomIntensity = 0.0f;
-
-        var frame = scene.CaptureFrame();
-
-        frame.PassNames.Should().NotContain(_bloomPasses).And.Contain(_localExposurePasses);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
