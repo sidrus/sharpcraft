@@ -22,7 +22,7 @@ public static class OutputGraphPass
         var pipeline = new GraphicsPipelineKey("fullscreen_vs", "output_ps", draw.TargetFormat, CullMode.None, BlendMode.Opaque, null);
         var constants = new OutputConstants
         {
-            Exposure = context.Exposure.Exposure,
+            Exposure = context.Exposure.Exposure / context.Lighting.PreExposure,
             Underwater = context.IsUnderwater ? 1u : 0u,
             Time = context.Time,
             InverseScreenSize = Vector2.One / new Vector2(context.Camera.ScreenWidth, context.Camera.ScreenHeight),

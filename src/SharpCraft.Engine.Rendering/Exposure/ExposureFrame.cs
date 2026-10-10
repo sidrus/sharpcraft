@@ -11,7 +11,7 @@ namespace SharpCraft.Engine.Rendering.Exposure;
 /// <param name="MinEv100">The brightest exposure permitted, as EV100.</param>
 /// <param name="MaxEv100">The darkest exposure permitted, as EV100.</param>
 /// <param name="InversePreExposure">The reciprocal of the shading-time pre-exposure.</param>
-/// <param name="TimeCoefficient">The fraction of the way the gain moves toward its target, from <see cref="ExposureAdaptation.CalculateTimeCoefficient"/>.</param>
+/// <param name="TimeCoefficient">The fraction of the way the exposure moves toward its target, from <see cref="ExposureAdaptation.CalculateTimeCoefficient"/>.</param>
 public sealed record ExposureFrame(
     TextureRef SceneColor,
     int Width,

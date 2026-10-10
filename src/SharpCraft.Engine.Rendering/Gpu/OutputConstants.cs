@@ -15,7 +15,7 @@ public struct OutputConstants
     public uint SceneTextureIndex;
 
     /// <summary>
-    /// The exposure compensation multiplied into the adapted exposure.
+    /// The exposure compensation divided by the shading-time pre-exposure, multiplied into the adapted absolute exposure.
     /// </summary>
     public float Exposure;
 

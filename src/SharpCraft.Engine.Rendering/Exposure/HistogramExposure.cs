@@ -26,7 +26,7 @@ public sealed class HistogramExposure : IDisposable
     private const int HistogramSize = BinCount * sizeof(uint);
     private const int ExposureSize = sizeof(float);
     private const int UploadAlignment = 16;
-    private const float SeedGain = 1.0f;
+    private const float SeedExposure = 0.0f;
     private const BufferUsage Usage = BufferUsage.ShaderResource | BufferUsage.UnorderedAccess | BufferUsage.CopyDest | BufferUsage.CopySource;
 
     private static readonly ComputePipelineKey _histogramPipeline = new("exposure_histogram_cs");
@@ -145,7 +145,7 @@ public sealed class HistogramExposure : IDisposable
     {
         var seed = _device.AllocateUpload(HistogramSize + ExposureSize, UploadAlignment);
         seed.Span[..HistogramSize].Clear();
-        MemoryMarshal.Write(seed.Span[HistogramSize..], SeedGain);
+        MemoryMarshal.Write(seed.Span[HistogramSize..], SeedExposure);
         graph.AddPass(
             "Exposure reset",
             pass =>

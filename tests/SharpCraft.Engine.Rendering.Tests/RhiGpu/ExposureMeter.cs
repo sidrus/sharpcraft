@@ -10,46 +10,68 @@ using SharpCraft.Rendering.TestSupport;
 namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 /// <summary>
-/// Runs one frame of <see cref="HistogramExposure"/> from its seed over an <see cref="ExposureScene"/> and reads the adapted gain back.
+/// Runs frames of one <see cref="HistogramExposure"/> over <see cref="ExposureScene"/>s and reads the adapted exposure back after each.
 /// </summary>
-/// <param name="device">The device under test.</param>
-public sealed class ExposureMeter(IGpuDevice device)
+public sealed class ExposureMeter : IDisposable
 {
-    private const int SceneSize = 64;
-    private const int GainSize = sizeof(float);
+    /// <summary>
+    /// The width and height of the metered scene in texels.
+    /// </summary>
+    public const int SceneSize = 64;
+
+    private const int ExposureSize = sizeof(float);
 
     private static readonly string _shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
     private static readonly ShaderManifestEntry _loadExposure = new("exposure_load_cs", "ExposureLoad.hlsl", "CSMain", ShaderStage.Compute, []);
     private static readonly TextureAccess _copied = new(BarrierSync.Copy, BarrierAccess.CopyDest, TextureLayout.CopyDest);
     private static readonly BufferAccess _computeWrite = new(BarrierSync.ComputeShading, BarrierAccess.UnorderedAccess);
-    private static readonly BufferDesc _loadedDesc = new(GainSize, 0, BufferUsage.UnorderedAccess | BufferUsage.CopySource, MemoryKind.DeviceLocal);
+    private static readonly BufferDesc _loadedDesc = new(ExposureSize, 0, BufferUsage.UnorderedAccess | BufferUsage.CopySource, MemoryKind.DeviceLocal);
+
+    private readonly IGpuDevice _device;
+    private readonly GpuProbe _probe;
+    private readonly PipelineLibrary _pipelines;
+    private readonly RenderGraphExecutor _executor;
+    private readonly HistogramExposure _exposure;
+    private readonly PipelineHandle _loadPipeline;
+    private readonly BufferHandle _loaded;
+    private readonly BindlessIndex _loadedView;
+    private readonly BufferHandle _readback;
 
     /// <summary>
-    /// Meters the scene within the full EV100 range and adapts the seed gain of 1 toward it by <paramref name="timeCoefficient"/>.
+    /// Creates the auto-exposure and the buffers its readings are copied through.
+    /// </summary>
+    /// <param name="device">The device under test.</param>
+    public ExposureMeter(IGpuDevice device)
+    {
+        _device = device;
+        _probe = new GpuProbe(device);
+        _pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, device.Backend));
+        _executor = new RenderGraphExecutor(device);
+        _exposure = new HistogramExposure(device, _pipelines);
+        _loadPipeline = device.CreateComputePipeline(new ComputePipelineDesc(_probe.CompileShader(_loadExposure)), _loadExposure.Name);
+        _loaded = device.CreateBuffer(_loadedDesc, "Loaded exposure");
+        _loadedView = device.CreateUnorderedAccessView(_loaded, new BufferViewDesc(BufferViewKind.Raw, 0, ExposureSize));
+        _readback = device.CreateBuffer(new BufferDesc(ExposureSize * 2, 0, BufferUsage.CopyDest, MemoryKind.Readback), "Exposure reading");
+    }
+
+    /// <summary>
+    /// Meters one frame of the scene within the full EV100 range, adapting the stored exposure toward it by <paramref name="timeCoefficient"/>.
     /// Call between frames.
     /// </summary>
     /// <param name="scene">The scene.</param>
-    /// <param name="timeCoefficient">The fraction of the way the gain moves toward its target.</param>
-    /// <returns>The adapted gain as stored and as <c>LoadExposure</c> reads it.</returns>
+    /// <param name="timeCoefficient">The fraction of the way the exposure moves toward its target.</param>
+    /// <returns>The adapted exposure as stored and as <c>LoadExposure</c> reads it.</returns>
     public ExposureReading Adapt(ExposureScene scene, float timeCoefficient)
     {
-        var probe = new GpuProbe(device);
-        var sceneTexture = probe.CreateTexture(new TextureDesc(SceneSize, SceneSize, 1, Format.Rgba32Float, TextureUsage.ShaderResource | TextureUsage.CopyDest));
-        probe.WriteTexture(sceneTexture, [CreateTexels(scene)]);
-        var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, device.Backend));
-        var executor = new RenderGraphExecutor(device);
-        var exposure = new HistogramExposure(device, pipelines);
-        var loadPipeline = device.CreateComputePipeline(new ComputePipelineDesc(probe.CompileShader(_loadExposure)), _loadExposure.Name);
-        var loaded = device.CreateBuffer(_loadedDesc, "Loaded exposure");
-        var loadedView = device.CreateUnorderedAccessView(loaded, new BufferViewDesc(BufferViewKind.Raw, 0, GainSize));
-        var readback = device.CreateBuffer(new BufferDesc(GainSize * 2, 0, BufferUsage.CopyDest, MemoryKind.Readback), "Exposure readback");
+        var sceneTexture = _probe.CreateTexture(new TextureDesc(SceneSize, SceneSize, 1, Format.Rgba32Float, TextureUsage.ShaderResource | TextureUsage.CopyDest));
+        _probe.WriteTexture(sceneTexture, [CreateTexels(scene)]);
 
-        var commands = device.BeginFrame();
+        var commands = _device.BeginFrame();
         var graph = new RenderGraph();
         var sceneColor = graph.ImportTexture("Scene color", sceneTexture.Handle, sceneTexture.Desc, _copied, null);
         var frame = new ExposureFrame(sceneColor, SceneSize, SceneSize, PhysicalCamera.MinEv100, PhysicalCamera.MaxEv100, 1.0f / scene.PreExposure, timeCoefficient);
-        var views = exposure.AddPasses(graph, frame);
-        var loadedRef = graph.ImportBuffer("Loaded exposure", loaded, _loadedDesc, _computeWrite, null);
+        var views = _exposure.AddPasses(graph, frame);
+        var loadedRef = graph.ImportBuffer("Loaded exposure", _loaded, _loadedDesc, _computeWrite, _computeWrite);
         graph.AddPass(
             "Load exposure",
             pass =>
@@ -59,8 +81,8 @@ public sealed class ExposureMeter(IGpuDevice device)
             },
             context =>
             {
-                context.Commands.SetPipeline(loadPipeline);
-                context.Commands.PushConstants(new ExposureLoadConstants(views.View.Value, loadedView.Value));
+                context.Commands.SetPipeline(_loadPipeline);
+                context.Commands.PushConstants(new ExposureLoadConstants(views.View.Value, _loadedView.Value));
                 context.Commands.Dispatch(1, 1, 1);
             });
         graph.AddPass(
@@ -73,24 +95,31 @@ public sealed class ExposureMeter(IGpuDevice device)
             },
             context =>
             {
-                context.Commands.CopyBuffer(context.ResolveBuffer(views.Buffer), 0, readback, 0, GainSize);
-                context.Commands.CopyBuffer(loaded, 0, readback, GainSize, GainSize);
+                context.Commands.CopyBuffer(context.ResolveBuffer(views.Buffer), 0, _readback, 0, ExposureSize);
+                context.Commands.CopyBuffer(_loaded, 0, _readback, ExposureSize, ExposureSize);
             });
-        executor.Execute(graph, commands);
-        device.EndFrame(commands);
-        device.WaitIdle();
+        _executor.Execute(graph, commands);
+        _device.EndFrame(commands);
+        _device.WaitIdle();
 
-        var gains = MemoryMarshal.Cast<byte, float>(device.MapBuffer(readback));
-        var reading = new ExposureReading(gains[0], gains[1]);
-        executor.Dispose();
-        exposure.Dispose();
-        pipelines.Dispose();
-        device.Release(loadPipeline);
-        device.Release(loadedView);
-        device.Release(loaded);
-        device.Release(readback);
-        device.Release(sceneTexture.Handle);
+        var exposures = MemoryMarshal.Cast<byte, float>(_device.MapBuffer(_readback));
+        var reading = new ExposureReading(exposures[0], exposures[1]);
+        _device.Release(sceneTexture.Handle);
         return reading;
+    }
+
+    /// <summary>
+    /// Releases the auto-exposure, the pipelines, and the reading buffers.
+    /// </summary>
+    public void Dispose()
+    {
+        _executor.Dispose();
+        _exposure.Dispose();
+        _pipelines.Dispose();
+        _device.Release(_loadPipeline);
+        _device.Release(_loadedView);
+        _device.Release(_loaded);
+        _device.Release(_readback);
     }
 
     private static byte[] CreateTexels(ExposureScene scene)
@@ -98,7 +127,7 @@ public sealed class ExposureMeter(IGpuDevice device)
         var texels = new Vector4[SceneSize * SceneSize];
         for (var row = 0; row < SceneSize; row++)
         {
-            var luminance = row < SceneSize / 2 ? scene.TopLuminance : scene.BottomLuminance;
+            var luminance = row < scene.TopRows ? scene.TopLuminance : scene.BottomLuminance;
             texels.AsSpan(row * SceneSize, SceneSize).Fill(new Vector4(luminance, luminance, luminance, 1.0f));
         }
 

@@ -36,15 +36,15 @@ void CSMain(uint groupIndex : SV_GroupIndex)
         float luminance = exp2(logAverage / 254.0 * g_Average.LogLuminanceRange + g_Average.MinLogLuminance);
         float absoluteLuminance = max(luminance * g_Average.InversePreExposure, 1e-9);
         float ev100 = clamp(log2(absoluteLuminance * 100.0 / 12.5), g_Average.MinEv100, g_Average.MaxEv100);
-        float targetGain = (0.65 * 100.0) / (78.0 * exp2(ev100)) * g_Average.InversePreExposure;
+        float targetExposure = (0.65 * 100.0) / (78.0 * exp2(ev100));
 
         RWByteAddressBuffer exposure = ResourceDescriptorHeap[g_Average.ExposureIndex];
-        float previousGain = asfloat(exposure.Load(0));
-        if (previousGain <= 0.0)
+        float previousExposure = asfloat(exposure.Load(0));
+        if (previousExposure <= 0.0)
         {
-            previousGain = targetGain;
+            previousExposure = targetExposure;
         }
 
-        exposure.Store(0, asuint(exp2(lerp(log2(previousGain), log2(targetGain), g_Average.TimeCoefficient))));
+        exposure.Store(0, asuint(exp2(lerp(log2(previousExposure), log2(targetExposure), g_Average.TimeCoefficient))));
     }
 }
