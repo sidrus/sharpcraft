@@ -13,15 +13,9 @@ dotnet build SharpCraft.slnx                      # build everything
 dotnet test SharpCraft.slnx                       # run all tests
 dotnet test tests/SharpCraft.Sdk.Tests            # one test project
 dotnet test --filter "FullyQualifiedName~ModLoader"  # single test / class by name
-dotnet test SharpCraft.slnx --filter "Category!=Gpu"  # everything except the GPU tests
-dotnet test tests/SharpCraft.Engine.Rhi.Tests --filter Category=Gpu                  # RHI device GPU tests on both backends
-dotnet test tests/SharpCraft.Engine.Rendering.Tests --filter "FullyQualifiedName~RhiGpu" # RHI renderer GPU tests on both backends
-dotnet test tests/SharpCraft.Engine.Rendering.Tests --filter "Category=Gpu&FullyQualifiedName~Rendering.Tests.Gpu"  # legacy OpenGL GPU tests
 ```
 
-Set `SHARPCRAFT_GPU_DEVICE=software` to run the RHI GPU tests on WARP and lavapipe.
-
-- GPU test setup and the `--renderer` values are in the GPU testing and Backend selection sections of `docs/rendering/rendering-architecture.md`.
+- GPU test commands and setup, and the `--renderer` values, are in the GPU testing and Backend selection sections of `docs/rendering/rendering-architecture.md`.
 - **Do not run the game** — the user (Brandon) launches it himself. Build to verify, then hand off. Running requires Steam to be open (`SteamClient.Init(480)` in `Program.cs`) or it exits early.
 - Tests use **xUnit** + **AwesomeAssertions** (a FluentAssertions fork — use `.Should()`) + **NSubstitute** (`Substitute.For<T>()`, `.Returns()`, `.Received()`) + **Bogus**.
 
