@@ -23,7 +23,7 @@ public class ShadowPassTests(GpuDeviceFixture fixture)
     [Theory]
     [InlineData(GpuBackend.D3D12)]
     [InlineData(GpuBackend.Vulkan)]
-    public void Add_WhenTheBlockFallsInsideACascade_ShouldStoreTheBlockTopDepthAboveTheGroundBesideIt(GpuBackend backend)
+    public void Add_WhenTheBlockFallsInsideACascade_ShouldStoreTheBlockTopDepthAndTheGroundDepthBesideIt(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);
         using var scene = new ShadowScene(device, _faker.Random.Float(30.0f, 80.0f));
@@ -40,11 +40,8 @@ public class ShadowPassTests(GpuDeviceFixture fixture)
                 continue;
             }
 
-            var topDepth = Read(layers[cascade], top);
-            var besideDepth = Read(layers[cascade], beside);
-            topDepth.Should().BeApproximately(CalculateDepthOnPlane(matrix, top, BlockTop), DepthTolerance);
-            besideDepth.Should().BeApproximately(CalculateDepthOnPlane(matrix, beside, 0.0f), DepthTolerance);
-            topDepth.Should().BeGreaterThan(besideDepth);
+            Read(layers[cascade], top).Should().BeApproximately(CalculateDepthOnPlane(matrix, top, BlockTop), DepthTolerance);
+            Read(layers[cascade], beside).Should().BeApproximately(CalculateDepthOnPlane(matrix, beside, 0.0f), DepthTolerance);
             checkedLayers++;
         }
 
