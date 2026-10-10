@@ -1,0 +1,59 @@
+using System.Globalization;
+using System.Numerics;
+using AwesomeAssertions;
+using Bogus;
+using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rhi;
+using SharpCraft.Rendering.TestSupport;
+using Xunit.Abstractions;
+
+namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
+
+[Collection(RenderingGpuCollection.Name)]
+[Trait("Category", "Gpu")]
+public class IblExposureScaleTests(GpuDeviceFixture fixture, ITestOutputHelper output)
+{
+    private const float GroundTop = 1.0f;
+    private const float GroundRadiusPixels = 3.0f;
+    private const float SubBakeMoveDegrees = 0.5f;
+    private const float RatioTolerance = 0.01f;
+
+    private static readonly Vector3 _lumaWeights = new(0.2126f, 0.7152f, 0.0722f);
+
+    private readonly Faker _faker = new();
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void AddPasses_WhenThePreExposureChangesWithoutARebake_ShouldScaleTheIblAmbientByTheNewPreExposure(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var scene = new SyntheticScene(device);
+        scene.MakeFramesRepeatable();
+        scene.Settings.UseIbl = true;
+        var bakedElevation = _faker.Random.Float(-6.0f, -2.0f);
+        scene.SunElevationDegrees = bakedElevation;
+        scene.RenderUntilMeshed();
+        var baked = scene.CaptureFrame().SceneColor;
+        scene.SunElevationDegrees = bakedElevation + SubBakeMoveDegrees;
+
+        var rescaled = scene.CaptureFrame().SceneColor;
+
+        var ground = SelectTexels(SyntheticScene.ProjectToPixel(new Vector3(_faker.Random.Float(6.0f, 10.0f), GroundTop, _faker.Random.Float(-8.0f, -5.0f))));
+        var expected = CalculatePreExposure(bakedElevation + SubBakeMoveDegrees) / CalculatePreExposure(bakedElevation);
+        var ratio = CalculateMeanLuminance(rescaled, ground) / CalculateMeanLuminance(baked, ground);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Sun at {bakedElevation:F2} degrees, luminance ratio {ratio:G5}, pre-exposure ratio {expected:G5}."));
+        ratio.Should().BeApproximately(expected, expected * RatioTolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    private static float CalculatePreExposure(float elevationDegrees) => DaylightModel.PreExposure(float.DegreesToRadians(elevationDegrees));
+
+    private static List<int> SelectTexels(Vector2 center) =>
+        Enumerable.Range(0, SyntheticScene.Width * SyntheticScene.Height)
+            .Where(index => Vector2.Distance(new Vector2((index % SyntheticScene.Width) + 0.5f, (index / SyntheticScene.Width) + 0.5f), center) <= GroundRadiusPixels)
+            .ToList();
+
+    private static float CalculateMeanLuminance(IReadOnlyList<Vector4> texels, IReadOnlyList<int> indices) =>
+        indices.Average(index => Vector3.Dot(new Vector3(texels[index].X, texels[index].Y, texels[index].Z), _lumaWeights));
+}
