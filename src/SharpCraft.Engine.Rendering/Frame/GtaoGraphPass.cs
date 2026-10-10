@@ -38,6 +38,7 @@ public static class GtaoGraphPass
             {
                 occlusion = pass.CreateTexture("Ambient occlusion", desc);
                 pass.ReadTexture(draw.Depth);
+                pass.ReadTexture(draw.NormalRoughness);
                 pass.WriteColor(occlusion, LoadOp.DontCare);
             },
             passContext =>
@@ -45,7 +46,11 @@ public static class GtaoGraphPass
                 var commands = passContext.Commands;
                 commands.SetPipeline(scene.Pipelines.Get(_pipeline));
                 commands.SetConstantBuffer(scene.FrameConstants);
-                commands.PushConstants(constants with { DepthIndex = passContext.ResolveBindless(draw.Depth).Value });
+                commands.PushConstants(constants with
+                {
+                    DepthIndex = passContext.ResolveBindless(draw.Depth).Value,
+                    NormalRoughnessIndex = passContext.ResolveBindless(draw.NormalRoughness).Value
+                });
                 commands.Draw(3, 1, 0, 0);
             });
         return occlusion;

@@ -38,4 +38,9 @@ public struct GtaoConstants
     /// The size of one texel in screen uv.
     /// </summary>
     public Vector2 TexelSize;
+
+    /// <summary>
+    /// The heap index of the prepass normal and roughness.
+    /// </summary>
+    public uint NormalRoughnessIndex;
 }

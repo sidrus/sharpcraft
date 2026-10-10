@@ -5,6 +5,7 @@ using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
@@ -16,9 +17,10 @@ using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 /// <summary>
-/// A 32 by 32 meter ground quad at Y 0 centered on the origin and a unit block standing on it over the origin, seen from above and in front by a
-/// reversed-Z camera, rendered through <see cref="DepthPrepassGraphPass"/> and <see cref="GtaoGraphPass"/> with the default SSAO settings.
-/// Both sample a 2 by 2 block material whose left column is opaque and whose right column is transparent.
+/// A 32 by 32 meter ground quad at Y 0 centered on the origin, a unit block standing on it over the origin, and optional static mesh quads,
+/// seen from above and in front by a reversed-Z camera, rendered through <see cref="DepthPrepassGraphPass"/> and <see cref="GtaoGraphPass"/>
+/// with the default SSAO settings and the normal map off. The chunks sample a 2 by 2 block material whose left column is opaque and whose
+/// right column is transparent.
 /// </summary>
 public sealed class GtaoScene : IDisposable
 {
@@ -42,6 +44,18 @@ public sealed class GtaoScene : IDisposable
 
     private static readonly byte[] _albedoPixels = [255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0];
     private static readonly ResourceLocation _material = new("test", "cutout");
+    private static readonly Plane _groundPlane = new(Vector3.UnitY, 0.0f);
+    private static readonly StaticMeshData _staticQuad = new(
+        "GTAO scene static quad",
+        [
+            -0.5f, -0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+            0.5f, -0.5f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+            0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+            -0.5f, -0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
+            0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+            -0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f
+        ],
+        new RgbaImage(1, 1, [255, 255, 255, 255]));
 
     private static readonly Vector3 _cameraPosition = new(0.0f, 6.0f, 14.0f);
     private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
@@ -56,8 +70,13 @@ public sealed class GtaoScene : IDisposable
     private readonly PipelineHandle _capture;
     private readonly ProbeTexture _depthCapture;
     private readonly ProbeTexture _occlusionCapture;
+    private readonly ProbeTexture _normalRoughnessCapture;
+    private readonly ProbeTexture _velocityCapture;
     private readonly GpuBlockTextures _textures;
+    private readonly StaticMeshUploader _staticMeshUploader;
     private readonly List<GpuChunkMesh> _created = [];
+    private readonly List<GpuStaticMesh> _createdStaticMeshes = [];
+    private readonly List<Vector3> _staticQuadCenters = [];
 
     /// <summary>
     /// Creates the pipelines and the capture targets.
@@ -75,8 +94,11 @@ public sealed class GtaoScene : IDisposable
         var captureDesc = new TextureDesc(Width, Height, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource);
         _depthCapture = _probe.CreateTexture(captureDesc);
         _occlusionCapture = _probe.CreateTexture(captureDesc);
+        _normalRoughnessCapture = _probe.CreateTexture(captureDesc);
+        _velocityCapture = _probe.CreateTexture(captureDesc);
         var material = BlockMaterialImages.Create(new RgbaImage(2, 2, _albedoPixels), null, null);
         _textures = GpuBlockTextures.Upload(device, BlockTextureArrayBuilder.Build([new(_material, material)]));
+        _staticMeshUploader = new StaticMeshUploader(device);
         Context = RenderContextBuilder.Build(
             view: Matrix4x4.CreateLookAt(_cameraPosition, Vector3.Zero, Vector3.UnitY),
             projection: ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), (float)Width / Height, 0.1f),
@@ -89,7 +111,7 @@ public sealed class GtaoScene : IDisposable
             pointLights: [],
             isUnderwater: false,
             time: 0.0f,
-            settings: new GraphicsSettings(),
+            settings: new GraphicsSettings { UseNormalMap = false },
             atmosphereRayleigh: 1.0f,
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
@@ -98,7 +120,7 @@ public sealed class GtaoScene : IDisposable
     }
 
     /// <summary>
-    /// The frame's render context with the fixed camera and the default SSAO radius and intensity.
+    /// The frame's render context with the fixed camera, the default SSAO radius and intensity, and the normal map off.
     /// </summary>
     public RenderContext Context { get; }
 
@@ -108,28 +130,54 @@ public sealed class GtaoScene : IDisposable
     public bool CutOutBlock { get; set; }
 
     /// <summary>
-    /// Uploads the ground and the block, renders the depth prepass and GTAO in one frame, and reads both textures back.
+    /// Whether the chunks read their roughness from the specular map.
+    /// </summary>
+    public bool UseSpecularMap { get; set; } = true;
+
+    /// <summary>
+    /// The previous frame's view-projection the velocity is measured against, or null for the current one.
+    /// </summary>
+    public Matrix4x4? PreviousViewProjection { get; set; }
+
+    /// <summary>
+    /// Adds a 1 by 1 opaque static mesh quad facing +Z, centered on a world position, to every later render.
+    /// </summary>
+    public void AddStaticQuad(Vector3 center) => _staticQuadCenters.Add(center);
+
+    /// <summary>
+    /// Uploads the ground, the block, and the static quads, renders the depth prepass and GTAO in one frame, and reads every target back.
     /// </summary>
     /// <param name="frameIndex">The frame counter that rotates the sample pattern.</param>
     public GtaoFrame Render(int frameIndex)
     {
+        var context = Context with { Pbr = Context.Pbr with { UseSpecularMap = UseSpecularMap } };
         var commands = _device.BeginFrame();
         var graph = new RenderGraph();
         ChunkUpload[] uploads = [UploadGround(), UploadBlock()];
+        GpuStaticMesh[] staticMeshes = [.. _staticQuadCenters.Select(center => UploadStaticQuad(commands, center))];
         var buffers = ChunkUploadGraphPass.Add(graph, uploads);
-        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(Context, new FrameLighting(null, null, null, null, 0), FrameCamera.Create(Context.Camera, 0, false, null)));
-        var scene = new ScenePass(graph, _pipelines, frameConstants, Context);
-        var depth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw([.. uploads.Select(upload => upload.Mesh)], buffers, _textures.Materials.Albedo));
-        var occlusion = GtaoGraphPass.Add(scene, new GtaoDraw(depth, frameIndex));
-        AddCapture(depth, _depthCapture);
+        var frameCamera = FrameCamera.Create(context.Camera, 0, false, PreviousViewProjection);
+        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), frameCamera));
+        var scene = new ScenePass(graph, _pipelines, frameConstants, context);
+        var prepass = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw([.. uploads.Select(upload => upload.Mesh)], buffers, _textures.Materials, staticMeshes));
+        var occlusion = GtaoGraphPass.Add(scene, new GtaoDraw(prepass.Depth, prepass.NormalRoughness, frameIndex));
+        ProbeTexture[] captures = [_depthCapture, _occlusionCapture, _normalRoughnessCapture, _velocityCapture];
+        AddCapture(prepass.Depth, _depthCapture);
         AddCapture(occlusion, _occlusionCapture);
+        AddCapture(prepass.NormalRoughness, _normalRoughnessCapture);
+        AddCapture(prepass.Velocity, _velocityCapture);
         _executor.Execute(graph, commands);
         _device.EndFrame(commands);
 
-        _ = _depthCapture.TransitionTo(TextureState.CopySource);
-        _ = _occlusionCapture.TransitionTo(TextureState.CopySource);
         var region = new TextureRegion(0, 0, 0, Width, Height);
-        return new GtaoFrame(_probe.ReadTexture(_depthCapture, region), _probe.ReadTexture(_occlusionCapture, region));
+        var texels = captures
+            .Select(capture =>
+            {
+                _ = capture.TransitionTo(TextureState.CopySource);
+                return _probe.ReadTexture(capture, region);
+            })
+            .ToArray();
+        return new GtaoFrame(texels[0], texels[1], texels[2], texels[3]);
 
         void AddCapture(TextureRef source, ProbeTexture target)
         {
@@ -164,16 +212,28 @@ public sealed class GtaoScene : IDisposable
     /// <summary>
     /// Returns the reversed-Z depth of the point where the ray through a texel's center meets the ground plane.
     /// </summary>
-    public float CalculateGroundDepth((int X, int Y) texel)
+    public float CalculateGroundDepth((int X, int Y) texel) => CalculateDepth(FindRayHit(texel, _groundPlane));
+
+    /// <summary>
+    /// Returns the point where the ray through a texel's center meets a plane.
+    /// </summary>
+    public Vector3 FindRayHit((int X, int Y) texel, Plane plane)
     {
-        var viewProjection = Context.Camera.ViewProjection;
-        Matrix4x4.Invert(viewProjection, out var inverse);
+        Matrix4x4.Invert(Context.Camera.ViewProjection, out var inverse);
         var ndcX = (((texel.X + 0.5f) / Width) * 2.0f) - 1.0f;
         var ndcY = 1.0f - (((texel.Y + 0.5f) / Height) * 2.0f);
         var near = Unproject(inverse, new Vector3(ndcX, ndcY, 1.0f));
         var far = Unproject(inverse, new Vector3(ndcX, ndcY, 0.01f));
-        var ground = Vector3.Lerp(near, far, near.Y / (near.Y - far.Y));
-        var clip = Vector4.Transform(new Vector4(ground, 1.0f), viewProjection);
+        var nearDistance = Plane.DotCoordinate(plane, near);
+        return Vector3.Lerp(near, far, nearDistance / (nearDistance - Plane.DotCoordinate(plane, far)));
+    }
+
+    /// <summary>
+    /// Returns the reversed-Z depth of a world position.
+    /// </summary>
+    public float CalculateDepth(Vector3 world)
+    {
+        var clip = Vector4.Transform(new Vector4(world, 1.0f), Context.Camera.ViewProjection);
         return clip.Z / clip.W;
     }
 
@@ -186,6 +246,8 @@ public sealed class GtaoScene : IDisposable
         _pipelines.Dispose();
         _device.Release(_depthCapture.Handle);
         _device.Release(_occlusionCapture.Handle);
+        _device.Release(_normalRoughnessCapture.Handle);
+        _device.Release(_velocityCapture.Handle);
         _textures.Release();
         foreach (var mesh in _created)
         {
@@ -194,7 +256,21 @@ public sealed class GtaoScene : IDisposable
             _device.Release(mesh.Indices);
         }
 
+        foreach (var staticMesh in _createdStaticMeshes)
+        {
+            staticMesh.Release();
+        }
+
         _created.Clear();
+        _createdStaticMeshes.Clear();
+    }
+
+    private GpuStaticMesh UploadStaticQuad(ICommandList commands, Vector3 center)
+    {
+        var mesh = _staticMeshUploader.Upload(commands, _staticQuad);
+        mesh.Place(center);
+        _createdStaticMeshes.Add(mesh);
+        return mesh;
     }
 
     private static Vector3 Unproject(Matrix4x4 inverse, Vector3 ndc)
