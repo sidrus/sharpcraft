@@ -13,6 +13,7 @@ public static class FrameConstantsUpload
 {
     private const int ConstantBufferAlignment = 256;
     private const uint IblFlag = 1;
+    private const int MaxOccupancyLevels = 3;
 
     /// <summary>
     /// Writes the constants into a constant-buffer-aligned upload allocation.
@@ -84,6 +85,16 @@ public static class FrameConstantsUpload
             constants.ClusterLightsByteOffset = (uint)clusters.LightsByteOffset;
             constants.ClusterCountsIndex = clusters.Counts.Value;
             constants.ClusterIndicesIndex = clusters.Indices.Value;
+        }
+
+        if (lighting.Occupancy is { } occupancy && context.Effects.UseSkyVisibility)
+        {
+            var levels = occupancy.Levels;
+            constants.OccupancyIndex = occupancy.View.Value;
+            constants.OccupancyLevelCount = (uint)Math.Min(levels.Count, MaxOccupancyLevels);
+            constants.OccupancyLevel0 = levels.ElementAtOrDefault(0);
+            constants.OccupancyLevel1 = levels.ElementAtOrDefault(1);
+            constants.OccupancyLevel2 = levels.ElementAtOrDefault(2);
         }
 
         return constants;

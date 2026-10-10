@@ -107,6 +107,35 @@ public class FrameConstantsUploadTests
         (restored.Z / restored.W).Should().BeApproximately(world.Z, RoundTripTolerance);
     }
 
+    [Fact]
+    public void Create_WhenOccupancyIsSetAndSkyVisibilityIsOn_ShouldWriteTheViewAndEveryLevel()
+    {
+        var occupancy = CreateOccupancy();
+
+        var constants = CreateConstants(CreateSkyVisibilityContext(true), new FrameLighting(null, null, null, occupancy));
+
+        constants.OccupancyIndex.Should().Be(occupancy.View.Value);
+        constants.OccupancyLevelCount.Should().Be(3);
+        new[] { constants.OccupancyLevel0, constants.OccupancyLevel1, constants.OccupancyLevel2 }.Should().Equal(occupancy.Levels);
+    }
+
+    [Fact]
+    public void Create_WhenSkyVisibilityIsOff_ShouldClearTheOccupancyIndexAndLevelCount()
+    {
+        var constants = CreateConstants(CreateSkyVisibilityContext(false), new FrameLighting(null, null, null, CreateOccupancy()));
+
+        constants.OccupancyLevelCount.Should().Be(0);
+        constants.OccupancyIndex.Should().Be(0);
+    }
+
+    [Fact]
+    public void Create_WhenTheFrameHasNoOccupancy_ShouldClearTheOccupancyLevelCount()
+    {
+        var constants = CreateConstants(CreateSkyVisibilityContext(true), new FrameLighting(null, null, null));
+
+        constants.OccupancyLevelCount.Should().Be(0);
+    }
+
     private static FrameConstants CreateConstants(RenderContext context, FrameLighting lighting) =>
         FrameConstantsUpload.Create(context, lighting, context.Camera.ViewProjection);
 
@@ -141,6 +170,16 @@ public class FrameConstantsUploadTests
         var context = CreateContext(useIbl);
         return context with { Lighting = context.Lighting with { PreExposure = preExposure } };
     }
+
+    private RenderContext CreateSkyVisibilityContext(bool useSkyVisibility)
+    {
+        var context = CreateContext(_faker.Random.Bool());
+        return context with { Effects = context.Effects with { UseSkyVisibility = useSkyVisibility } };
+    }
+
+    private OccupancyLighting CreateOccupancy() => new(CreateIndex(), [CreateLevel(), CreateLevel(), CreateLevel()]);
+
+    private Vector4 CreateLevel() => new(_faker.Random.Int(-4096, 4096), _faker.Random.Int(-64, 256), _faker.Random.Int(-4096, 4096), _faker.Random.Int(0, 320));
 
     private IblMaps CreateIblMaps() => CreateIblMaps(_faker.Random.Float(1e-5f, 1.0f));
 

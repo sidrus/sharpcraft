@@ -33,4 +33,10 @@ struct FrameConstants
     uint ClusterCountsIndex;
     uint ClusterIndicesIndex;
     float IblExposureScale;
+    uint OccupancyIndex;
+    uint OccupancyLevelCount;
+    uint FrameIndex;
+    float4 OccupancyLevel0;
+    float4 OccupancyLevel1;
+    float4 OccupancyLevel2;
 };

@@ -163,4 +163,34 @@ public struct FrameConstants
     /// The frame's pre-exposure over the pre-exposure the IBL cubes were baked with, or 0 without IBL.
     /// </summary>
     public float IblExposureScale;
+
+    /// <summary>
+    /// The raw view over the occupancy clipmap.
+    /// </summary>
+    public uint OccupancyIndex;
+
+    /// <summary>
+    /// The number of clipmap levels, or 0 when the frame has no clipmap and the sky is fully visible.
+    /// </summary>
+    public uint OccupancyLevelCount;
+
+    /// <summary>
+    /// The scene frame counter that seeds the per-pixel ray rotation.
+    /// </summary>
+    public uint FrameIndex;
+
+    /// <summary>
+    /// Clipmap level 0's minimum corner in world blocks and the world Y above which it holds nothing.
+    /// </summary>
+    public Vector4 OccupancyLevel0;
+
+    /// <summary>
+    /// Clipmap level 1's minimum corner in world blocks and the world Y above which it holds nothing.
+    /// </summary>
+    public Vector4 OccupancyLevel1;
+
+    /// <summary>
+    /// Clipmap level 2's minimum corner in world blocks and the world Y above which it holds nothing.
+    /// </summary>
+    public Vector4 OccupancyLevel2;
 }
