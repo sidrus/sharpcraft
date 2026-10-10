@@ -112,7 +112,7 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 
 1. Set `ISwapchain.VSync` from `GraphicsSettings.VSync`.
 2. `BeginFrame`, then the pending avatar upload and `ImGuiRenderer.PrepareFrame`.
-3. `AcquireNextImage` and a barrier from `Present` to `RenderTarget`. `BackBufferTransitions` makes an image's first barrier start from `Undefined` with `Discard`, since a new swapchain image has no defined layout to keep.
+3. `AcquireNextImage` and a barrier from `Present` to `RenderTarget`. The barrier synchronizes after `BarrierSync.RenderTarget`, which falls inside the scope of Vulkan's image-acquired semaphore wait, so the layout transition waits for the presentation engine to release the image. `BackBufferTransitions` makes an image's first barrier start from `Undefined` with `Discard`, since a new swapchain image has no defined layout to keep.
 4. `BeginRendering` with a clear to the sky color `(0.53, 0.81, 0.92)`, the legacy clear color.
 5. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, `ImGui.Render`, and `ImGuiRenderer.Render`.
 6. `EndRendering`, a barrier from `RenderTarget` to `Present`, `EndFrame`, and `Present`.

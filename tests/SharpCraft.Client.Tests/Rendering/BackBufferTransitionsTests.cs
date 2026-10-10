@@ -49,7 +49,7 @@ public class BackBufferTransitionsTests
 
     private static TextureBarrier ExpectedBarrier(TextureHandle image, TextureLayout layoutBefore, bool discard) => new(
         image,
-        BarrierSync.None,
+        BarrierSync.RenderTarget,
         BarrierSync.RenderTarget,
         BarrierAccess.NoAccess,
         BarrierAccess.RenderTarget,

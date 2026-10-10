@@ -22,7 +22,7 @@ public sealed class BackBufferTransitions
 
         return new TextureBarrier(
             image,
-            BarrierSync.None,
+            BarrierSync.RenderTarget,
             BarrierSync.RenderTarget,
             BarrierAccess.NoAccess,
             BarrierAccess.RenderTarget,
