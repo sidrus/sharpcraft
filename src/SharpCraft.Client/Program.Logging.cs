@@ -64,6 +64,9 @@ internal static partial class ProgramLog
     [LoggerMessage(LogLevel.Information, "Entering game loop...")]
     public static partial void EnteringGameLoop(ILogger logger);
 
+    [LoggerMessage(LogLevel.Critical, "The game loop stopped on an unhandled exception")]
+    public static partial void GameLoopFailed(ILogger logger, Exception ex);
+
     [LoggerMessage(LogLevel.Information, "Shutting down...")]
     public static partial void ShuttingDown(ILogger logger);
 

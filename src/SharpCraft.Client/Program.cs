@@ -138,22 +138,32 @@ var windowOptions = WindowOptions.Default with
 };
 
 ProgramLog.CreatingWindow(logger);
-using var window = Window.Create(windowOptions);
+var window = Window.Create(windowOptions);
 window.Initialize();
 if (CreateRhiDevice(ToRendererRequest(rendererChoice), new SilkPresentationSurface(window)) is not { } device)
 {
+    window.Dispose();
     SteamClient.Shutdown();
     return;
 }
 
 var session = new GameSession(window, world, sdk, modLoader);
-using var game = new Game(session, new RhiGameRenderer(session, device), scene);
+using (var game = new Game(session, new RhiGameRenderer(session, device), scene))
+{
+    ProgramLog.EnteringGameLoop(logger);
+    try
+    {
+        game.Run();
+    }
+    catch (Exception e)
+    {
+        ProgramLog.GameLoopFailed(logger, e);
+        throw;
+    }
+}
 
-// Game Loop
-ProgramLog.EnteringGameLoop(logger);
-game.Run();
+window.Dispose();
 
-// Cleanup
 ProgramLog.ShuttingDown(logger);
 SteamClient.Shutdown();
 ProgramLog.ShutdownComplete(logger);
