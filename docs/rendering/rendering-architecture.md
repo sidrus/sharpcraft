@@ -2460,6 +2460,23 @@ The top Decisions table holds the antialiasing choice and the history's lifetime
 | `CalculateOffset(frameIndex, width, height)` | Returns the NDC offset `((Halton(s, 2) - 0.5) * 2 / width, (Halton(s, 3) - 0.5) * 2 / height)` with `s = frameIndex % 8 + 1`. Frame 0 gives (0, -1 / (3 * height)), the sequence repeats every 8 frames, and every offset lies within half a pixel of the pixel center. |
 | `Apply(projection, offset)` | Returns the projection with `offset.X` subtracted from `M31` and `offset.Y` from `M32`, which shifts clip x and y by the offset times w. |
 
+### Render resolution
+
+`GraphicsSettings.RenderScale` is the fraction of the output resolution the scene renders at before temporal upsampling. It defaults to 1, and the Graphics Settings HUD edits it with a "Render scale" slider from 0.5 to 1 in the Pipeline Features panel. `RenderContextBuilder` copies it into `EffectSettings.RenderScale`, which also defaults to 1.
+
+`RenderResolution` in `SharpCraft.Engine.Rendering.Temporal` is pure.
+
+| Member | Behavior |
+|---|---|
+| `MinScale` | 0.5, the smallest render scale. |
+| `Calculate(outputWidth, outputHeight, renderScale)` | Clamps the scale to [`MinScale`, 1], treats NaN as 1, and returns each axis as `max(1, (int)MathF.Round(axis * scale))` in an `Extent2D`. |
+
+`RenderResolutionTests` cover `Calculate`.
+
+| Decision | Reason |
+|---|---|
+| `RenderScale` defaults to 1. | The scene renders at native resolution unless the player lowers the scale for speed. |
+
 ### TemporalHistory
 
 `TemporalHistory(IGpuDevice device)` in `SharpCraft.Engine.Rendering.Temporal` owns the two history textures for the renderer's lifetime.
@@ -2512,7 +2529,7 @@ The constants carry the inverse of the camera's `ViewProjection`, the previous v
 
 ### TAA tests
 
-`TemporalJitterTests` and `TemporalHistoryTests` in `tests/SharpCraft.Engine.Rendering.Tests/Temporal` need no GPU. The jitter tests check frame 0's offset of (0, -1 / (3 * height)), that frame `i + 8` repeats frame `i`, that one cycle gives eight distinct offsets within half a pixel of the center, and that a Faker view-space point in the frustum lands exactly the offset away in NDC under the jittered reversed-Z projection, within 1e-6. The history tests run on a substituted `IGpuDevice`. They check that the first `Prepare` creates two distinct textures with an `Empty` history, that `Advance` swaps them, records the view-projection, and sets `Resolved`, that `Invalidate` empties the history and keeps the textures, that `Prepare` at the same size keeps the textures and the history, that `Prepare` at a new size releases both textures, creates new ones, and empties the history, and that `CalculateHistoryScale` after an `Advance` at a Faker pre-exposure returns the ratio of a second Faker pre-exposure to it within 1e-6 relative, and returns 1 on an empty history and after `Invalidate`.
+`TemporalJitterTests`, `TemporalHistoryTests`, and `RenderResolutionTests` in `tests/SharpCraft.Engine.Rendering.Tests/Temporal` need no GPU. The render resolution tests check that a scale of 1 and a Faker scale above 1 or NaN return the Faker output size, that a Faker scale in [0.5, 1] returns the rounded products, that a Faker scale below 0.5 returns the half-scale result, and that a 1 by 1 output at 0.5 returns 1 by 1. The jitter tests check frame 0's offset of (0, -1 / (3 * height)), that frame `i + 8` repeats frame `i`, that one cycle gives eight distinct offsets within half a pixel of the center, and that a Faker view-space point in the frustum lands exactly the offset away in NDC under the jittered reversed-Z projection, within 1e-6. The history tests run on a substituted `IGpuDevice`. They check that the first `Prepare` creates two distinct textures with an `Empty` history, that `Advance` swaps them, records the view-projection, and sets `Resolved`, that `Invalidate` empties the history and keeps the textures, that `Prepare` at the same size keeps the textures and the history, that `Prepare` at a new size releases both textures, creates new ones, and empties the history, and that `CalculateHistoryScale` after an `Advance` at a Faker pre-exposure returns the ratio of a second Faker pre-exposure to it within 1e-6 relative, and returns 1 on an empty history and after `Invalidate`.
 
 `TemporalAaTests` in `RhiGpu` run on both backends through `TaaResolveRig`, which renders each frame between `BeginFrame` and `EndFrame` with its own graph and executor run. Each frame clears a depth with `ShaderResource` usage to 0, renders from a static camera with an identity view and a 90 degree reversed-Z infinite projection, sets `Lighting.PreExposure` to the rig's `PreExposure`, writes frame constants whose view-projection carries the rig's `Jitter` as `SceneRenderer` applies it, adds the resolve, and copies the resolved texture through `GraphProbe.hlsl`'s `PSSample` into an `Rgba32Float` target for readback.
 
