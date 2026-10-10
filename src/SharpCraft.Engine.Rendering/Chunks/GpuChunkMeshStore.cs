@@ -33,6 +33,11 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
     public int PendingMeshes => meshManager.ProcessingChunksCount + _meshed.Count;
 
     /// <summary>
+    /// The chunks whose completed meshes the latest <see cref="PrepareUploads"/> call took into the store, in the order it took them.
+    /// </summary>
+    public IReadOnlyList<IChunk> MeshedChunks { get; private set; } = [];
+
+    /// <summary>
     /// Releases the meshes of chunks that are no longer loaded and queues every dirty loaded chunk for meshing.
     /// </summary>
     /// <param name="loadedChunks">The world's loaded chunks.</param>
@@ -88,6 +93,7 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
             }
         }
 
+        MeshedChunks = _meshed.GetRange(0, count);
         _meshed.RemoveRange(0, count);
         return uploads;
     }

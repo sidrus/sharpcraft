@@ -172,6 +172,27 @@ public class GpuChunkMeshStoreTests(GpuDeviceFixture fixture)
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void MeshedChunks_WhenDirtyChunkMeshLandsAndNextCallTakesNone_ShouldListOnlyThatChunkThenNone(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var chunk = CreateDirtyChunk(CreateMesh());
+        using var store = new GpuChunkMeshStore(device, CreateMeshManager(chunk));
+
+        store.Update([chunk]);
+        UploadUntilMeshed(device, store);
+        var landed = store.MeshedChunks.ToList();
+        var commands = device.BeginFrame();
+        store.PrepareUploads();
+        device.EndFrame(commands);
+
+        landed.Should().Equal(chunk);
+        store.MeshedChunks.Should().BeEmpty();
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
     private static void MeshToCompletion(ChunkMeshManager meshManager, IChunk chunk)
     {
         meshManager.Enqueue(chunk);
