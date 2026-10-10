@@ -46,6 +46,15 @@ internal static partial class ProgramLog
     [LoggerMessage(LogLevel.Critical, "Invalid --scene argument")]
     public static partial void InvalidSceneArgument(ILogger logger, Exception ex);
 
+    [LoggerMessage(LogLevel.Critical, "Invalid --smoke-frames argument")]
+    public static partial void InvalidSmokeArgument(ILogger logger, Exception ex);
+
+    [LoggerMessage(LogLevel.Critical, "Smoke run failed after {renderedFrames} of {expectedFrames} frames with {validationErrors} GPU validation errors")]
+    public static partial void SmokeRunFailed(ILogger logger, int renderedFrames, int expectedFrames, int validationErrors);
+
+    [LoggerMessage(LogLevel.Information, "Smoke run passed with {renderedFrames} frames and no GPU validation errors")]
+    public static partial void SmokeRunPassed(ILogger logger, int renderedFrames);
+
     [LoggerMessage(LogLevel.Critical, "The {request} renderer cannot run on {platform}")]
     public static partial void RendererUnsupportedOnPlatform(ILogger logger, RendererRequest request, OSPlatform platform);
 

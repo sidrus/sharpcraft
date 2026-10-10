@@ -51,13 +51,19 @@ public sealed partial class Game : IDisposable
     private double _accumulator;
     private WorldStreamer? _worldStreamer;
     private readonly ScenePreset? _scene;
+    private readonly int? _smokeFrames;
 
     /// <summary>
     /// Creates the game over a session and its renderer, fixed to <paramref name="scene"/> when one is given.
     /// </summary>
-    public Game(GameSession session, RhiGameRenderer renderer, ScenePreset? scene)
+    /// <param name="session">The window, world, SDK and mods.</param>
+    /// <param name="renderer">The renderer that draws every frame.</param>
+    /// <param name="scene">The debug scene preset, or null for free play.</param>
+    /// <param name="smokeFrames">The number of frames to render before closing, or null to run until the player quits.</param>
+    public Game(GameSession session, RhiGameRenderer renderer, ScenePreset? scene, int? smokeFrames)
     {
         _scene = scene;
+        _smokeFrames = smokeFrames;
         _world = session.World;
         _sdk = session.Sdk;
         _modLoader = session.ModLoader;
@@ -158,6 +164,20 @@ public sealed partial class Game : IDisposable
         var hud = new HudContext(_playerController, _lightSystem, _sdk, _modLoader.LoadedMods, _diagnosticsManager);
 
         _renderer.Render(new GameFrame(_camera, alpha, deltaTime, hud));
+        RenderedFrames++;
+
+        if (RenderedFrames == _smokeFrames)
+        {
+            Exit();
+        }
+    }
+
+    /// <summary>
+    /// Gets the number of frames rendered since the game started.
+    /// </summary>
+    public int RenderedFrames
+    {
+        get; private set;
     }
 
     private void InitializeSystems()

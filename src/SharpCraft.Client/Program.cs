@@ -35,6 +35,7 @@ using var loggerFactory = LoggerFactory.Create(builder =>
 });
 
 var logger = loggerFactory.CreateLogger<Program>();
+Environment.ExitCode = 1;
 
 RendererChoice rendererChoice;
 try
@@ -55,6 +56,17 @@ try
 catch (ArgumentException e)
 {
     ProgramLog.InvalidSceneArgument(logger, e);
+    return;
+}
+
+int? smokeFrames;
+try
+{
+    smokeFrames = SmokeArguments.Parse(args);
+}
+catch (ArgumentException e)
+{
+    ProgramLog.InvalidSmokeArgument(logger, e);
     return;
 }
 
@@ -127,6 +139,16 @@ await world.GenerateAsync(32, scene?.Position ?? Vector3.Zero);
 ProgramLog.WorldGenerationComplete(logger);
 
 // Window & Game Initialization
+var rendererRequest = ToRendererRequest(rendererChoice);
+var platform = OperatingSystem.IsWindows() ? OSPlatform.Windows : OSPlatform.Linux;
+var candidates = RendererSelection.Resolve(rendererRequest, platform);
+if (candidates.Count == 0)
+{
+    ProgramLog.RendererUnsupportedOnPlatform(logger, rendererRequest, platform);
+    SteamClient.Shutdown();
+    return;
+}
+
 var windowOptions = WindowOptions.Default with
 {
     Size = new Vector2D<int>(1920, 1080),
@@ -134,13 +156,13 @@ var windowOptions = WindowOptions.Default with
     VSync = false,
     UpdatesPerSecond = 0.0,
     FramesPerSecond = 0.0,
-    API = GraphicsAPI.None
+    API = candidates.Contains(GpuBackend.Vulkan) ? GraphicsAPI.DefaultVulkan : GraphicsAPI.None
 };
 
 ProgramLog.CreatingWindow(logger);
 var window = Window.Create(windowOptions);
 window.Initialize();
-if (CreateRhiDevice(ToRendererRequest(rendererChoice), new SilkPresentationSurface(window)) is not { } device)
+if (CreateRhiDevice(rendererRequest, candidates, new SilkPresentationSurface(window)) is not { } device)
 {
     window.Dispose();
     SteamClient.Shutdown();
@@ -148,7 +170,8 @@ if (CreateRhiDevice(ToRendererRequest(rendererChoice), new SilkPresentationSurfa
 }
 
 var session = new GameSession(window, world, sdk, modLoader);
-using (var game = new Game(session, new RhiGameRenderer(session, device), scene))
+int renderedFrames;
+using (var game = new Game(session, new RhiGameRenderer(session, device), scene, smokeFrames))
 {
     ProgramLog.EnteringGameLoop(logger);
     try
@@ -160,12 +183,28 @@ using (var game = new Game(session, new RhiGameRenderer(session, device), scene)
         ProgramLog.GameLoopFailed(logger, e);
         throw;
     }
+
+    renderedFrames = game.RenderedFrames;
 }
 
 window.Dispose();
 
 ProgramLog.ShuttingDown(logger);
 SteamClient.Shutdown();
+
+var validationErrors = device.Diagnostics.ValidationErrorCount;
+if (smokeFrames is { } expectedFrames)
+{
+    if (renderedFrames != expectedFrames || validationErrors > 0)
+    {
+        ProgramLog.SmokeRunFailed(logger, renderedFrames, expectedFrames, validationErrors);
+        return;
+    }
+
+    ProgramLog.SmokeRunPassed(logger, renderedFrames);
+}
+
+Environment.ExitCode = 0;
 ProgramLog.ShutdownComplete(logger);
 
 static RendererRequest ToRendererRequest(RendererChoice choice) => choice switch
@@ -176,16 +215,8 @@ static RendererRequest ToRendererRequest(RendererChoice choice) => choice switch
     _ => throw new ArgumentOutOfRangeException(nameof(choice), choice, null)
 };
 
-IGpuDevice? CreateRhiDevice(RendererRequest request, IPresentationSurface surface)
+IGpuDevice? CreateRhiDevice(RendererRequest request, IReadOnlyList<GpuBackend> candidates, IPresentationSurface surface)
 {
-    var platform = OperatingSystem.IsWindows() ? OSPlatform.Windows : OSPlatform.Linux;
-    var candidates = RendererSelection.Resolve(request, platform);
-    if (candidates.Count == 0)
-    {
-        ProgramLog.RendererUnsupportedOnPlatform(logger, request, platform);
-        return null;
-    }
-
     var enableValidation = false;
 #if DEBUG
     enableValidation = true;

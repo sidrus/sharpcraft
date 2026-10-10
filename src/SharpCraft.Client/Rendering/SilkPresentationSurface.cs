@@ -6,7 +6,7 @@ using Silk.NET.Windowing;
 namespace SharpCraft.Client.Rendering;
 
 /// <summary>
-/// Presents to an initialized Silk.NET window created with <see cref="GraphicsAPI.None"/>.
+/// Presents to an initialized Silk.NET window created with <see cref="GraphicsAPI.None"/>, or with <see cref="GraphicsAPI.DefaultVulkan"/> when Vulkan may present to it.
 /// </summary>
 /// <param name="window">The initialized window.</param>
 public sealed unsafe class SilkPresentationSurface(IWindow window) : IPresentationSurface
