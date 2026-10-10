@@ -13,6 +13,55 @@
       "entryPoint": "PSMain",
       "stage": "Pixel",
       "defines": []
+    },
+    {
+      "name": "fullscreen_vs",
+      "source": "Passes/Fullscreen.hlsl",
+      "entryPoint": "VSMain",
+      "stage": "Vertex",
+      "defines": []
+    },
+    {
+      "name": "sky_ps",
+      "source": "Passes/Sky.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "sun_vs",
+      "source": "Passes/Sun.hlsl",
+      "entryPoint": "VSMain",
+      "stage": "Vertex",
+      "defines": []
+    },
+    {
+      "name": "sun_ps",
+      "source": "Passes/Sun.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "terrain_vs",
+      "source": "Passes/Terrain.hlsl",
+      "entryPoint": "VSMain",
+      "stage": "Vertex",
+      "defines": []
+    },
+    {
+      "name": "terrain_ps",
+      "source": "Passes/Terrain.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "output_ps",
+      "source": "Passes/Output.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
     }
   ]
 }
