@@ -1,0 +1,27 @@
+using AwesomeAssertions;
+using Bogus;
+using SharpCraft.Engine.Rendering.Graph;
+using SharpCraft.Engine.Rhi;
+
+namespace SharpCraft.Engine.Rendering.Tests.Graph;
+
+public class PassBuilderTests
+{
+    private static readonly Action<PassContext> _noop = _ => { };
+
+    private readonly Faker _faker = new();
+
+    [Fact]
+    public void WriteDepth_WhenReferenceNarrowsToMipAboveZero_ShouldThrowArgumentOutOfRange()
+    {
+        var graph = new RenderGraph();
+        var mip = _faker.Random.Int(1, 4);
+
+        var add = () => graph.AddPass(
+            _faker.Random.AlphaNumeric(12),
+            pass => pass.WriteDepth(pass.CreateTexture(_faker.Random.AlphaNumeric(12), GraphFakes.TextureDescs.Generate() with { MipLevels = mip + 1 }).Mip(mip), LoadOp.Clear),
+            _noop);
+
+        add.Should().Throw<ArgumentOutOfRangeException>();
+    }
+}
