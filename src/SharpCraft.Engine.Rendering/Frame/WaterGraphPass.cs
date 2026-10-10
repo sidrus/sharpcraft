@@ -5,39 +5,47 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Blends every frustum-visible water mesh into the scene color, with screen-space reflections of the opaque scene when enabled.
+/// Shades every frustum-visible water mesh over a snapshot of the opaque scene, and the water medium around a camera in water.
 /// </summary>
 public static class WaterGraphPass
 {
     private const uint SsrFlag = 1;
     private const uint AerialPerspectiveFlag = 2;
 
-    private static readonly GraphicsPipelineKey _pipeline = new("water_vs", "water_ps", Format.Rgba16Float, CullMode.None, BlendMode.AlphaBlend, null);
+    private static readonly GraphicsPipelineKey _pipeline = new("water_vs", "water_ps", Format.Rgba16Float, CullMode.None, BlendMode.Opaque, null, Format.R32Float);
 
     /// <summary>
-    /// Adds the opaque snapshot when screen-space reflections are enabled and then the "Water" pass, which tests the opaque
-    /// depth in its pixel shader and writes no depth. Adds nothing when no water mesh is in the frustum.
+    /// Adds the "Opaque snapshot" and then the "Water" pass when a water mesh is in the frustum. The water pass tests the opaque
+    /// depth in its pixel shader, writes no depth, and writes the camera-to-surface distance of every water texel to "Water distance".
+    /// With the camera in water it then adds the underwater medium.
     /// </summary>
     public static void Add(ScenePass scene, WaterDraw draw)
     {
         var context = scene.Context;
         var visible = ChunkVisibility.SelectVisible(draw.Meshes, context.Camera.ViewProjection);
-        if (visible.Count == 0)
+        TextureRef? waterDistance = visible.Count == 0 ? null : AddWater(scene, draw, visible);
+        if (context.IsUnderwater)
         {
-            return;
+            UnderwaterMediumGraphPass.Add(scene, new UnderwaterMediumDraw(draw.Targets, waterDistance));
         }
+    }
 
-        var useSsr = context.Effects.UseSsr;
-        TextureRef? snapshot = useSsr ? OpaqueSnapshotGraphPass.Add(scene, draw.Targets.Color) : null;
+    private static TextureRef AddWater(ScenePass scene, WaterDraw draw, IReadOnlyList<GpuChunkMesh> visible)
+    {
+        var context = scene.Context;
+        var snapshot = OpaqueSnapshotGraphPass.Add(scene, draw.Targets.Color, "Opaque snapshot");
+        var distanceDesc = new TextureDesc(context.Camera.ScreenWidth, context.Camera.ScreenHeight, 1, Format.R32Float, TextureUsage.RenderTarget | TextureUsage.ShaderResource);
         var constants = new WaterConstants
         {
             NormalStrength = context.Pbr.NormalStrength,
-            Flags = (useSsr ? SsrFlag : 0) | (draw.AerialPerspective is null ? 0 : AerialPerspectiveFlag)
+            Flags = (context.Effects.UseSsr ? SsrFlag : 0) | (draw.AerialPerspective is null ? 0 : AerialPerspectiveFlag)
         };
+        var waterDistance = default(TextureRef);
         scene.Graph.AddPass(
             "Water",
             pass =>
             {
+                waterDistance = pass.CreateTexture("Water distance", distanceDesc);
                 foreach (var upload in draw.Uploads)
                 {
                     pass.ReadBuffer(upload.Vertices, BarrierSync.VertexShading);
@@ -46,11 +54,7 @@ public static class WaterGraphPass
 
                 pass.ReadBuffer(draw.Clusters.CountsBuffer, BarrierSync.PixelShading);
                 pass.ReadBuffer(draw.Clusters.IndicesBuffer, BarrierSync.PixelShading);
-                if (snapshot is { } opaqueColor)
-                {
-                    pass.ReadTexture(opaqueColor);
-                }
-
+                pass.ReadTexture(snapshot);
                 pass.ReadTexture(draw.Targets.Depth);
                 if (draw.ShadowMap is { } shadowMap)
                 {
@@ -68,13 +72,14 @@ public static class WaterGraphPass
                 }
 
                 pass.WriteColor(draw.Targets.Color, LoadOp.Load);
+                pass.WriteColor(waterDistance, LoadOp.Clear);
             },
             passContext =>
             {
                 var commands = passContext.Commands;
                 var passConstants = constants with
                 {
-                    SceneColorIndex = snapshot is { } opaqueColor ? passContext.ResolveBindless(opaqueColor).Value : 0,
+                    SceneColorIndex = passContext.ResolveBindless(snapshot).Value,
                     SceneDepthIndex = passContext.ResolveBindless(draw.Targets.Depth).Value,
                     AerialPerspectiveIndex = draw.AerialPerspective is { } atlas ? passContext.ResolveBindless(atlas).Value : 0
                 };
@@ -87,5 +92,6 @@ public static class WaterGraphPass
                     commands.DrawIndexed(mesh.IndexCount, 1, 0, 0, 0);
                 }
             });
+        return waterDistance;
     }
 }

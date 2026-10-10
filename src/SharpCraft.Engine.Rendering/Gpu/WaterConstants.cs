@@ -20,7 +20,7 @@ public struct WaterConstants
     public uint VertexBufferIndex;
 
     /// <summary>
-    /// The heap index of the opaque scene color snapshot that screen-space reflections sample.
+    /// The heap index of the opaque scene color snapshot that the refraction and screen-space reflections sample.
     /// </summary>
     public uint SceneColorIndex;
 
@@ -35,7 +35,7 @@ public struct WaterConstants
     public float NormalStrength;
 
     /// <summary>
-    /// Enables screen-space reflections and the bed depth with bit 0, and aerial perspective with bit 1.
+    /// Enables screen-space reflections with bit 0 and aerial perspective with bit 1.
     /// </summary>
     public uint Flags;
 
