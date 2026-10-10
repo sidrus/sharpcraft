@@ -3,10 +3,14 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Tests.Graph;
 
 /// <summary>
-/// A command list that records nothing, because NSubstitute cannot proxy the span parameters of <see cref="ICommandList.Barrier"/>.
+/// A command list that records only its rendering scopes, because NSubstitute cannot proxy the span parameters of <see cref="ICommandList.Barrier"/>.
 /// </summary>
-internal sealed class NullCommandList : ICommandList
+internal sealed class RecordingCommandList : ICommandList
 {
+    private readonly List<RenderingDesc> _renderings = [];
+
+    public IReadOnlyList<RenderingDesc> Renderings => _renderings;
+
     public ulong FrameNumber => 0;
 
     public void Barrier(ReadOnlySpan<GlobalBarrier> global, ReadOnlySpan<BufferBarrier> buffers, ReadOnlySpan<TextureBarrier> textures)
@@ -15,6 +19,7 @@ internal sealed class NullCommandList : ICommandList
 
     public void BeginRendering(RenderingDesc rendering)
     {
+        _renderings.Add(rendering);
     }
 
     public void EndRendering()

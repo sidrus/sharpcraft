@@ -434,21 +434,12 @@ public sealed partial class D3D12Device : IGpuDevice
             renderTargetView = index;
         }
 
-        BindlessIndex? depthStencilView = null;
-        if (desc.Usage.HasFlag(TextureUsage.DepthStencil))
-        {
-            var index = _depthStencilHeap.Allocate();
-            var view = new DepthStencilViewDescription
-            {
-                Format = D3D12Formats.ToDepthStencilView(desc.Format),
-                ViewDimension = DepthStencilViewDimension.Texture2D,
-                Texture2D = new Texture2DDepthStencilView { MipSlice = 0 }
-            };
-            _native.Device.CreateDepthStencilView(resource, view, _depthStencilHeap.GetCpuHandle(index));
-            depthStencilView = index;
-        }
-
-        return _resources.Add(new D3D12Texture(resource, desc, renderTargetView, depthStencilView));
+        var depthStencilViews = desc.Usage.HasFlag(TextureUsage.DepthStencil)
+            ? new D3D12DepthStencilViews(
+                CreateDepthStencilView(resource, desc.Format, DepthStencilViewFlags.None),
+                CreateDepthStencilView(resource, desc.Format, DepthStencilViewFlags.ReadOnlyDepth))
+            : null;
+        return _resources.Add(new D3D12Texture(resource, desc, renderTargetView, depthStencilViews));
     }
 
     /// <summary>
@@ -574,11 +565,26 @@ public sealed partial class D3D12Device : IGpuDevice
             _renderTargetHeap.Free(view);
         }
 
-        if (texture.DepthStencilView is { } depthView)
+        if (texture.DepthStencilViews is { } depthViews)
         {
-            _depthStencilHeap.Free(depthView);
+            _depthStencilHeap.Free(depthViews.Writable);
+            _depthStencilHeap.Free(depthViews.ReadOnly);
         }
 
         _resources.Destroy(texture.Resource);
+    }
+
+    private BindlessIndex CreateDepthStencilView(ID3D12Resource resource, Format format, DepthStencilViewFlags flags)
+    {
+        var index = _depthStencilHeap.Allocate();
+        var view = new DepthStencilViewDescription
+        {
+            Format = D3D12Formats.ToDepthStencilView(format),
+            ViewDimension = DepthStencilViewDimension.Texture2D,
+            Flags = flags,
+            Texture2D = new Texture2DDepthStencilView { MipSlice = 0 }
+        };
+        _native.Device.CreateDepthStencilView(resource, view, _depthStencilHeap.GetCpuHandle(index));
+        return index;
     }
 }
