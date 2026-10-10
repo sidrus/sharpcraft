@@ -5,8 +5,8 @@ using RhiTextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 namespace SharpCraft.Engine.Rendering.IBL;
 
 /// <summary>
-/// Owns the image-based lighting textures and records their compute bake: the sky captured into an environment cube,
-/// its mips, the diffuse irradiance cube, the GGX-prefiltered specular cube, and the DFG lookup table.
+/// Owns the image-based lighting textures and records the compute bake that captures the sky into an environment cube,
+/// builds its mips, and convolves the diffuse irradiance cube, the GGX-prefiltered specular cube, and the DFG lookup table.
 /// </summary>
 public sealed class EnvironmentLighting : IDisposable
 {
@@ -92,6 +92,7 @@ public sealed class EnvironmentLighting : IDisposable
     private readonly BindlessIndex[] _prefilterMipWrites;
     private readonly BindlessIndex _dfgWrite;
     private bool _dfgBaked;
+    private bool _baked;
 
     /// <summary>
     /// Creates the four textures and every view the bake and the shading passes use.
@@ -132,11 +133,6 @@ public sealed class EnvironmentLighting : IDisposable
     public BindlessIndex Dfg { get; }
 
     /// <summary>
-    /// Whether a full bake has been recorded, so the three views hold lighting.
-    /// </summary>
-    public bool IsReady { get; private set; }
-
-    /// <summary>
     /// Records the DFG bake on the first call, and the sky capture, environment mips, irradiance, and prefilter whenever the sun has moved about 1 degree since the last bake.
     /// Records nothing otherwise. Every texture ends in the shader-resource layout, readable by pixel and compute shaders.
     /// Call outside a rendering scope, between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
@@ -149,13 +145,13 @@ public sealed class EnvironmentLighting : IDisposable
             _dfgBaked = true;
         }
 
-        if (!_schedule.ShouldBake(inputs.ToSun))
+        if (_schedule.FindBakeDirection(inputs.ToSun) is null)
         {
             return;
         }
 
         commands.BeginEvent("IBL bake");
-        var toWrite = IsReady ? _readToWrite : _undefinedToWrite;
+        var toWrite = _baked ? _readToWrite : _undefinedToWrite;
         commands.Barrier(
             [],
             [],
@@ -177,7 +173,7 @@ public sealed class EnvironmentLighting : IDisposable
                 _writeToRead with { Texture = _prefilterCube, Range = _prefilterRange }
             ]);
         commands.EndEvent();
-        IsReady = true;
+        _baked = true;
     }
 
     /// <summary>

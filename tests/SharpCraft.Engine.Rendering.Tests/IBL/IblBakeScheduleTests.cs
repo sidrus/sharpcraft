@@ -13,78 +13,81 @@ public class IblBakeScheduleTests
     private readonly Faker _faker = new();
 
     [Fact]
-    public void ShouldBake_WhenCalledForTheFirstTime_ShouldReturnTrue()
+    public void FindBakeDirection_WhenCalledForTheFirstTime_ShouldReturnTheNormalizedSunDirection()
     {
         var schedule = new IblBakeSchedule();
+        var toSun = CreateDirection() * _faker.Random.Float(0.5f, 4.0f);
 
-        var bake = schedule.ShouldBake(CreateDirection());
+        var direction = schedule.FindBakeDirection(toSun);
 
-        bake.Should().BeTrue();
+        direction.Should().Be(Vector3.Normalize(toSun));
     }
 
     [Fact]
-    public void ShouldBake_WhenTheSunHasNotMoved_ShouldReturnFalse()
-    {
-        var schedule = new IblBakeSchedule();
-        var toSun = CreateDirection();
-        schedule.ShouldBake(toSun);
-
-        var bake = schedule.ShouldBake(toSun * _faker.Random.Float(0.5f, 4.0f));
-
-        bake.Should().BeFalse();
-    }
-
-    [Fact]
-    public void ShouldBake_WhenTheSunMovedLessThanOneDegree_ShouldReturnFalse()
+    public void FindBakeDirection_WhenTheSunHasNotMoved_ShouldReturnNull()
     {
         var schedule = new IblBakeSchedule();
         var toSun = CreateDirection();
-        schedule.ShouldBake(toSun);
+        schedule.FindBakeDirection(toSun);
 
-        var bake = schedule.ShouldBake(Rotate(toSun, _faker.Random.Float(0.0f, BelowThresholdDegrees)));
+        var direction = schedule.FindBakeDirection(toSun * _faker.Random.Float(0.5f, 4.0f));
 
-        bake.Should().BeFalse();
+        direction.Should().BeNull();
     }
 
     [Fact]
-    public void ShouldBake_WhenTheSunMovedMoreThanOneDegree_ShouldReturnTrue()
+    public void FindBakeDirection_WhenTheSunMovedLessThanOneDegree_ShouldReturnNull()
     {
         var schedule = new IblBakeSchedule();
         var toSun = CreateDirection();
-        schedule.ShouldBake(toSun);
+        schedule.FindBakeDirection(toSun);
 
-        var bake = schedule.ShouldBake(Rotate(toSun, _faker.Random.Float(AboveThresholdDegrees, 180.0f)));
+        var direction = schedule.FindBakeDirection(Rotate(toSun, _faker.Random.Float(0.0f, BelowThresholdDegrees)));
 
-        bake.Should().BeTrue();
+        direction.Should().BeNull();
     }
 
     [Fact]
-    public void ShouldBake_WhenSmallMovesAddUpToMoreThanOneDegree_ShouldReturnTrue()
+    public void FindBakeDirection_WhenTheSunMovedMoreThanOneDegree_ShouldReturnTheNewDirection()
     {
         var schedule = new IblBakeSchedule();
         var toSun = CreateDirection();
-        var axis = CreatePerpendicular(toSun);
-        schedule.ShouldBake(toSun);
-        schedule.ShouldBake(Rotate(toSun, axis, BelowThresholdDegrees));
+        schedule.FindBakeDirection(toSun);
+        var moved = Rotate(toSun, _faker.Random.Float(AboveThresholdDegrees, 180.0f));
 
-        var bake = schedule.ShouldBake(Rotate(toSun, axis, 2.0f * BelowThresholdDegrees));
+        var direction = schedule.FindBakeDirection(moved);
 
-        bake.Should().BeTrue();
+        direction.Should().Be(Vector3.Normalize(moved));
     }
 
     [Fact]
-    public void ShouldBake_AfterABake_ShouldMeasureFromTheBakedDirection()
+    public void FindBakeDirection_WhenSmallMovesAddUpToMoreThanOneDegree_ShouldReturnTheNewDirection()
     {
         var schedule = new IblBakeSchedule();
         var toSun = CreateDirection();
         var axis = CreatePerpendicular(toSun);
-        schedule.ShouldBake(toSun);
+        schedule.FindBakeDirection(toSun);
+        schedule.FindBakeDirection(Rotate(toSun, axis, BelowThresholdDegrees));
+        var moved = Rotate(toSun, axis, 2.0f * BelowThresholdDegrees);
+
+        var direction = schedule.FindBakeDirection(moved);
+
+        direction.Should().Be(Vector3.Normalize(moved));
+    }
+
+    [Fact]
+    public void FindBakeDirection_AfterABake_ShouldMeasureFromTheBakedDirection()
+    {
+        var schedule = new IblBakeSchedule();
+        var toSun = CreateDirection();
+        var axis = CreatePerpendicular(toSun);
+        schedule.FindBakeDirection(toSun);
         var baked = Rotate(toSun, axis, AboveThresholdDegrees);
-        schedule.ShouldBake(baked);
+        schedule.FindBakeDirection(baked);
 
-        var bake = schedule.ShouldBake(Rotate(baked, axis, BelowThresholdDegrees));
+        var direction = schedule.FindBakeDirection(Rotate(baked, axis, BelowThresholdDegrees));
 
-        bake.Should().BeFalse();
+        direction.Should().BeNull();
     }
 
     private Vector3 CreateDirection() =>

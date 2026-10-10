@@ -53,7 +53,6 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
         Record(device, lighting, inputs);
         var repeated = reader.Read(lighting.Irradiance, IrradianceSize);
 
-        lighting.IsReady.Should().BeTrue();
         repeated.SelectMany(face => face).ToList().ShouldBeApproximately(baked.SelectMany(face => face).ToList(), RepeatTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
