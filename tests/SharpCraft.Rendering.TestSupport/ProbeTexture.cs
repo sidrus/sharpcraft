@@ -25,7 +25,7 @@ public sealed class ProbeTexture(TextureHandle handle, TextureDesc desc)
     public TextureState State { get; private set; } = TextureState.Undefined;
 
     /// <summary>
-    /// Returns the barrier over every mip from the current state into <paramref name="after"/> and records the new state.
+    /// Returns the barrier over every mip and layer from the current state into <paramref name="after"/> and records the new state.
     /// </summary>
     /// <param name="after">The state the texture moves into.</param>
     /// <returns>The barrier, which discards the contents when the texture was undefined.</returns>
@@ -41,7 +41,7 @@ public sealed class ProbeTexture(TextureHandle handle, TextureDesc desc)
             after.Access,
             before.Layout,
             after.Layout,
-            new SubresourceRange(0, Desc.MipLevels),
+            new SubresourceRange(0, Desc.MipLevels, 0, Desc.ArrayLayers),
             before.Layout == TextureLayout.Undefined);
     }
 }
