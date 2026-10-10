@@ -40,6 +40,7 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Sun shadows | A frame casts sun shadows only when it has a sun whose illuminance is above 0. Otherwise it adds no shadow pass and its frame constants carry `CascadeCount` 0. | Without sunlight the shadowed term is 0 everywhere, so the four cascade passes would draw every chunk for no visible change. |
 | Cluster light lists | Each cluster owns a fixed slot of 100 indices at `cluster * 100` beside one count per cluster, filled by one compute pass that computes the cluster's view-space AABB inline. | Fixed slots need no atomic counter, reset pass, or per-cluster offset, and the inline AABB needs no buffer to store, schedule, or invalidate on resize. A shading pass finds a cluster's lights from its index alone, and the AABB costs a few multiplies and two `pow` calls. |
 | Frame lights | The frame's point lights live in the upload ring and are read through `UploadAllocation.RawView` as a `ByteAddressBuffer`. | They change every frame, so a persistent buffer would only add a copy. |
+| Point lights | A point light is authored in lumens, and its intensity is `flux / (4 * pi)` candela. Its falloff is inverse-square with a smooth window, `saturate(1 - (d / range)^4)^2 / max(d^2, 0.01^2)`, which reaches 0 at the range where the cluster cull sphere ends. `RenderContextBuilder` applies the pre-exposure to the flux. | Lumens put point lights in one physical unit system with the sun's lux and the camera exposure, so a torch and daylight meter against each other without a tuning scale. |
 | IBL ownership | `EnvironmentLighting` owns the IBL textures outside the render graph and records its own barriers into the command list, as `TextureUploader` does. After every bake the textures rest in `ShaderResource` for pixel and compute shading. | The bake runs only when the sun has moved, and one queue orders it after the previous frames' reads, so it needs no graph layer tracking. Later frames read the maps through their bindless indices with no barrier. |
 | DFG table format | The DFG lookup table is `Rgba16Float` with the scale in red and the bias in green. | `Format` needs no two-channel member for one table. |
 | Water depth | The water pass binds no depth attachment. It reads the scene depth as a texture and its pixel shader discards a fragment whose `SV_Position.z` is at most the opaque depth. | The pass samples the opaque depth for SSR and the bed depth, and one pass cannot sample a texture it also binds as its depth attachment. Under reversed-Z the discard is a `Greater` depth test with depth writes off. |
@@ -921,7 +922,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 12 | `VertexBufferIndex` | `uint` |
 | 16 | `TextureIndex` | `uint` |
 
-`PointLight`, 44 bytes, one light in the frame's light list, packed at a 44-byte stride. `Attenuation` holds the constant, linear, and quadratic coefficients.
+`PointLight`, 32 bytes, one light in the frame's light list, packed at a 32-byte stride. `Intensity` is the pre-exposed luminous intensity in candela, and `Range` is the distance in meters where the falloff reaches 0.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -929,7 +930,6 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 12 | `Range` | `float` |
 | 16 | `Color` | `float3` |
 | 28 | `Intensity` | `float` |
-| 32 | `Attenuation` | `float3` |
 
 `ClusterCullConstants`, 92 bytes, the constant buffer of `cluster_cull_cs` at `b1`, written into a 256-byte-aligned upload allocation.
 
@@ -1600,7 +1600,7 @@ The scene test classes in `RhiGpu` run on both backends.
 
 | Case | Proves | Tolerance |
 |---|---|---|
-| Point light | With repeatable frames, a white light at a Faker position 0.3 above the ground, with four times the sun's illuminance, a range of 2, and attenuation (1, 0, 1), raises the mean display luminance of the texels within 2 pixels of the ground under it more than 1.5 times, and leaves every scene color texel more than 40 pixels away unchanged. The far texels compare scene color, because the light raises the metered average, which lowers the exposure of the whole display. | 1e-3 per channel for the far texels |
+| Point light | With repeatable frames, a white light at a Faker position 0.3 above the ground, with a flux of `4 * pi * 4 * E_sun * 0.3^2` so the ground under it receives four times the sun's illuminance, and a range of 2, raises the mean display luminance of the texels within 2 pixels of the ground under it more than 1.5 times, and leaves every scene color texel more than 40 pixels away unchanged. The far texels compare scene color, because the light raises the metered average, which lowers the exposure of the whole display. | 1e-3 per channel for the far texels |
 | IBL | With `UseIbl` on, the mean scene luminance on two pillar faces that face away from the sun, so only the ambient lights them, differs by more than 5% from the fallback ambient, and every scene color texel is finite. | 5% |
 | Static mesh | With repeatable frames, a 1 by 1 quad with a white 1 by 1 texture sampled at v = 1, placed at a Faker position on the ground, displays brighter at its center than every texel of the lower half of the frame without it, and the graph declares the same passes with and without it. | none |
 
@@ -1717,8 +1717,8 @@ The light list holds `PointLight` records and the cull reads `ClusterCullConstan
 | `ClusterIndex(pixel, viewZ, screenSize)` | `ClusterGrid.FindClusterIndex`, with `SV_Position.xy` as the pixel. |
 | `ClusterBounds(index, tanHalfFov, out minimum, out maximum)` | `ClusterGrid.CalculateBounds`. |
 | `SphereIntersectsAabb(center, radius, minimum, maximum)` | The test `ClusterLightAssignment` uses. |
-| `LoadPointLight(lightsIndex, byteOffset, lightIndex)` | `ByteAddressBuffer.Load<PointLight>` at `byteOffset + lightIndex * 44`. |
-| `PointLightRadiance(light, worldPosition, out toLight)` | Sets `toLight` to the normalized direction to the light. Returns 0 beyond `Range`, and otherwise `Color * Intensity / (constant + linear * d + quadratic * d * d)`. |
+| `LoadPointLight(lightsIndex, byteOffset, lightIndex)` | `ByteAddressBuffer.Load<PointLight>` at `byteOffset + lightIndex * 32`. |
+| `PointLightRadiance(light, worldPosition, out toLight)` | Sets `toLight` to the normalized direction to the light. Returns `Color * Intensity * saturate(1 - (d / Range)^4)^2 / max(d * d, 0.01^2)`, which is 0 at and beyond `Range`. `PointLightFalloff.Calculate(distance, range)` is the same falloff on the CPU. |
 
 `cluster_cull_cs` runs `[numthreads(64, 1, 1)]` with one thread per cluster and returns past `ClusterCount`. Each thread computes its cluster's bounds, transforms every light's center into view space with `View`, tests the sphere, writes up to 100 indices into its slot through the index buffer's `RWByteAddressBuffer`, and stores its count at `cluster * 4` in the count buffer.
 
@@ -1730,7 +1730,7 @@ A shading pass loops over a cluster by loading the count from the count buffer's
 
 `AddPass(graph, LightClusterFrame(View, Projection, Lights))` runs between `BeginFrame` and `EndFrame`.
 
-1. It writes the first 256 `PointLightData` as `PointLight` records into one 16-byte-aligned upload allocation, at least one record long so the offset is valid with zero lights. `Attenuation` is `(Constant, Linear, Quadratic)`.
+1. It writes the first 256 `PointLightData` as `PointLight` records into one 16-byte-aligned upload allocation, at least one record long so the offset is valid with zero lights. `Intensity` is `Photometry.PointLightIntensity(LuminousFlux)`.
 2. It writes `ClusterCullConstants` into a 256-byte-aligned upload allocation, with `TanHalfFov` from the projection and the UAV indices of both buffers.
 3. It imports both buffers with `BufferAccess(PixelShading, ShaderResource)` as the initial and final state.
 4. It adds the compute pass `Light clusters`, which declares `WriteBuffer` on both, sets the `cluster_cull_cs` pipeline through `ComputePipelineKey`, binds the constants with `SetConstantBuffer`, and dispatches 54 groups.
