@@ -50,6 +50,20 @@
       "defines": []
     },
     {
+      "name": "aerial_perspective_lut_ps",
+      "source": "Passes/AerialPerspectiveLut.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "aerial_perspective_ps",
+      "source": "Passes/AerialPerspective.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
       "name": "sun_vs",
       "source": "Passes/Sun.hlsl",
       "entryPoint": "VSMain",
