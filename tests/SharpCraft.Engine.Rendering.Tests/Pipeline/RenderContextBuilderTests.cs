@@ -1,5 +1,6 @@
 using System.Numerics;
 using AwesomeAssertions;
+using Bogus;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Sdk.UI;
@@ -80,14 +81,16 @@ public class RenderContextBuilderTests
     }
 
     [Fact]
-    public void Build_WhenPointLightsArePresent_ShouldPreExposeTheirIntensity()
+    public void Build_WhenPointLightsArePresent_ShouldPreExposeTheirLuminousFlux()
     {
-        var lights = new[] { new PointLightData(Vector3.Zero, Vector3.One, Intensity: 1600.0f) };
+        var faker = new Faker();
+        var flux = faker.Random.Float(50.0f, 1600.0f);
+        var lights = new[] { new PointLightData(Vector3.Zero, Vector3.One, flux, faker.Random.Float(1.0f, 20.0f)) };
 
         var context = Build(NoonSun(), lights);
 
-        context.Lighting.PointLights?[0].Intensity.Should()
-            .BeApproximately(1600.0f * context.Lighting.PreExposure, 1e-4f);
+        context.Lighting.PointLights?[0].LuminousFlux.Should()
+            .BeApproximately(flux * context.Lighting.PreExposure, 1e-4f);
     }
 
     [Fact]

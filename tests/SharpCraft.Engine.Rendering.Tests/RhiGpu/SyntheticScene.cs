@@ -79,7 +79,7 @@ public sealed class SyntheticScene : IDisposable
     private static readonly BlockBox _caveShell = new((2, 1, -4), (14, 6, 4));
     private static readonly Vector3 _caveCameraPosition = new(4.0f, 3.0f, 0.5f);
     private static readonly Vector3 _caveCameraTarget = new(13.0f, 2.0f, 0.5f);
-    private static readonly PointLightData _caveTorch = new(new Vector3(8.5f, 1.55f, 0.5f), new Vector3(1.0f, 0.55f, 0.2f), 3.0f, 1.0f, 0.18f, 0.10f);
+    private static readonly PointLightData _caveTorch = new(new Vector3(8.5f, 1.55f, 0.5f), new Vector3(1.0f, 0.55f, 0.2f), 100.0f, 12.0f);
     private static readonly BlockBox _pool = new((-4, 1, -16), (20, 4, 12));
     private static readonly Vector3 _underwaterCameraPosition = new(8.0f, 3.0f, -12.0f);
     private static readonly Vector3 _underwaterCameraTarget = new(8.0f, 2.0f, 0.0f);

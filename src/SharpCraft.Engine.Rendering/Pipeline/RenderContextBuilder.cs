@@ -40,7 +40,7 @@ public static class RenderContextBuilder
         var preExposedSun = sun with { IlluminanceLux = sun.IlluminanceLux * preExposure };
         var preExposedLights = Array.ConvertAll(
             cappedLights,
-            light => light with { Intensity = light.Intensity * preExposure });
+            light => light with { LuminousFlux = light.LuminousFlux * preExposure });
 
         return new RenderContext(
             Camera: new CameraData(view, projection, cameraPosition, screenWidth, screenHeight),

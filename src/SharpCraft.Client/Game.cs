@@ -376,10 +376,8 @@ public sealed partial class Game : IDisposable
         _lightSystem.AddPointLight(new PointLightData(
             Position: basePos + new Vector3(0f, 0.55f, 0f), // at the flame
             Color: new Vector3(1.0f, 0.55f, 0.2f),
-            Intensity: 3.0f,
-            Constant: 1.0f,
-            Linear: 0.18f,
-            Quadratic: 0.10f));
+            LuminousFlux: 100.0f,
+            Range: 12.0f));
 
         LogTorchPlaced(basePos.X, basePos.Y, basePos.Z, _torchCount);
     }
