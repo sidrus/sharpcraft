@@ -1,6 +1,9 @@
 #include "Common/Bindless.hlsli"
 #include "Common/Samplers.hlsli"
 #include "Common/Lighting.hlsli"
+#include "Common/Shadows.hlsli"
+#include "Common/Clusters.hlsli"
+#include "Common/Ibl.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/TerrainConstants.hlsli"
 
@@ -17,6 +20,9 @@ static const uint MaterialMetallicMap = 4;
 static const uint MaterialRoughnessMap = 8;
 
 static const float DefaultRoughness = 0.7;
+static const float ShadowNormalOffsetPerSplit = 0.0016;
+static const uint LightingFlagIbl = 1;
+static const uint ClusterIndexStride = 4;
 
 struct TerrainVaryings
 {
@@ -67,6 +73,70 @@ float3 AmbientFallback(float3 albedo, float ao)
     float skyFactor = smoothstep(-0.15, 0.4, skyDir.y);
     float3 twilight = lerp(float3(1.0, 0.5, 0.2), float3(0.4, 0.6, 1.0), smoothstep(0.0, 0.3, skyDir.y));
     return twilight * skyFactor * 0.15 * albedo * ao;
+}
+
+float4x4 CascadeShadowMatrix(uint layer)
+{
+    switch (layer)
+    {
+        case 0:
+            return g_Frame.ShadowMatrix0;
+        case 1:
+            return g_Frame.ShadowMatrix1;
+        case 2:
+            return g_Frame.ShadowMatrix2;
+        default:
+            return g_Frame.ShadowMatrix3;
+    }
+}
+
+float SunShadow(float3 worldPosition, float3 n, float3 l)
+{
+    uint cascadeCount = min(g_Frame.CascadeCount, 4u);
+    float viewDistance = length(worldPosition - g_Frame.CameraPosition);
+    uint layer = cascadeCount - 1;
+    for (uint i = 0; i < cascadeCount; i++)
+    {
+        if (viewDistance < g_Frame.CascadeSplits[i])
+        {
+            layer = i;
+            break;
+        }
+    }
+
+    float3 shadowPosition = worldPosition + n * (g_Frame.CascadeSplits[layer] * ShadowNormalOffsetPerSplit);
+    float4 lightSpacePosition = mul(float4(shadowPosition, 1.0), CascadeShadowMatrix(layer));
+    Texture2DArray<float> shadowMap = ResourceDescriptorHeap[g_Frame.ShadowMapIndex];
+    return CalcShadowCsm(
+        shadowMap,
+        lightSpacePosition,
+        layer,
+        n,
+        l,
+        g_Frame.PenumbraScales[layer],
+        g_Frame.DepthRanges[layer],
+        g_Frame.ShadowMapTexelSize);
+}
+
+float3 ClusteredPointLights(float4 position, float3 worldPosition, float3 v, float3 n, float3 f0, float3 albedo, float metallic, float roughness)
+{
+    float viewZ = mul(float4(worldPosition, 1.0), g_Frame.View).z;
+    uint cluster = ClusterIndex(position.xy, viewZ, g_Frame.ScreenSize);
+    ByteAddressBuffer counts = ResourceDescriptorHeap[g_Frame.ClusterCountsIndex];
+    ByteAddressBuffer indices = ResourceDescriptorHeap[g_Frame.ClusterIndicesIndex];
+    uint count = counts.Load(cluster * ClusterIndexStride);
+
+    float3 lo = float3(0.0, 0.0, 0.0);
+    for (uint i = 0; i < count; i++)
+    {
+        uint lightIndex = indices.Load((cluster * ClusterMaxLightsPerCluster + i) * ClusterIndexStride);
+        PointLight light = LoadPointLight(g_Frame.ClusterLightsIndex, g_Frame.ClusterLightsByteOffset, lightIndex);
+        float3 toLight;
+        float3 radiance = PointLightRadiance(light, worldPosition, toLight);
+        lo += CalcPbrLighting(toLight, v, n, f0, albedo, metallic, roughness, radiance);
+    }
+
+    return lo;
 }
 
 float4 PSMain(TerrainVaryings input) : SV_Target
@@ -121,10 +191,37 @@ float4 PSMain(TerrainVaryings input) : SV_Target
     if (length(sunRadiance) > 0.0)
     {
         float3 l = normalize(-g_Frame.SunDirection);
-        lo += CalcPbrLighting(l, v, n, f0, albedo, metallic, roughness, sunRadiance);
+        float shadow = 0.0;
+        if (g_Frame.CascadeCount > 0)
+        {
+            shadow = SunShadow(input.WorldPosition, n, l);
+        }
+
+        lo += (1.0 - shadow) * CalcPbrLighting(l, v, n, f0, albedo, metallic, roughness, sunRadiance);
     }
 
-    float3 ambient = AmbientFallback(albedo, ao);
+    lo += ClusteredPointLights(input.Position, input.WorldPosition, v, n, f0, albedo, metallic, roughness);
+
+    float3 ambient;
+    if ((g_Frame.LightingFlags & LightingFlagIbl) != 0)
+    {
+        ambient = EvaluateIbl(
+            n,
+            input.Normal,
+            v,
+            albedo,
+            metallic,
+            roughness,
+            ao,
+            g_Frame.IrradianceIndex,
+            g_Frame.PrefilterIndex,
+            g_Frame.DfgIndex,
+            g_Frame.PrefilterMaxMip);
+    }
+    else
+    {
+        ambient = AmbientFallback(albedo, ao);
+    }
 
     return float4(ambient + lo, 1.0);
 }
