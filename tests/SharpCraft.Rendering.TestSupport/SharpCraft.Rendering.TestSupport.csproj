@@ -7,18 +7,33 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Direct3D.WARP" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Microsoft.Direct3D.WARP" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Stride.Dependencies.Lavapipe" ExcludeAssets="all" GeneratePathProperty="true" />
+    <PackageReference Include="xunit.extensibility.execution" />
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="$(PkgMicrosoft_Direct3D_WARP)\build\native\bin\x64\d3d10warp.dll">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="$(PkgStride_Dependencies_Lavapipe)\runtimes\win-x64\native\*">
       <Link>runtimes\win-x64\native\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="$(PkgStride_Dependencies_Lavapipe)\runtimes\linux-x64\native\*">
       <Link>runtimes\linux-x64\native\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Remove="Shaders\**" />
+    <None Include="Shaders\**\*.hlsl;Shaders\**\*.hlsli">
+      <Link>ProbeShaders\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\..\src\SharpCraft.Engine.Rendering\Assets\Shaders\**\*.hlsl;..\..\src\SharpCraft.Engine.Rendering\Assets\Shaders\**\*.hlsli">
+      <Link>RenderingShaders\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

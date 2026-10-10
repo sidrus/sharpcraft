@@ -33,5 +33,10 @@ public enum Format
     /// <summary>
     /// Four 32-bit float channels.
     /// </summary>
-    Rgba32Float
+    Rgba32Float,
+
+    /// <summary>
+    /// One 32-bit float depth channel, sampled through the comparison sampler.
+    /// </summary>
+    D32Float
 }

@@ -27,6 +27,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\SharpCraft.Engine.Rhi\SharpCraft.Engine.Rhi.csproj" />
     <ProjectReference Include="..\..\src\SharpCraft.Engine.Rhi.D3D12\SharpCraft.Engine.Rhi.D3D12.csproj" />
     <ProjectReference Include="..\..\src\SharpCraft.Engine.Rhi.Vulkan\SharpCraft.Engine.Rhi.Vulkan.csproj" />

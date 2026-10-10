@@ -114,9 +114,9 @@ internal static class VulkanBarriers
     };
 
     /// <summary>
-    /// Returns the image memory barrier for an RHI texture barrier over a native color image.
+    /// Returns the image memory barrier for an RHI texture barrier over a native texture.
     /// </summary>
-    public static VkImageMemoryBarrier2 ToVk(TextureBarrier barrier, VkImage image) => new()
+    public static VkImageMemoryBarrier2 ToVk(TextureBarrier barrier, VulkanTexture texture) => new()
     {
         srcStageMask = ToVk(barrier.SyncBefore),
         dstStageMask = ToVk(barrier.SyncAfter),
@@ -126,7 +126,7 @@ internal static class VulkanBarriers
         newLayout = ToVk(barrier.LayoutAfter),
         srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        image = image,
-        subresourceRange = new VkImageSubresourceRange(VkImageAspectFlags.Color, (uint)barrier.Range.FirstMip, (uint)barrier.Range.MipCount, 0, 1)
+        image = texture.Image,
+        subresourceRange = new VkImageSubresourceRange(VulkanFormats.ToAspect(texture.Format), (uint)barrier.Range.FirstMip, (uint)barrier.Range.MipCount, 0, 1)
     };
 }

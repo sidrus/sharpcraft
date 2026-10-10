@@ -334,6 +334,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
             throw new InvalidOperationException("EndFrame takes the command list of the open frame.");
         }
 
+        MakeWritesHostVisible(frame.Commands.Handle);
         ThrowOnFailure(_api.vkEndCommandBuffer(frame.Commands.Handle));
         var signalValue = _submittedValue + 1;
         var commandInfo = new VkCommandBufferSubmitInfo { commandBuffer = frame.Commands.Handle };
@@ -779,10 +780,23 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
             image = image,
             viewType = VkImageViewType.Image2D,
             format = VulkanFormats.ToVk(view.Format),
-            subresourceRange = new VkImageSubresourceRange(VkImageAspectFlags.Color, (uint)view.MostDetailedMip, (uint)view.MipCount, 0, 1)
+            subresourceRange = new VkImageSubresourceRange(VulkanFormats.ToAspect(view.Format), (uint)view.MostDetailedMip, (uint)view.MipCount, 0, 1)
         };
         _api.vkCreateImageView(&viewInfo, null, out var imageView).Check();
         return imageView;
+    }
+
+    private void MakeWritesHostVisible(VkCommandBuffer commands)
+    {
+        var barrier = new VkMemoryBarrier2
+        {
+            srcStageMask = VkPipelineStageFlags2.AllCommands,
+            srcAccessMask = VkAccessFlags2.MemoryWrite,
+            dstStageMask = VkPipelineStageFlags2.Host,
+            dstAccessMask = VkAccessFlags2.HostRead
+        };
+        var dependency = new VkDependencyInfo { memoryBarrierCount = 1, pMemoryBarriers = &barrier };
+        _api.vkCmdPipelineBarrier2(commands, &dependency);
     }
 
     private void WaitForTimeline(ulong value)
