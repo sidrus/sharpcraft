@@ -8,11 +8,19 @@
     <Project Path="src/SharpCraft.Client/SharpCraft.Client.csproj" />
     <Project Path="src/SharpCraft.CoreMods/SharpCraft.CoreMods.csproj" />
     <Project Path="src/SharpCraft.Engine.Rendering/SharpCraft.Engine.Rendering.csproj" />
+    <Project Path="src/SharpCraft.Engine.Rhi/SharpCraft.Engine.Rhi.csproj" />
+    <Project Path="src/SharpCraft.Engine.Rhi.D3D12/SharpCraft.Engine.Rhi.D3D12.csproj" />
+    <Project Path="src/SharpCraft.Engine.Rhi.Vulkan/SharpCraft.Engine.Rhi.Vulkan.csproj" />
     <Project Path="src/SharpCraft.Engine/SharpCraft.Engine.csproj" />
     <Project Path="src/SharpCraft.Sdk/SharpCraft.Sdk.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/SharpCraft.ShaderCompiler/SharpCraft.ShaderCompiler.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SharpCraft.Engine.Rendering.Tests/SharpCraft.Engine.Rendering.Tests.csproj" />
+    <Project Path="tests/SharpCraft.Engine.Rhi.Tests/SharpCraft.Engine.Rhi.Tests.csproj" />
+    <Project Path="tests/SharpCraft.Rendering.TestSupport/SharpCraft.Rendering.TestSupport.csproj" />
     <Project Path="tests/SharpCraft.Engine.Tests/SharpCraft.Engine.Tests.csproj" />
     <Project Path="tests/SharpCraft.Sdk.Tests/SharpCraft.Sdk.Tests.csproj" />
     <Project Path="tests/SharpCraft.Client.Tests/SharpCraft.Client.Tests.csproj" />
