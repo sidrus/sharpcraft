@@ -115,6 +115,7 @@ public sealed class SyntheticScene : IDisposable
     private readonly ShadowMap _shadowMap;
     private readonly TemporalHistory _history;
     private readonly HistogramExposure _exposure;
+    private readonly ChunkOccupancyStore _occupancyStore = new(NullLogger<ChunkOccupancyStore>.Instance);
     private readonly SkyVisibilityClipmap _skyVisibility;
     private readonly SceneRenderer _renderer;
     private readonly List<GpuStaticMesh> _staticMeshes = [];
@@ -165,7 +166,7 @@ public sealed class SyntheticScene : IDisposable
         _shadowMap = new ShadowMap(device);
         _history = new TemporalHistory(device);
         _exposure = new HistogramExposure(device, _pipelines);
-        _skyVisibility = new SkyVisibilityClipmap(device, NullLogger<ChunkOccupancyStore>.Instance);
+        _skyVisibility = new SkyVisibilityClipmap(device, _occupancyStore);
         _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap, _history, _exposure, _skyVisibility);
         _executor = new RenderGraphExecutor(device);
         _target = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba8Unorm, TextureUsage.RenderTarget | TextureUsage.CopySource));
@@ -365,7 +366,7 @@ public sealed class SyntheticScene : IDisposable
             var frame = RenderFrame();
             var idle = Chunks.PendingMeshes == 0
                 && World.GetLoadedChunks().All(chunk => !chunk.IsDirty)
-                && _skyVisibility.PendingChunks == 0
+                && _occupancyStore.PendingCount == 0
                 && !_stagedOccupancy
                 && HasSettledPreExposure();
             if (idle && settled)

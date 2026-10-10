@@ -1,5 +1,4 @@
 using System.Numerics;
-using Microsoft.Extensions.Logging;
 using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rhi;
@@ -19,17 +18,12 @@ public sealed class SkyVisibilityClipmap : IDisposable
     /// Creates the clipmap buffer on <paramref name="device"/>.
     /// </summary>
     /// <param name="device">The device the clipmap buffer lives on.</param>
-    /// <param name="logger">Logs occupancy builds that throw.</param>
-    public SkyVisibilityClipmap(IGpuDevice device, ILogger<ChunkOccupancyStore> logger)
+    /// <param name="store">Builds the meshed chunks' occupancies.</param>
+    public SkyVisibilityClipmap(IGpuDevice device, ChunkOccupancyStore store)
     {
-        _store = new ChunkOccupancyStore(logger);
+        _store = store;
         _gpu = new GpuOccupancyClipmap(device);
     }
-
-    /// <summary>
-    /// The occupancy builds not yet finished.
-    /// </summary>
-    public int PendingChunks => _store.PendingCount;
 
     /// <summary>
     /// Queues occupancy builds for <paramref name="meshedChunks"/>, applies the finished builds, drops the chunks not in

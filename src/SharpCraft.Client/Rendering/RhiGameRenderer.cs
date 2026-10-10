@@ -113,7 +113,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         _meshManager = meshManager;
         var chunks = new GpuChunkMeshStore(device, meshManager);
         _chunks = chunks;
-        var skyVisibility = new SkyVisibilityClipmap(device, sdk.LoggerFactory.CreateLogger<ChunkOccupancyStore>());
+        var skyVisibility = new SkyVisibilityClipmap(device, new ChunkOccupancyStore(sdk.LoggerFactory.CreateLogger<ChunkOccupancyStore>()));
         _skyVisibility = skyVisibility;
         var clusters = new LightClusters(device, pipelines);
         _clusters = clusters;
