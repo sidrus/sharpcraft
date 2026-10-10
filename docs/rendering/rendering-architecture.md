@@ -1621,7 +1621,7 @@ The scene test classes in `RhiGpu` run on both backends.
 | Case | Proves | Tolerance |
 |---|---|---|
 | Emission | At the night preset's sun elevation of -60 degrees, which has no sunlight, a block at (6, 1, -6) with a white albedo and a specular alpha of 254 raises the mean scene color channel within 1.5 pixels of its -Z face's center, over the same block with alpha 255 rendered in its place, by `1000 * DaylightModel.PreExposure` at that elevation. | 5% |
-| Parallax | A wall of five blocks from (6, 1, -6) to (10, 1, -6), whose material has a checker albedo of a dark and a bright Faker color in 4-texel cells and a height of 1 in its left half and 255 in its right half, changes the mean absolute scene color channel within 1.5 pixels of each -Z face's center between `UseParallax` off and on by more than 10% of the wall's mean channel. The measured change is 47%. | 10% |
+| Parallax | A wall of five blocks from (6, 1, -6) to (10, 1, -6), whose material has a checker albedo of a dark and a bright Faker color in 4-texel cells and a height of 1 in its left half and 255 in its right half, changes the mean absolute scene color channel within 1.5 pixels of each -Z face's center between `UseParallax` off and on by more than 10% of the wall's mean channel. The measured change is 41% to 48% on hardware devices and on WARP and lavapipe. | 10% |
 | Flat parallax | The same wall with a height of 255 everywhere has the same scene color in every texel with `UseParallax` off and on. | 1e-3 per channel |
 
 ### Static meshes
