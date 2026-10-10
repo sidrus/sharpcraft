@@ -312,7 +312,7 @@ public class WaterPassTests
         TextureRef? aerialPerspective = scene.AerialPerspective is null
             ? null
             : AerialPerspectiveGraphPass.Add(scenePass, new AerialPerspectiveDraw(targets, AtmosphereLutGraphPass.Add(scenePass)));
-        WaterGraphPass.Add(scenePass, new WaterDraw(targets, [.. water.Select(upload => upload.Mesh)], uploads, clusterViews, null, aerialPerspective));
+        WaterGraphPass.Add(scenePass, new WaterDraw(targets, [.. water.Select(upload => upload.Mesh)], uploads, clusterViews, null, aerialPerspective, null));
         executor.Execute(graph, commands);
         device.EndFrame(commands);
         _ = target.TransitionTo(TextureState.CopySource);

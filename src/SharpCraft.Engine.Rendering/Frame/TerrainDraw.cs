@@ -25,4 +25,4 @@ public sealed record TerrainDraw(
     TextureRef? ShadowMap,
     IReadOnlyList<GpuStaticMesh> StaticMeshes,
     TextureRef? AmbientOcclusion,
-    BufferRef? Occupancy = null);
+    BufferRef? Occupancy);

@@ -26,7 +26,7 @@ public class WaterGraphPassTests
         var scene = new ScenePass(graph, pipelines, default, CreateContext());
         var targets = new SceneTargets(new TextureRef(0, TextureRef.AllMips, TextureRef.AllLayers), new TextureRef(1, TextureRef.AllMips, TextureRef.AllLayers));
 
-        WaterGraphPass.Add(scene, new WaterDraw(targets, [], [], default, null, null));
+        WaterGraphPass.Add(scene, new WaterDraw(targets, [], [], default, null, null, null));
 
         graph.Describe().Passes.Should().BeEmpty();
     }
@@ -41,7 +41,7 @@ public class WaterGraphPassTests
         var targets = new SceneTargets(new TextureRef(0, TextureRef.AllMips, TextureRef.AllLayers), new TextureRef(1, TextureRef.AllMips, TextureRef.AllLayers));
         var behind = new GpuChunkMesh(default, default, default, 6, new Vector3(-8.0f, -128.0f, _faker.Random.Float(20.0f, 200.0f)));
 
-        WaterGraphPass.Add(scene, new WaterDraw(targets, [behind], [], default, null, null));
+        WaterGraphPass.Add(scene, new WaterDraw(targets, [behind], [], default, null, null, null));
 
         graph.Describe().Passes.Should().BeEmpty();
     }

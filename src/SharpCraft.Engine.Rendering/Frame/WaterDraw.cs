@@ -20,4 +20,4 @@ public sealed record WaterDraw(
     ClusterLightViews Clusters,
     TextureRef? ShadowMap,
     TextureRef? AerialPerspective,
-    BufferRef? Occupancy = null);
+    BufferRef? Occupancy);
