@@ -61,8 +61,8 @@ public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper outp
         var unlit = CaptureBlock(scene, _unlit);
 
         var face = SelectTexels(SyntheticScene.ProjectToPixel(new Vector3(WallFirstX + 0.5f, BlockY + 0.5f, BlockZ)));
-        var raise = CalculateMeanChannel(emitting, face) - CalculateMeanChannel(unlit, face);
-        var expected = BlockEmissionLuminance * DaylightModel.PreExposure(float.DegreesToRadians(NightElevationDegrees));
+        var raise = CalculateMeanChannel(emitting.SceneColor, face) - (CalculateMeanChannel(unlit.SceneColor, face) * emitting.PreExposure / unlit.PreExposure);
+        var expected = BlockEmissionLuminance * emitting.PreExposure;
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Emission raises the face by {raise:G6}, expected {expected:G6}."));
         raise.Should().BeApproximately(expected, expected * EmissionTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
@@ -125,12 +125,12 @@ public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper outp
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
-    private static Vector4[] CaptureBlock(SyntheticScene scene, ResourceLocation block)
+    private static SyntheticFrame CaptureBlock(SyntheticScene scene, ResourceLocation block)
     {
         scene.World.SetBlock(WallFirstX, BlockY, BlockZ, block);
         scene.World.GetOrCreateChunk(new(0, -1)).MarkDirty();
         scene.RenderUntilMeshed();
-        return scene.CaptureFrame().SceneColor;
+        return scene.CaptureFrame();
     }
 
     private static void BuildWall(SyntheticScene scene, ResourceLocation block)

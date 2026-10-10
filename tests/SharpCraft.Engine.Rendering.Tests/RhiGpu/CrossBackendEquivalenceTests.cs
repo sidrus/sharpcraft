@@ -157,7 +157,6 @@ public class CrossBackendEquivalenceTests(GpuDeviceFixture fixture, ITestOutputH
         scene.MakeFramesRepeatable();
         scene.RenderUntilMeshed();
         var frame = scene.CaptureFrame();
-        var preExposure = DaylightModel.PreExposure(float.DegreesToRadians(scene.SunElevationDegrees));
-        return new PresetImage(frame.Display, [.. frame.SceneColor.Select(texel => texel / preExposure)]);
+        return new PresetImage(frame.Display, [.. frame.SceneColor.Select(texel => texel / frame.PreExposure)]);
     }
 }
