@@ -79,8 +79,9 @@ public sealed class SceneRenderer(
 
         var targets = SkyGraphPass.Add(scene, atmosphereLuts);
         TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion));
+        var aerialPerspective = AerialPerspectiveGraphPass.Add(scene, new AerialPerspectiveDraw(targets, atmosphereLuts));
         SunGraphPass.Add(scene, targets);
-        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef));
+        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef, aerialPerspective));
         if (postProcessing.VolumetricEnabled && postProcessing.VolumetricIntensity > 0.0f)
         {
             VolumetricGraphPass.Add(
