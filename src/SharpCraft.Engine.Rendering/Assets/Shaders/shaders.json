@@ -153,6 +153,76 @@
       "entryPoint": "PSMain",
       "stage": "Pixel",
       "defines": []
+    },
+    {
+      "name": "gtao_ps",
+      "source": "Passes/Gtao.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "volumetric_march_ps",
+      "source": "Passes/VolumetricMarch.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "volumetric_composite_ps",
+      "source": "Passes/VolumetricComposite.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "taa_resolve_ps",
+      "source": "Passes/TaaResolve.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "exposure_histogram_cs",
+      "source": "Passes/ExposureHistogram.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "exposure_average_cs",
+      "source": "Passes/ExposureAverage.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "log_luminance_ps",
+      "source": "Passes/LogLuminance.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "log_luminance_downsample_ps",
+      "source": "Passes/LogLuminance.hlsl",
+      "entryPoint": "PSDownsample",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "bloom_down_ps",
+      "source": "Passes/BloomDown.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "bloom_up_ps",
+      "source": "Passes/BloomUp.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
     }
   ]
 }

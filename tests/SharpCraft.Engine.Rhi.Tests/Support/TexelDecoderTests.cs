@@ -45,6 +45,16 @@ public class TexelDecoderTests
     }
 
     [Fact]
+    public void Decode_WhenTheFormatIsR16Float_ShouldReturnTheHalfValueInRedWithOpaqueAlpha()
+    {
+        var value = (Half)_faker.Random.Float(-100f, 100f);
+
+        var decoded = TexelDecoder.Decode(BitConverter.GetBytes(value), Format.R16Float);
+
+        decoded.Should().Be(new Vector4((float)value, 0f, 0f, 1f));
+    }
+
+    [Fact]
     public void Decode_WhenTheFormatIsRgba32Float_ShouldReturnTheFloatValues()
     {
         var channels = Enumerable.Range(0, 4)

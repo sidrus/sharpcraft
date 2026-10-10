@@ -26,6 +26,7 @@ public sealed partial class D3D12Device : IGpuDevice
     private const float ReversedZClearDepth = 0f;
 
     private static readonly BlendDescription _alphaBlend = new(Blend.SourceAlpha, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha);
+    private static readonly BlendDescription _transmittance = new(Blend.One, Blend.SourceAlpha, Blend.One, Blend.SourceAlpha);
     private static readonly RasterizerDescription _cullBack = RasterizerDescription.CullNone with { CullMode = NativeCullMode.Back };
     private static readonly InfoQueueFilter _ignoredMessages = new()
     {
@@ -190,7 +191,7 @@ public sealed partial class D3D12Device : IGpuDevice
             RootSignature = _rootSignature,
             VertexShader = desc.Vertex.Code,
             PixelShader = desc.Pixel.Code,
-            BlendState = desc.Blend == BlendMode.AlphaBlend ? _alphaBlend : BlendDescription.Opaque,
+            BlendState = DescribeBlend(desc.Blend),
             SampleMask = uint.MaxValue,
             RasterizerState = DescribeRasterizer(desc),
             DepthStencilState = DescribeDepthStencil(desc.Depth),
@@ -461,6 +462,14 @@ public sealed partial class D3D12Device : IGpuDevice
 
     private static bool IsDeviceLoss(Result result) =>
         result == DxgiResultCode.DeviceRemoved || result == DxgiResultCode.DeviceReset || result == DxgiResultCode.DeviceHung;
+
+    private static BlendDescription DescribeBlend(BlendMode blend) => blend switch
+    {
+        BlendMode.Opaque => BlendDescription.Opaque,
+        BlendMode.AlphaBlend => _alphaBlend,
+        BlendMode.Transmittance => _transmittance,
+        _ => throw new ArgumentOutOfRangeException(nameof(blend), blend, null)
+    };
 
     private static RasterizerDescription DescribeRasterizer(GraphicsPipelineDesc desc)
     {

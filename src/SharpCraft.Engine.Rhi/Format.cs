@@ -31,6 +31,11 @@ public enum Format
     Rgba16Float,
 
     /// <summary>
+    /// One 16-bit float channel.
+    /// </summary>
+    R16Float,
+
+    /// <summary>
     /// Four 32-bit float channels.
     /// </summary>
     Rgba32Float,
