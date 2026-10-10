@@ -16,6 +16,9 @@ namespace SharpCraft.Engine.Rhi.D3D12;
 /// <param name="resources">The device's resources, which handles resolve against.</param>
 internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12ResourceTable resources) : ICommandList
 {
+    private const int TickSize = sizeof(ulong);
+
+    private D3D12FrameTimestamps? _timestamps;
     private bool _computeBound;
 
     /// <summary>
@@ -23,13 +26,33 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
     /// </summary>
     public ID3D12GraphicsCommandList7 Native { get; } = list;
 
+    /// <inheritdoc />
+    public ulong FrameNumber => Timestamps.FrameNumber;
+
+    private D3D12FrameTimestamps Timestamps =>
+        _timestamps ?? throw new InvalidOperationException("The command list has not been opened for a frame.");
+
     /// <summary>
-    /// Reopens the list on a frame's allocator with no pipeline bound.
+    /// Reopens the list on a frame's allocator with no pipeline bound, writing timestamps into the frame slot's queries.
     /// </summary>
-    public void Reset(ID3D12CommandAllocator allocator)
+    public void Reset(ID3D12CommandAllocator allocator, D3D12FrameTimestamps timestamps)
     {
         Native.Reset(allocator);
+        _timestamps = timestamps;
         _computeBound = false;
+    }
+
+    /// <summary>
+    /// Resolves every written timestamp into the frame slot's readback buffer at its slot's offset.
+    /// </summary>
+    public void ResolveTimestamps()
+    {
+        var timestamps = Timestamps;
+        var readback = resources.Get(timestamps.Readback).Resource;
+        foreach (var run in timestamps.Writes.FindRuns())
+        {
+            Native.ResolveQueryData(timestamps.Heap, QueryType.Timestamp, (uint)run.First, (uint)run.Count, readback, (ulong)(run.First * TickSize));
+        }
     }
 
     /// <inheritdoc />
@@ -201,6 +224,14 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
 
     /// <inheritdoc />
     public void EndEvent() => Native.EndEvent();
+
+    /// <inheritdoc />
+    public void WriteTimestamp(int index)
+    {
+        var timestamps = Timestamps;
+        timestamps.Writes.Add(index);
+        Native.EndQuery(timestamps.Heap, QueryType.Timestamp, (uint)index);
+    }
 
     private static PlacedSubresourceFootPrint CreateFootprint(Format format, TextureRegion region) => new()
     {

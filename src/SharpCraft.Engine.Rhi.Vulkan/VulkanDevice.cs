@@ -37,6 +37,8 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     private readonly VkDevice _device;
     private readonly VkDeviceApi _api;
     private readonly uint _queueFamily;
+    private readonly int _timestampValidBits;
+    private readonly ulong[] _timestampValues = new ulong[TimestampQueries.Capacity];
     private readonly VkQueue _queue;
     private readonly VmaAllocator _allocator;
     private readonly VulkanBindingModel _bindingModel;
@@ -64,6 +66,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
             _surface = options.Surface is null ? VkSurfaceKHR.Null : new VkSurfaceKHR(options.Surface.CreateVulkanSurface(_instance.Handle));
             _adapter = SelectAdapter(options.Adapter);
             _queueFamily = _adapter.FindQueueFamily(_surface) ?? throw new GpuDeviceUnavailableException(GpuDeviceUnavailableReason.MissingCapabilities, ["graphics and compute queue"]);
+            _timestampValidBits = _adapter.GetTimestampValidBits(_queueFamily);
             _device = CreateLogicalDevice();
             _api = GetApi(_instance, _device);
             _api.vkGetDeviceQueue(_queueFamily, 0, out _queue);
@@ -101,6 +104,9 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
 
     /// <inheritdoc />
     public GpuDiagnostics Diagnostics { get; } = new();
+
+    /// <inheritdoc />
+    public GpuTimestamps CompletedTimestamps { get; private set; } = new(0, new ulong[TimestampQueries.Capacity]);
 
     /// <summary>
     /// Whether <c>VK_EXT_debug_utils</c> names objects and labels command buffers.
@@ -331,9 +337,12 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         ThrowOnFailure(_api.vkResetCommandPool(frame.Pool, VkCommandPoolResetFlags.None));
         _uploadRing.BeginFrame(signalValue, completedValue);
         RetireReleases(completedValue);
+        PublishTimestamps(frame.Commands.Timestamps);
+        frame.Commands.Timestamps.FrameNumber = signalValue;
 
         var beginInfo = new VkCommandBufferBeginInfo { flags = VkCommandBufferUsageFlags.OneTimeSubmit };
         ThrowOnFailure(_api.vkBeginCommandBuffer(frame.Commands.Handle, &beginInfo));
+        frame.Commands.ResetTimestamps();
         _bindingModel.Bind(frame.Commands.Handle, 0);
         _frameOpen = true;
         return frame.Commands;
@@ -708,8 +717,42 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         for (var slot = 0; slot < FramesInFlight; slot++)
         {
             var pool = CreateCommandPool();
-            _frames.Add(new VulkanFrame(pool, new VulkanCommandList(this, AllocateCommandBuffer(pool))));
+            var timestamps = new VulkanFrameTimestamps(CreateTimestampPool(slot));
+            _frames.Add(new VulkanFrame(pool, new VulkanCommandList(this, AllocateCommandBuffer(pool), timestamps)));
         }
+    }
+
+    private VkQueryPool CreateTimestampPool(int slot)
+    {
+        var poolInfo = new VkQueryPoolCreateInfo { queryType = VkQueryType.Timestamp, queryCount = TimestampQueries.Capacity };
+        ThrowOnFailure(_api.vkCreateQueryPool(&poolInfo, null, out var pool));
+        NameObject(new VkDebugUtilsObjectNameInfoEXT { objectType = VkObjectType.QueryPool, objectHandle = pool.Handle }, $"Frame {slot} timestamp queries");
+        return pool;
+    }
+
+    private void PublishTimestamps(VulkanFrameTimestamps timestamps)
+    {
+        if (timestamps.FrameNumber != 0)
+        {
+            fixed (ulong* values = _timestampValues)
+            {
+                foreach (var run in timestamps.Writes.FindRuns())
+                {
+                    ThrowOnFailure(_api.vkGetQueryPoolResults(
+                        timestamps.Pool,
+                        (uint)run.First,
+                        (uint)run.Count,
+                        (nuint)(run.Count * sizeof(ulong)),
+                        values + run.First,
+                        sizeof(ulong),
+                        VkQueryResultFlags.Bit64));
+                }
+            }
+
+            CompletedTimestamps = new GpuTimestamps(timestamps.FrameNumber, timestamps.Writes.Collect(_timestampValues, _timestampValidBits));
+        }
+
+        timestamps.Writes.Clear();
     }
 
     private VkCommandPool CreateCommandPool()
@@ -913,6 +956,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         foreach (var frame in _frames)
         {
             _api.vkDestroyCommandPool(frame.Pool);
+            _api.vkDestroyQueryPool(frame.Commands.Timestamps.Pool);
         }
 
         if (_timeline.IsNotNull)

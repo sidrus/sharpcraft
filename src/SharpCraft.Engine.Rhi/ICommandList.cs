@@ -6,6 +6,11 @@ namespace SharpCraft.Engine.Rhi;
 public interface ICommandList
 {
     /// <summary>
+    /// The fence value this frame's <see cref="IGpuDevice.EndFrame"/> signals, strictly increasing across frames.
+    /// </summary>
+    ulong FrameNumber { get; }
+
+    /// <summary>
     /// Records one batch of barriers.
     /// </summary>
     /// <param name="global">Barriers over every resource.</param>
@@ -126,4 +131,11 @@ public interface ICommandList
     /// Closes the innermost debug event.
     /// </summary>
     void EndEvent();
+
+    /// <summary>
+    /// Writes the GPU timestamp at the bottom of the pipe into one of the frame's timestamp slots.
+    /// </summary>
+    /// <param name="index">The slot, in [0, <see cref="TimestampQueries.Capacity"/>).</param>
+    /// <exception cref="ArgumentOutOfRangeException">The slot is outside the capacity.</exception>
+    void WriteTimestamp(int index);
 }

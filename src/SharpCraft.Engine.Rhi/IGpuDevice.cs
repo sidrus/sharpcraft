@@ -21,6 +21,11 @@ public interface IGpuDevice : IDisposable
     GpuDiagnostics Diagnostics { get; }
 
     /// <summary>
+    /// The timestamps of the frame that the latest <see cref="BeginFrame"/> waited for.
+    /// </summary>
+    GpuTimestamps CompletedTimestamps { get; }
+
+    /// <summary>
     /// Creates a texture.
     /// </summary>
     /// <param name="desc">The texture description.</param>
