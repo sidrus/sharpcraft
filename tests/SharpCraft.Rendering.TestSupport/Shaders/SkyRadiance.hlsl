@@ -1,5 +1,6 @@
 #include "Common/Bindless.hlsli"
 #include "Common/Atmosphere.hlsli"
+#include "Common/Ibl.hlsli"
 
 struct SkyProbeConstants
 {
@@ -15,16 +16,6 @@ PASS_CONSTANTS(SkyProbeConstants, Constants);
 static const uint IlluminanceSampleCount = 4096;
 static const int IlluminanceViewSamples = 8;
 static const int RadianceViewSamples = 16;
-
-float RadicalInverseVdc(uint bits)
-{
-    return float(reversebits(bits)) * 2.3283064365386963e-10;
-}
-
-float2 Hammersley(uint i, uint n)
-{
-    return float2(float(i) / float(n), RadicalInverseVdc(i));
-}
 
 void StoreResult(float3 value)
 {
