@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Vortice.Vulkan;
 
 namespace SharpCraft.Engine.Rhi.Vulkan;
@@ -138,8 +138,13 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
             throw new ArgumentException($"Pass constants of {size} bytes exceed the {VulkanBindingModel.PushConstantSize}-byte limit.", nameof(constants));
         }
 
-        var copy = constants;
-        _api.vkCmdPushConstants(Handle, device.BindingModel.PipelineLayout, VkShaderStageFlags.All, 0, (uint)size, Unsafe.AsPointer(ref copy));
+        var paddedSize = (size + sizeof(uint) - 1) / sizeof(uint) * sizeof(uint);
+        Span<byte> padded = stackalloc byte[VulkanBindingModel.PushConstantSize];
+        MemoryMarshal.Write(padded, in constants);
+        fixed (byte* data = padded)
+        {
+            _api.vkCmdPushConstants(Handle, device.BindingModel.PipelineLayout, VkShaderStageFlags.All, 0, (uint)paddedSize, data);
+        }
     }
 
     /// <inheritdoc />
