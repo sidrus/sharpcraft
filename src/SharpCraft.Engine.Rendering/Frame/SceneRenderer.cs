@@ -10,7 +10,7 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Adds the image-based lighting bake, chunk uploads, light clusters, shadow cascades, ambient occlusion, sky, terrain with the
+/// Adds the image-based lighting bake, chunk uploads, light clusters, atmosphere LUTs, shadow cascades, ambient occlusion, sky, terrain with the
 /// static meshes, sun, water, volumetrics, temporal antialiasing, auto-exposure, local exposure, bloom, and output transform to a
 /// frame's render graph.
 /// </summary>
@@ -66,6 +66,7 @@ public sealed class SceneRenderer(
         var constants = FrameConstantsUpload.Create(context, new FrameLighting(shadows, ibl, clusterViews), viewProjection);
         var frameConstants = FrameConstantsUpload.Write(device, constants);
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
+        var atmosphereLuts = AtmosphereLutGraphPass.Add(scene);
         TextureRef? shadowRef = shadows is null ? null : ShadowGraphPass.Add(scene, new ShadowDraw(shadowMap, shadows.Cascades, meshes, uploaded));
         TextureRef? ambientOcclusion = null;
         if (effects.UseSsao)
@@ -74,7 +75,7 @@ public sealed class SceneRenderer(
             ambientOcclusion = GtaoGraphPass.Add(scene, new GtaoDraw(prepassDepth, frameIndex));
         }
 
-        var targets = SkyGraphPass.Add(scene);
+        var targets = SkyGraphPass.Add(scene, atmosphereLuts);
         TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion));
         SunGraphPass.Add(scene, targets);
         WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef));

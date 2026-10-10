@@ -6,7 +6,5 @@ struct SkyConstants
     float MoonLuminance;
     float3 MoonColor;
     float NightSkyLuminance;
-    float SunIlluminance;
-    float MieG;
-    uint Samples;
+    uint SkyViewIndex;
 };

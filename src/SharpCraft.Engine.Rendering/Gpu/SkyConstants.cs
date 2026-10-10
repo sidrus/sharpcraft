@@ -30,17 +30,7 @@ public struct SkyConstants
     public float NightSkyLuminance;
 
     /// <summary>
-    /// The extraterrestrial illuminance in lux times the pre-exposure, or 0 without a sun.
+    /// The bindless index of the sky-view LUT.
     /// </summary>
-    public float SunIlluminance;
-
-    /// <summary>
-    /// The Mie phase anisotropy.
-    /// </summary>
-    public float MieG;
-
-    /// <summary>
-    /// The number of ray-march steps along each view ray.
-    /// </summary>
-    public uint Samples;
+    public uint SkyViewIndex;
 }
