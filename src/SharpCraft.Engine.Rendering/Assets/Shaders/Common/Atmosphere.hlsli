@@ -1,6 +1,9 @@
 #pragma once
 
+#include "Common/Bindless.hlsli"
 #include "Common/Math.hlsli"
+#include "Common/Samplers.hlsli"
+#include "Shared/AtmosphereConstants.hlsli"
 
 static const float PLANET_RADIUS = 6371000.0;
 static const float ATMOSPHERE_HEIGHT = 100000.0;
@@ -164,4 +167,274 @@ float3 NightSkyRadiance(float3 viewDir, float nightSkyLuminance)
     float3 nightZenith = nightSkyLuminance * float3(0.45, 0.70, 1.40);
     float3 nightHorizon = nightSkyLuminance * float3(1.00, 1.00, 1.10);
     return lerp(nightHorizon, nightZenith, saturate(viewDir.y));
+}
+
+static const float VIEWER_ALTITUDE = 1.0;
+static const float VIEWER_RADIUS = PLANET_RADIUS + VIEWER_ALTITUDE;
+static const float UNBOUNDED_DISTANCE = 1.0e9;
+
+static const float TRANSMITTANCE_LUT_WIDTH = 256.0;
+static const float TRANSMITTANCE_LUT_HEIGHT = 64.0;
+static const float MULTIPLE_SCATTERING_LUT_SIZE = 32.0;
+static const float SKY_VIEW_LUT_WIDTH = 192.0;
+
+static const float3 BETA_AEROSOL = float3(4.996e-5, 4.996e-5, 4.996e-5);
+
+static const float ATMOSPHERE_HORIZON_DISTANCE = sqrt((ATMOSPHERE_RADIUS - PLANET_RADIUS) * (ATMOSPHERE_RADIUS + PLANET_RADIUS));
+static const float ISOTROPIC_PHASE = 1.0 / (4.0 * PI);
+
+struct AtmosphereMedium
+{
+    float3 RayleighScattering;
+    float3 MieScattering;
+    float3 Extinction;
+};
+
+struct ScatteredLuminance
+{
+    float3 Luminance;
+    float3 Transmittance;
+};
+
+struct ScatteringTransfer
+{
+    float3 Luminance;
+    float3 Transfer;
+};
+
+AtmosphereMedium SampleAtmosphereMedium(float altitude, AtmosphereConstants constants)
+{
+    float clampedAltitude = max(altitude, 0.0);
+    float mieDensity = DensityMie(clampedAltitude) * constants.MieScale;
+
+    AtmosphereMedium medium;
+    medium.RayleighScattering = BETA_RAYLEIGH * DensityRayleigh(clampedAltitude) * constants.RayleighScale;
+    medium.MieScattering = BETA_AEROSOL * mieDensity;
+    medium.Extinction = medium.RayleighScattering
+        + BETA_AEROSOL * MIE_ABSORPTION_RATIO * mieDensity
+        + BETA_OZONE * DensityOzone(clampedAltitude) * constants.OzoneScale;
+    return medium;
+}
+
+float DistanceToAtmosphereTop(float radius, float cosZenith)
+{
+    float radialCos = radius * cosZenith;
+    float discriminant = (ATMOSPHERE_RADIUS - radius) * (ATMOSPHERE_RADIUS + radius) + radialCos * radialCos;
+    return max(0.0, -radialCos + sqrt(max(discriminant, 0.0)));
+}
+
+float GroundDiscriminant(float radius, float cosZenith)
+{
+    float radialCos = radius * cosZenith;
+    return radialCos * radialCos - (radius - PLANET_RADIUS) * (radius + PLANET_RADIUS);
+}
+
+bool RayHitsGround(float radius, float cosZenith)
+{
+    return cosZenith < 0.0 && GroundDiscriminant(radius, cosZenith) >= 0.0;
+}
+
+float DistanceToGround(float radius, float cosZenith)
+{
+    return max(0.0, -radius * cosZenith - sqrt(max(GroundDiscriminant(radius, cosZenith), 0.0)));
+}
+
+float2 RadiusAndAltitudeAlongRay(float radius, float cosZenith, float distance)
+{
+    float aboveGround = distance * distance + 2.0 * radius * cosZenith * distance + (radius - PLANET_RADIUS) * (radius + PLANET_RADIUS);
+    float sampleRadius = sqrt(max(aboveGround + PLANET_RADIUS * PLANET_RADIUS, 0.0));
+    return float2(sampleRadius, aboveGround / (sampleRadius + PLANET_RADIUS));
+}
+
+float UnitToTexelCenter(float unit, float size)
+{
+    return 0.5 / size + unit * (1.0 - 1.0 / size);
+}
+
+float TexelCenterToUnit(float uv, float size)
+{
+    return (uv - 0.5 / size) / (1.0 - 1.0 / size);
+}
+
+float2 TransmittanceLutUv(float radius, float cosZenith)
+{
+    float rho = sqrt(max((radius - PLANET_RADIUS) * (radius + PLANET_RADIUS), 0.0));
+    float minDistance = ATMOSPHERE_RADIUS - radius;
+    float maxDistance = rho + ATMOSPHERE_HORIZON_DISTANCE;
+    float distanceUnit = (DistanceToAtmosphereTop(radius, cosZenith) - minDistance) / (maxDistance - minDistance);
+    return float2(
+        UnitToTexelCenter(saturate(distanceUnit), TRANSMITTANCE_LUT_WIDTH),
+        UnitToTexelCenter(saturate(rho / ATMOSPHERE_HORIZON_DISTANCE), TRANSMITTANCE_LUT_HEIGHT));
+}
+
+float2 TransmittanceLutParameters(float2 uv)
+{
+    float distanceUnit = TexelCenterToUnit(uv.x, TRANSMITTANCE_LUT_WIDTH);
+    float rho = ATMOSPHERE_HORIZON_DISTANCE * TexelCenterToUnit(uv.y, TRANSMITTANCE_LUT_HEIGHT);
+    float radius = sqrt(rho * rho + PLANET_RADIUS * PLANET_RADIUS);
+    float minDistance = ATMOSPHERE_RADIUS - radius;
+    float maxDistance = rho + ATMOSPHERE_HORIZON_DISTANCE;
+    float distance = minDistance + distanceUnit * (maxDistance - minDistance);
+    float cosZenith = distance <= 0.0
+        ? 1.0
+        : (ATMOSPHERE_HORIZON_DISTANCE * ATMOSPHERE_HORIZON_DISTANCE - rho * rho - distance * distance) / (2.0 * radius * distance);
+    return float2(radius, clamp(cosZenith, -1.0, 1.0));
+}
+
+float2 MarchSegment(int index, int sampleCount, float rayLength)
+{
+    float start = float(index) / float(sampleCount);
+    float end = float(index + 1) / float(sampleCount);
+    float segmentStart = rayLength * start * start;
+    float stepLength = rayLength * end * end - segmentStart;
+    return float2(segmentStart + 0.5 * stepLength, stepLength);
+}
+
+float3 IntegrateTransmittance(float radius, float cosZenith, int sampleCount, AtmosphereConstants constants)
+{
+    float rayLength = DistanceToAtmosphereTop(radius, cosZenith);
+    float3 opticalDepth = float3(0.0, 0.0, 0.0);
+
+    [loop]
+    for (int i = 0; i < sampleCount; i++)
+    {
+        float2 segment = MarchSegment(i, sampleCount, rayLength);
+        float altitude = RadiusAndAltitudeAlongRay(radius, cosZenith, segment.x).y;
+        opticalDepth += SampleAtmosphereMedium(altitude, constants).Extinction * segment.y;
+    }
+
+    return exp(-opticalDepth);
+}
+
+float3 SampleTransmittanceLut(uint index, float radius, float cosZenith)
+{
+    if (RayHitsGround(radius, cosZenith))
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+
+    Texture2D<float4> lut = ResourceDescriptorHeap[index];
+    SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
+    return lut.SampleLevel(linearClamp, TransmittanceLutUv(radius, cosZenith), 0).rgb;
+}
+
+float2 MultipleScatteringLutUv(float radius, float sunCosZenith)
+{
+    return float2(
+        UnitToTexelCenter(saturate(sunCosZenith * 0.5 + 0.5), MULTIPLE_SCATTERING_LUT_SIZE),
+        UnitToTexelCenter(saturate((radius - PLANET_RADIUS) / ATMOSPHERE_HEIGHT), MULTIPLE_SCATTERING_LUT_SIZE));
+}
+
+float2 MultipleScatteringLutParameters(float2 uv)
+{
+    float sunCosZenith = TexelCenterToUnit(uv.x, MULTIPLE_SCATTERING_LUT_SIZE) * 2.0 - 1.0;
+    float radius = PLANET_RADIUS + TexelCenterToUnit(uv.y, MULTIPLE_SCATTERING_LUT_SIZE) * ATMOSPHERE_HEIGHT;
+    return float2(radius, sunCosZenith);
+}
+
+float3 SampleMultipleScatteringLut(uint index, float radius, float sunCosZenith)
+{
+    Texture2D<float4> lut = ResourceDescriptorHeap[index];
+    SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
+    return lut.SampleLevel(linearClamp, MultipleScatteringLutUv(radius, sunCosZenith), 0).rgb;
+}
+
+float3 IntegrateSegment(float3 extinction, float stepLength)
+{
+    float3 opticalDepth = extinction * stepLength;
+    float3 safeDepth = max(opticalDepth, 1e-4);
+    float3 exact = (1.0 - exp(-safeDepth)) / safeDepth;
+    float3 series = 1.0 - 0.5 * opticalDepth;
+    return stepLength * lerp(series, exact, step(1e-4, opticalDepth));
+}
+
+ScatteringTransfer MarchScattering(float3 origin, float3 direction, float3 toSun, float maxDistance, int sampleCount, AtmosphereConstants constants, bool isotropic, out float3 transmittance)
+{
+    float radius = length(origin);
+    float3 up = origin / radius;
+    float cosZenith = dot(direction, up);
+    float sunCosZenith = dot(toSun, up);
+    float cosSunAngle = dot(direction, toSun);
+    float rayLength = RayHitsGround(radius, cosZenith) ? DistanceToGround(radius, cosZenith) : DistanceToAtmosphereTop(radius, cosZenith);
+    rayLength = min(rayLength, maxDistance);
+
+    float phaseRayleigh = isotropic ? ISOTROPIC_PHASE : PhaseRayleigh(cosSunAngle);
+    float phaseMie = isotropic ? ISOTROPIC_PHASE : PhaseMie(cosSunAngle, constants.MieG);
+
+    ScatteringTransfer result;
+    result.Luminance = float3(0.0, 0.0, 0.0);
+    result.Transfer = float3(0.0, 0.0, 0.0);
+    transmittance = float3(1.0, 1.0, 1.0);
+
+    [loop]
+    for (int i = 0; i < sampleCount; i++)
+    {
+        float2 segment = MarchSegment(i, sampleCount, rayLength);
+        float distance = segment.x;
+        float stepLength = segment.y;
+
+        float2 samplePoint = RadiusAndAltitudeAlongRay(radius, cosZenith, distance);
+        float sampleSunCosZenith = (radius * sunCosZenith + distance * cosSunAngle) / samplePoint.x;
+        AtmosphereMedium medium = SampleAtmosphereMedium(samplePoint.y, constants);
+        float3 scattering = medium.RayleighScattering + medium.MieScattering;
+
+        float3 sunTransmittance = SampleTransmittanceLut(constants.TransmittanceIndex, samplePoint.x, sampleSunCosZenith);
+        float3 source = sunTransmittance * (medium.RayleighScattering * phaseRayleigh + medium.MieScattering * phaseMie);
+        if (!isotropic)
+        {
+            source += SampleMultipleScatteringLut(constants.MultipleScatteringIndex, samplePoint.x, sampleSunCosZenith) * scattering;
+        }
+
+        float3 weight = transmittance * IntegrateSegment(medium.Extinction, stepLength);
+        result.Luminance += source * weight;
+        result.Transfer += scattering * weight;
+        transmittance *= exp(-medium.Extinction * stepLength);
+    }
+
+    return result;
+}
+
+ScatteredLuminance IntegrateScatteredLuminance(float3 origin, float3 direction, float3 toSun, float maxDistance, int sampleCount, AtmosphereConstants constants)
+{
+    ScatteredLuminance result;
+    result.Luminance = MarchScattering(origin, direction, toSun, maxDistance, sampleCount, constants, false, result.Transmittance).Luminance;
+    return result;
+}
+
+ScatteringTransfer IntegrateIsotropicScattering(float3 origin, float3 direction, float3 toSun, int sampleCount, AtmosphereConstants constants)
+{
+    float3 transmittance;
+    return MarchScattering(origin, direction, toSun, UNBOUNDED_DISTANCE, sampleCount, constants, true, transmittance);
+}
+
+float SkyViewHorizonZenithAngle()
+{
+    float rho = sqrt((VIEWER_RADIUS - PLANET_RADIUS) * (VIEWER_RADIUS + PLANET_RADIUS));
+    return PI - acos(rho / VIEWER_RADIUS);
+}
+
+float2 SkyViewLutUv(float3 direction, float3 toSun)
+{
+    float fromHorizon = SkyViewHorizonZenithAngle() - acos(clamp(direction.y, -1.0, 1.0));
+    float v = 0.5 - 0.5 * sign(fromHorizon) * sqrt(abs(fromHorizon) / (0.5 * PI));
+
+    float horizontalLengths = length(direction.xz) * length(toSun.xz);
+    float cosAzimuth = horizontalLengths > 1e-6 ? dot(direction.xz, toSun.xz) / horizontalLengths : 1.0;
+    float azimuth = acos(clamp(cosAzimuth, -1.0, 1.0));
+    return float2(UnitToTexelCenter(azimuth / PI, SKY_VIEW_LUT_WIDTH), v);
+}
+
+float3 SkyViewLutDirection(float2 uv)
+{
+    float azimuth = TexelCenterToUnit(uv.x, SKY_VIEW_LUT_WIDTH) * PI;
+    float aboveHorizon = 0.5 - uv.y;
+    float zenithAngle = clamp(SkyViewHorizonZenithAngle() - 2.0 * PI * aboveHorizon * abs(aboveHorizon), 0.0, PI);
+    return float3(sin(zenithAngle) * cos(azimuth), cos(zenithAngle), sin(zenithAngle) * sin(azimuth));
+}
+
+float3 SampleSkyViewLut(uint index, float3 direction, float3 toSun)
+{
+    Texture2D<float4> lut = ResourceDescriptorHeap[index];
+    SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
+    return lut.SampleLevel(linearClamp, SkyViewLutUv(direction, toSun), 0).rgb;
 }

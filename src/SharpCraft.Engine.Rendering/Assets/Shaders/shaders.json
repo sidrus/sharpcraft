@@ -29,6 +29,27 @@
       "defines": []
     },
     {
+      "name": "atmosphere_transmittance_ps",
+      "source": "Passes/AtmosphereLut.hlsl",
+      "entryPoint": "PSTransmittance",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "atmosphere_multiple_scattering_ps",
+      "source": "Passes/AtmosphereLut.hlsl",
+      "entryPoint": "PSMultipleScattering",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "atmosphere_sky_view_ps",
+      "source": "Passes/AtmosphereLut.hlsl",
+      "entryPoint": "PSSkyView",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
       "name": "sun_vs",
       "source": "Passes/Sun.hlsl",
       "entryPoint": "VSMain",

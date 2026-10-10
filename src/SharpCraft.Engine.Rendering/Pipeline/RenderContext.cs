@@ -37,7 +37,7 @@ public readonly record struct ExposureSettings(
     float Gamma,
     float LocalExposureStrength = 0f);
 
-/// <summary>Atmospheric scattering scales for the sky/volumetrics.</summary>
+/// <summary>The Rayleigh, Mie, and ozone scales the atmosphere LUTs read, and the Mie phase asymmetry.</summary>
 public readonly record struct AtmosphereSettings(
     float RayleighScale,
     float MieScale,
