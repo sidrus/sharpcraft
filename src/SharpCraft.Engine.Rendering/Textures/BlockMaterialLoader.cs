@@ -1,5 +1,4 @@
 using SharpCraft.Engine.Rendering.Gpu;
-using SharpCraft.Sdk.Blocks;
 using StbImageSharp;
 
 namespace SharpCraft.Engine.Rendering.Textures;
