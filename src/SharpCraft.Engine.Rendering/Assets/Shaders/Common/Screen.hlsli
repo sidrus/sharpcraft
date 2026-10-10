@@ -1,0 +1,11 @@
+#pragma once
+
+float2 ScreenUvToNdc(float2 uv)
+{
+    return float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+}
+
+float2 NdcToScreenUv(float2 ndc)
+{
+    return float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+}
