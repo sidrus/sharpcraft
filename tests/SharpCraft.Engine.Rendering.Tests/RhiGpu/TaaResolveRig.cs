@@ -161,7 +161,7 @@ public sealed class TaaResolveRig : IDisposable
             _ => { });
         var camera = context.Camera;
         var viewProjection = camera.View * TemporalJitter.Apply(camera.Projection, Jitter);
-        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), viewProjection));
+        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), viewProjection));
         var scene = new ScenePass(graph, _pipelines, frameConstants, context);
         var resolved = TaaGraphPass.Add(scene, new TaaDraw(current, depth, History));
         var target = graph.ImportTexture("Readback", output.Handle, output.Desc, _undefined, _copySource);

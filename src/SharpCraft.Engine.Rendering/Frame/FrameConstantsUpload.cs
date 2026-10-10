@@ -50,7 +50,8 @@ public static class FrameConstantsUpload
             SunColor = sun?.Color ?? Vector3.One,
             PreExposure = context.Lighting.PreExposure,
             ScreenSize = screenSize,
-            InverseScreenSize = Vector2.One / screenSize
+            InverseScreenSize = Vector2.One / screenSize,
+            FrameIndex = context.Effects.UseTaa ? (uint)lighting.FrameIndex : 0
         };
 
         if (lighting.Shadows is { } shadows)

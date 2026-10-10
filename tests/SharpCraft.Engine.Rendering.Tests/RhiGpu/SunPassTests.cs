@@ -97,7 +97,7 @@ public class SunPassTests(GpuDeviceFixture fixture)
                 pass.WriteDepth(depth, LoadOp.Clear);
             },
             _ => { });
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), context.Camera.ViewProjection));
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), context.Camera.ViewProjection));
         SunGraphPass.Add(new ScenePass(graph, pipelines, frameConstants, context), new SceneTargets(color, depth));
         executor.Execute(graph, commands);
         device.EndFrame(commands);

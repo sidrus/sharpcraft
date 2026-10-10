@@ -8,5 +8,6 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="Shadows">The sun's cascaded shadow map, or null when receivers are fully lit.</param>
 /// <param name="Ibl">The image-based lighting maps, or null when there are none.</param>
 /// <param name="Clusters">The frame's clustered light lists, or null when the frame culls no lights.</param>
-/// <param name="Occupancy">The occupancy clipmap, or null when the sky is fully visible.</param>
-public sealed record FrameLighting(ShadowLighting? Shadows, IblMaps? Ibl, ClusterLightViews? Clusters, OccupancyLighting? Occupancy = null);
+/// <param name="Occupancy">The occupancy clipmap, or null when the frame has none.</param>
+/// <param name="FrameIndex">The scene frame counter, which rotates the sky visibility rays when temporal antialiasing is on.</param>
+public sealed record FrameLighting(ShadowLighting? Shadows, IblMaps? Ibl, ClusterLightViews? Clusters, OccupancyLighting? Occupancy, int FrameIndex);

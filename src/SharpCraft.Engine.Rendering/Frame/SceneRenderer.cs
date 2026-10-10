@@ -68,9 +68,8 @@ public sealed class SceneRenderer(
         GpuChunkMesh[] meshes = [.. chunks.Meshes];
         var clusterViews = clusters.AddPass(graph, new LightClusterFrame(camera.View, camera.Projection, context.Lighting.PointLights ?? []));
         var shadows = SunShadowCascades.Compute(context) is { } cascades ? new ShadowLighting(cascades, shadowMap.View) : null;
-        var constants = FrameConstantsUpload.Create(context, new FrameLighting(shadows, ibl, clusterViews, occupancy.Lighting), viewProjection);
-        constants.FrameIndex = effects.UseTaa ? (uint)frameIndex : 0;
-        var frameConstants = FrameConstantsUpload.Write(device, constants);
+        var lighting = new FrameLighting(shadows, ibl, clusterViews, occupancy.Lighting, frameIndex);
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, lighting, viewProjection));
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         var atmosphereLuts = AtmosphereLutGraphPass.Add(scene);
         AddIblBake(graph, atmosphereLuts.SkyView);

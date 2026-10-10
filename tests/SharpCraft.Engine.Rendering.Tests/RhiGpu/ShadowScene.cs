@@ -92,7 +92,7 @@ public sealed class ShadowScene : IDisposable
         var buffers = ChunkUploadGraphPass.Add(graph, uploads);
         var frameConstants = FrameConstantsUpload.Write(
             _device,
-            FrameConstantsUpload.Create(Context, new FrameLighting(new ShadowLighting(Cascades, map.View), null, null), Context.Camera.ViewProjection));
+            FrameConstantsUpload.Create(Context, new FrameLighting(new ShadowLighting(Cascades, map.View), null, null, null, 0), Context.Camera.ViewProjection));
         var scene = new ScenePass(graph, pipelines, frameConstants, Context);
         return ShadowGraphPass.Add(scene, new ShadowDraw(map, Cascades, [.. uploads.Select(upload => upload.Mesh)], buffers));
     }

@@ -146,7 +146,7 @@ public sealed class AtmosphereLutRig(IGpuDevice device) : IDisposable
 
         var commands = device.BeginFrame();
         var graph = new RenderGraph();
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), context.Camera.ViewProjection));
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), context.Camera.ViewProjection));
         addPasses(graph, AtmosphereLutGraphPass.Add(new ScenePass(graph, pipelines, frameConstants, context)));
         executor.Execute(graph, commands);
         device.EndFrame(commands);

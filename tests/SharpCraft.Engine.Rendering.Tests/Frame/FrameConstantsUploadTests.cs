@@ -22,7 +22,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenTheFrameHasNoShadows_ShouldLeaveReceiversFullyLit()
     {
-        var constants = CreateConstants(CreateContext(_faker.Random.Bool()), new FrameLighting(null, null, null));
+        var constants = CreateConstants(CreateContext(_faker.Random.Bool()), new FrameLighting(null, null, null, null, 0));
 
         constants.CascadeCount.Should().Be(0);
         constants.ShadowMapIndex.Should().Be(0);
@@ -31,7 +31,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenIblMapsAreSetAndEnabled_ShouldSetTheIblFlag()
     {
-        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, CreateIblMaps(), null));
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, CreateIblMaps(), null, null, 0));
 
         constants.LightingFlags.Should().Be(IblFlag);
     }
@@ -39,7 +39,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenIblIsDisabled_ShouldClearTheIblFlag()
     {
-        var constants = CreateConstants(CreateContext(false), new FrameLighting(null, CreateIblMaps(), null));
+        var constants = CreateConstants(CreateContext(false), new FrameLighting(null, CreateIblMaps(), null, null, 0));
 
         constants.LightingFlags.Should().Be(0);
     }
@@ -47,7 +47,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenTheFrameHasNoIblMaps_ShouldClearTheIblFlag()
     {
-        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, null, null));
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, null, null, null, 0));
 
         constants.LightingFlags.Should().Be(0);
     }
@@ -58,7 +58,7 @@ public class FrameConstantsUploadTests
         var preExposure = _faker.Random.Float(1e-5f, 1.0f);
         var bakedPreExposure = _faker.Random.Float(1e-5f, 1.0f);
 
-        var constants = CreateConstants(CreateContext(true, preExposure), new FrameLighting(null, CreateIblMaps(bakedPreExposure), null));
+        var constants = CreateConstants(CreateContext(true, preExposure), new FrameLighting(null, CreateIblMaps(bakedPreExposure), null, null, 0));
 
         var expected = preExposure / bakedPreExposure;
         constants.IblExposureScale.Should().BeApproximately(expected, expected * ScaleTolerance);
@@ -67,7 +67,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenIblIsDisabled_ShouldClearTheIblExposureScale()
     {
-        var constants = CreateConstants(CreateContext(false), new FrameLighting(null, CreateIblMaps(_faker.Random.Float(1e-5f, 1.0f)), null));
+        var constants = CreateConstants(CreateContext(false), new FrameLighting(null, CreateIblMaps(_faker.Random.Float(1e-5f, 1.0f)), null, null, 0));
 
         constants.IblExposureScale.Should().Be(0.0f);
     }
@@ -75,7 +75,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenTheFrameHasNoIblMaps_ShouldClearTheIblExposureScale()
     {
-        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, null, null));
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, null, null, null, 0));
 
         constants.IblExposureScale.Should().Be(0.0f);
     }
@@ -83,7 +83,7 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenNoBakeIsScheduledYet_ShouldClearTheIblExposureScale()
     {
-        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, CreateIblMaps(0.0f), null));
+        var constants = CreateConstants(CreateContext(true), new FrameLighting(null, CreateIblMaps(0.0f), null, null, 0));
 
         constants.IblExposureScale.Should().Be(0.0f);
     }
@@ -97,7 +97,7 @@ public class FrameConstantsUploadTests
         var viewProjection = camera.View * TemporalJitter.Apply(camera.Projection, offset);
         var world = camera.CameraPosition + new Vector3(_faker.Random.Float(-1.0f, 1.0f), _faker.Random.Float(-1.0f, 1.0f), _faker.Random.Float(1.0f, 50.0f));
 
-        var constants = FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), viewProjection);
+        var constants = FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), viewProjection);
 
         var clip = Vector4.Transform(new Vector4(world, 1.0f), constants.ViewProjection);
         var restored = Vector4.Transform(clip, constants.InverseViewProjection);
@@ -112,7 +112,7 @@ public class FrameConstantsUploadTests
     {
         var occupancy = CreateOccupancy();
 
-        var constants = CreateConstants(CreateSkyVisibilityContext(true), new FrameLighting(null, null, null, occupancy));
+        var constants = CreateConstants(CreateSkyVisibilityContext(true), new FrameLighting(null, null, null, occupancy, 0));
 
         constants.OccupancyIndex.Should().Be(occupancy.View.Value);
         constants.OccupancyLevelCount.Should().Be(3);
@@ -122,9 +122,27 @@ public class FrameConstantsUploadTests
     [Fact]
     public void Create_WhenTheFrameHasNoOccupancy_ShouldClearTheOccupancyLevelCount()
     {
-        var constants = CreateConstants(CreateSkyVisibilityContext(true), new FrameLighting(null, null, null));
+        var constants = CreateConstants(CreateSkyVisibilityContext(true), new FrameLighting(null, null, null, null, 0));
 
         constants.OccupancyLevelCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void Create_WhenTaaIsOn_ShouldWriteTheFrameIndex()
+    {
+        var frameIndex = _faker.Random.Int(1, int.MaxValue);
+
+        var constants = CreateConstants(CreateTaaContext(true), new FrameLighting(null, null, null, null, frameIndex));
+
+        constants.FrameIndex.Should().Be((uint)frameIndex);
+    }
+
+    [Fact]
+    public void Create_WhenTaaIsOff_ShouldClearTheFrameIndex()
+    {
+        var constants = CreateConstants(CreateTaaContext(false), new FrameLighting(null, null, null, null, _faker.Random.Int(1, int.MaxValue)));
+
+        constants.FrameIndex.Should().Be(0);
     }
 
     private static FrameConstants CreateConstants(RenderContext context, FrameLighting lighting) =>
@@ -166,6 +184,12 @@ public class FrameConstantsUploadTests
     {
         var context = CreateContext(_faker.Random.Bool());
         return context with { Effects = context.Effects with { UseSkyVisibility = useSkyVisibility } };
+    }
+
+    private RenderContext CreateTaaContext(bool useTaa)
+    {
+        var context = CreateContext(_faker.Random.Bool());
+        return context with { Effects = context.Effects with { UseTaa = useTaa } };
     }
 
     private OccupancyLighting CreateOccupancy() => new(CreateIndex(), [CreateLevel(), CreateLevel(), CreateLevel()]);
