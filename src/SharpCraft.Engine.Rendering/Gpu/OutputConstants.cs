@@ -25,7 +25,7 @@ public struct OutputConstants
     public uint Underwater;
 
     /// <summary>
-    /// Seconds since the renderer started, driving the underwater wobble.
+    /// The elapsed time in seconds, driving the underwater wobble.
     /// </summary>
     public float Time;
 

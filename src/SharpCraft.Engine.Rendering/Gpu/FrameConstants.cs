@@ -30,7 +30,7 @@ public struct FrameConstants
     public Vector3 CameraPosition;
 
     /// <summary>
-    /// Seconds since the renderer started.
+    /// The elapsed time in seconds.
     /// </summary>
     public float Time;
 
