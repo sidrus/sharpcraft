@@ -88,6 +88,10 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
             };
             _api.vkCmdBeginRendering(Handle, &renderingInfo);
         }
+
+        var area = rendering.Area;
+        SetViewport(new Viewport(area.X, area.Y, area.Width, area.Height, 0f, 1f));
+        SetScissor(area);
     }
 
     /// <inheritdoc />

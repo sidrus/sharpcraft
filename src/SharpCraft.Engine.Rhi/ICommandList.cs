@@ -14,7 +14,7 @@ public interface ICommandList
     void Barrier(ReadOnlySpan<GlobalBarrier> global, ReadOnlySpan<BufferBarrier> buffers, ReadOnlySpan<TextureBarrier> textures);
 
     /// <summary>
-    /// Begins a dynamic rendering scope.
+    /// Begins a dynamic rendering scope and sets the viewport and scissor to the render area.
     /// </summary>
     /// <param name="rendering">The attachments and render area.</param>
     void BeginRendering(RenderingDesc rendering);
