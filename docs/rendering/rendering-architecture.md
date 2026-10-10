@@ -79,7 +79,8 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Preset feature checks | The noon, dawn, night, and cave checks read the scene in cd/m², the captured scene color divided by the captured frame's `SyntheticFrame.PreExposure`, rather than display values. | Auto-exposure brings every preset's display toward middle gray, so the night image displays brighter than the noon sky and display brightness cannot tell the presets apart. |
 | Occupancy storage | Sky visibility stores its occupancy in a raw buffer with one bit per cell, not in a 3D texture. All three clipmap levels take 96 KB. | The RHI has no 3D texture, and a bit buffer needs no new RHI type on either backend. |
 | Whole-level uploads | A dirty occupancy level is uploaded whole, with no toroidal addressing. | One level is 32 KB, so all three cost 96 KB of the 64 MB upload slice, and the 8-cell snap recenters a level only once per 8 cells of travel. |
-| Coarse occupancy | A coarse occupancy cell is occupied when any block in it occludes. | Light never leaks through a one-block wall at a distance. Only rays that have left the finer levels see the coarse cells. |
+| Coarse occupancy | A coarse occupancy cell is occupied when any block in it occludes. | Light never leaks through a one-block wall at a distance. Coarse cells over-occlude, so a ray sees them only after leaving the finer levels or when its surface lies outside level 0. |
+| Coarse ray origin | A surface outside level 0 starts its rays one cell of its level plus 0.05 blocks off the surface, repeated with the coarser cell size when that origin lands in a coarser level. | The origin's coarse cell then lies wholly in front of the surface, so the surface's own cell never occludes its rays. A 0.05 offset would start a ray inside a 2- or 4-block cell that holds the surface's block, so distant terrain would lose its sky ambient in height bands. Occluders closer than that one cell are missed. |
 | Rays below the horizon | Sky visibility counts every ray of the cosine hemisphere, including the rays that hit the ground. | The IBL's lower hemisphere is the atmosphere seen toward the ground, which the ground blocks. Light reflected from the ground is P11's DDGI. |
 | Inline tracing | `terrain_ps` and `water_ps` trace sky visibility in their own pixel shaders. | Sky visibility then needs no pass, no target, and no depth prepass, and TAA averages the four rays per pixel over frames. |
 | Frame index without TAA | `FrameIndex` is 0 with TAA off. | Frames without TAA are then identical, so repeatable scene tests converge. |
@@ -2263,7 +2264,7 @@ Sky visibility darkens the sky ambient of caves, interiors, and overhangs. The C
 
 A block occludes the sky when it is not air and its flags lack `BlockFlags.Transparent`, so water lets the sky through. Static meshes such as the torch do not occlude.
 
-The top Decisions table holds the occupancy storage, the whole-level uploads, the coarse occupancy, the rays below the horizon, the inline tracing, the frame index without TAA, the background occupancy builds, the top early-out, and the clipmap updates with sky visibility off.
+The top Decisions table holds the occupancy storage, the whole-level uploads, the coarse occupancy, the rays below the horizon, the inline tracing, the frame index without TAA, the background occupancy builds, the coarse ray origin, the top early-out, and the clipmap updates with sky visibility off.
 
 ### Occupancy types
 
@@ -2335,7 +2336,7 @@ Frame and pass constants describes the clipmap's frame constants.
 - Leaving the last level through its bottom face is a hit on the world floor. Leaving it through any other face is an escape.
 - An upward ray escapes as soon as it is at or above the last level's top.
 
-`EvaluateSkyVisibility` starts each ray 0.05 blocks off the surface along the normal. Its directions come from a Hammersley set, Cranley-Patterson rotated by interleaved gradient noise of the pixel and the frame index, so TAA averages different rays in each frame.
+`EvaluateSkyVisibility` starts each ray 0.05 blocks off the surface along the normal when that point lies in level 0. Outside level 0, the origin moves to the cell size of its level plus 0.05 blocks off the surface, and moves again with the coarser cell size while the moved origin lands in a coarser level. Its directions come from a Hammersley set, Cranley-Patterson rotated by interleaved gradient noise of the pixel and the frame index, so TAA averages different rays in each frame.
 
 ### Shading
 
@@ -2355,7 +2356,7 @@ The pure tests live in `tests/SharpCraft.Engine.Rendering.Tests/SkyVisibility`, 
 | `OccupancyClipmapLayoutTests` | pure | Each level's origin snaps to 8-cell steps around the camera, the Y origin clamps to the world, and cells map to the documented bit index. |
 | `OccupancyClipmapTests` | pure | `SetChunk`, `Retain`, and `Recenter` set and clear the right cells of every level, `Tops` follows the highest occupied cell, and `TakeDirtyLevels` returns exactly the levels that changed. |
 | `ChunkOccupancyStoreTests` | pure | `TakeCompleted` returns the newest finished build once per chunk, a re-enqueued edited chunk ends on the build that holds the edit, and a failed build finishes with no result. |
-| `SkyVisibilityTraceTests` | GPU | `TraceOccupancy` returns the entry distance of the first occupied cell across levels, hits the world floor, and escapes otherwise, and `EvaluateSkyVisibility` returns 1 in the open and 0 inside a sealed box. |
+| `SkyVisibilityTraceTests` | GPU | `TraceOccupancy` returns the entry distance of the first occupied cell across levels, hits the world floor, and escapes otherwise, and `EvaluateSkyVisibility` returns 1 in the open, including on a floor with an odd top in level 1 or 2, and 0 inside a sealed box. |
 | `GpuOccupancyClipmapTests` | GPU | The staged levels, copied by the upload pass, read back from the buffer as the clipmap's words, an unchanged clipmap stages nothing, and `TraceOccupancy` over the uploaded buffer with the levels from `CreateLighting` returns the entry distance of a placed block. |
 | `SceneSkyVisibilityTests` | GPU | Through the whole scene with repeatable frames, the cave preset's sealed chamber loses its sky ambient with `UseSkyVisibility` on, open ground keeps it, and removing the cave's roof returns sky ambient to the chamber once `RenderUntilMeshed` returns. |
 

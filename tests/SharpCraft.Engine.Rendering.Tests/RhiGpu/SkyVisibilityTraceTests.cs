@@ -18,6 +18,7 @@ public class SkyVisibilityTraceTests(GpuDeviceFixture fixture)
     private const float FloorTop = 44.0f;
     private const float RoofBottom = 48.0f;
     private const float RoofTop = 52.0f;
+    private const float OddFloorTop = 63.0f;
 
     private static readonly Vector3[] _levelOrigins = [new(-32.0f, 32.0f, -32.0f), new(-64.0f, 0.0f, -64.0f), new(-128.0f, 0.0f, -128.0f)];
 
@@ -173,6 +174,25 @@ public class SkyVisibilityTraceTests(GpuDeviceFixture fixture)
         var visibility = rig.EvaluateVisibility(probe);
 
         visibility.Should().BeApproximately(0.5f, VisibilityTolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12, 34.0f, 60.0f)]
+    [InlineData(GpuBackend.D3D12, 68.0f, 124.0f)]
+    [InlineData(GpuBackend.Vulkan, 34.0f, 60.0f)]
+    [InlineData(GpuBackend.Vulkan, 68.0f, 124.0f)]
+    public void EvaluateSkyVisibility_OpenFloorWithAnOddTopOutsideLevelZero_ShouldReturnOne(GpuBackend backend, float minimumX, float maximumX)
+    {
+        var device = fixture.GetDevice(backend);
+        OccupyLayer(FloorBottom, OddFloorTop);
+        var position = new Vector3(_faker.Random.Float(minimumX, maximumX), OddFloorTop + _faker.Random.Float(0.0f, 0.01f), _faker.Random.Float(-30.0f, 30.0f));
+        var probe = CreatePixelProbe(WorldHeight) with { Position = position, Direction = Vector3.UnitY };
+
+        using var rig = new SkyVisibilityProbeRig(device, _words);
+        var visibility = rig.EvaluateVisibility(probe);
+
+        visibility.Should().BeApproximately(1.0f, VisibilityTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 

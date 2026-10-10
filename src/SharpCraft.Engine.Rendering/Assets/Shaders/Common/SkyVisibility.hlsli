@@ -140,6 +140,21 @@ void CreateOrthonormalBasis(float3 normal, out float3 tangent, out float3 bitang
     bitangent = float3(b, signZ + normal.y * normal.y * a, -normal.y);
 }
 
+float3 CalculateSkyVisibilityOrigin(OccupancyClipmap clipmap, float3 worldPosition, float3 normal)
+{
+    float3 origin = worldPosition + normal * SkyVisibilitySurfaceOffset;
+    uint offsetLevel = 0;
+    uint level = FindOccupancyLevel(clipmap, origin);
+    while (level > offsetLevel && level < clipmap.LevelCount)
+    {
+        offsetLevel = level;
+        origin = worldPosition + normal * (CalculateOccupancyCellSize(level) + SkyVisibilitySurfaceOffset);
+        level = FindOccupancyLevel(clipmap, origin);
+    }
+
+    return origin;
+}
+
 float EvaluateSkyVisibility(OccupancyClipmap clipmap, float3 worldPosition, float3 normal, uint2 pixel, uint frameIndex)
 {
     if (clipmap.LevelCount == 0)
@@ -154,7 +169,7 @@ float EvaluateSkyVisibility(OccupancyClipmap clipmap, float3 worldPosition, floa
     float3 tangent;
     float3 bitangent;
     CreateOrthonormalBasis(normal, tangent, bitangent);
-    float3 origin = worldPosition + normal * SkyVisibilitySurfaceOffset;
+    float3 origin = CalculateSkyVisibilityOrigin(clipmap, worldPosition, normal);
     uint escaped = 0;
 
     for (uint i = 0; i < SkyVisibilityRayCount; i++)
