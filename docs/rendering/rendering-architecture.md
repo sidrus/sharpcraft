@@ -349,6 +349,48 @@ The resource heap's `DescriptorAllocator` has 262,144 entries. `Allocate` reuses
 
 Each device owns one `ReleaseQueue`. `Retire(completedFenceValue)` removes and returns, in enqueue order, every item whose fence value is less than or equal to `completedFenceValue`.
 
+### Direct3D 12 backend
+
+`D3D12Device` in `SharpCraft.Engine.Rhi.D3D12` is the only public type of the backend. Everything else in the project is internal.
+
+**Runtime loading.** `Create` gets `ID3D12SDKConfiguration1` through `D3D12GetInterface` and calls `CreateDeviceFactory(619, ".\\D3D12\\")`, a path relative to the executable. The factory carries `DISALLOW_STORING_NEW_DEVICE_AS_SINGLETON`, so every `Create` returns an independent device and the GPU tests can hold several at once. When the configuration interface or the factory is unavailable, the device logs a warning and creates the device through the inbox `D3D12CreateDevice`. The backend's project file copies `D3D12Core.dll` and `d3d12SDKLayers.dll` from the package's `build/native/bin/x64` folder as `Content` into `D3D12\`, and MSBuild carries that content into the output of every project that references the backend, which includes the client and both test projects.
+
+**Adapter and capabilities.** The DXGI factory is created without the DXGI debug flag, because that flag fails on machines without the Graphics Tools feature. `Hardware` takes the first adapter from `EnumAdapterByGpuPreference(HIGH_PERFORMANCE)` that lacks `DXGI_ADAPTER_FLAG_SOFTWARE`, and `Software` takes `EnumWarpAdapter`. The device is created at feature level 11_0 and then checked, so an adapter that falls short reports every missing item instead of a bare creation failure. `D3D12Requirements.FindMissing` is the pure check behind `MissingCapabilities`, and the exception lists the `D3D12Requirement` names `FeatureLevel12_0`, `ShaderModel6_6`, `ResourceBindingTier3`, and `EnhancedBarriers`. Any other failure is logged with its exception and thrown as `CreationFailed`. The timestamp period is one second divided by the direct queue's timestamp frequency.
+
+**Validation.** With `EnableValidation`, the debug layer is enabled through the device factory's `ID3D12Debug` configuration interface, or through `D3D12GetDebugInterface` on the inbox runtime. When the layer is missing, the device logs a warning and continues. An `ID3D12InfoQueue1` callback logs corruption and error messages at `Error` and counts them in `GpuDiagnostics`, logs warnings at `Warning`, and logs everything else at `Debug`. Every queue, fence, allocator, list, heap, resource, pipeline, and swapchain buffer gets a debug name.
+
+**Heaps and root signature.**
+
+| Object | Contents |
+|---|---|
+| Resource heap | Shader-visible CBV/SRV/UAV heap of 262,144 descriptors, indexed by `DescriptorAllocator`. |
+| Sampler heap | Shader-visible heap of exactly the six `SamplerSlot` entries. `ShadowCompare` uses `COMPARISON_MIN_MAG_LINEAR_MIP_POINT`. Every sampler has an LOD range of 0 to `FLT_MAX`. |
+| RTV heap | Non-shader-visible heap of 1,024 descriptors with its own `DescriptorAllocator`, for render-target textures and swapchain buffers. |
+| Root signature | Version 1.1 with `CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED` and `SAMPLER_HEAP_DIRECTLY_INDEXED`. Parameter 0 is 16 root constants at `b0, space0`. Parameter 1 is a root CBV at `b1, space0` with `DATA_STATIC_WHILE_SET_AT_EXECUTE`. No static samplers and no input assembler. |
+
+Graphics pipelines draw triangle lists with no input layout and no depth. `CullMode.Back` is `D3D12_CULL_MODE_BACK` with clockwise front faces. `BlendMode.AlphaBlend` blends color with `SRC_ALPHA` and `INV_SRC_ALPHA` and alpha with `ONE` and `INV_SRC_ALPHA`.
+
+**Resources.** Every resource is committed through `ID3D12Device10::CreateCommittedResource3`. Textures start in the `COMMON` layout, which is also `PRESENT`, and buffers start `UNDEFINED`. Upload and readback buffers stay mapped for their lifetime. A texture with `TextureUsage.RenderTarget` gets its RTV at creation. `CreateBufferView` writes a UAV when the buffer has `BufferUsage.UnorderedAccess` and an SRV otherwise, so shaders load writable buffers as `RWStructuredBuffer` or `RWByteAddressBuffer` and every other buffer as `StructuredBuffer` or `ByteAddressBuffer`. A raw view uses `R32_TYPELESS` elements, and a structured view throws `ArgumentException` for a buffer created with a zero stride. The upload ring is one 128 MB upload buffer of two 64 MB slices, created with `ShaderResource` and `Index` usage, and its raw SRV is `UploadAllocation.RawView`.
+
+**Frames and fences.** The direct queue signals one `ID3D12Fence` with strictly increasing values.
+
+- `Release` enqueues the resource or descriptor at the value the next signal will carry.
+- `BeginFrame` waits for the fence value that the frame two back signaled, retires the release queue up to the completed value, enters the frame's upload slice, resets the frame's allocator and the list, and binds the two heaps and then the root signature for graphics and compute. The heaps go first because directly indexed heaps require it.
+- `EndFrame` closes the list, executes it, and signals the next value.
+- `WaitIdle` signals a new value and waits for it, which also covers the present operations queued after the last frame's signal. It throws `InvalidOperationException` while a frame is recording, so fence values always follow submission order. Swapchain resize and disposal call it, so they also run between frames.
+- `DXGI_ERROR_DEVICE_REMOVED`, `DEVICE_RESET`, or `DEVICE_HUNG` from submission, a fence wait, `Present`, or `ResizeBuffers` logs `GetDeviceRemovedReason` at `Critical` and rethrows.
+
+**Command list.** The list is an `ID3D12GraphicsCommandList7`. `Barrier` records one `Barrier` call with a group for each non-empty span, and a buffer barrier always covers the whole buffer. `BeginRendering` binds the attachments' RTVs, clears each attachment whose load operation is `Clear`, and sets the viewport and scissor to the render area. `EndRendering` records nothing, and `StoreOp` and `LoadOp.DontCare` have no Direct3D 12 effect. `SetPipeline` sets the triangle-list topology for graphics pipelines and decides whether `PushConstants` and `SetConstantBuffer` write the graphics or the compute root arguments. `PushConstants` pads the struct to whole dwords and throws `ArgumentException` above 64 bytes. Copies between buffers and textures use placed footprints at `TextureCopy.RowPitch`. `BeginEvent` and `EndEvent` write PIX-compatible markers.
+
+**Swapchain.**
+
+| Behavior | Direct3D 12 |
+|---|---|
+| Creation | `CreateSwapChainForHwnd` on `IPresentationSurface.Win32Handle`, three `B8G8R8A8_UNORM` buffers, `FLIP_DISCARD`, `ALLOW_TEARING` when `IDXGIFactory5` reports tearing support. A device created without a surface throws `InvalidOperationException`. |
+| Back buffers | Registered as `TextureHandle`s with `RenderTarget` and `CopySource` usage and an RTV each. `AcquireNextImage` returns the handle at `CurrentBackBufferIndex`. |
+| Present | Sync interval 1 with VSync. Sync interval 0 with `ALLOW_TEARING`, when supported, without it. |
+| Resize | Waits idle, destroys the buffer handles, calls `ResizeBuffers`, and registers the new buffers. A zero width or height records the size and skips `ResizeBuffers` until a non-zero size arrives. |
+
 ### Barriers
 
 The RHI expresses barriers in synchronization, access, and layout terms, which map 1:1 onto Direct3D 12 enhanced barriers and Vulkan synchronization2. The mapping tables are plain lookups and carry no tests of their own. The graph compiler's barrier derivation is where barrier behavior is tested.

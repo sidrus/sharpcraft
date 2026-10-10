@@ -11,10 +11,21 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Microsoft.Direct3D.D3D12" />
+        <PackageReference Include="Microsoft.Direct3D.D3D12" GeneratePathProperty="true" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
         <PackageReference Include="Vortice.Direct3D12" />
         <PackageReference Include="Vortice.DXGI" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Content Include="$(PkgMicrosoft_Direct3D_D3D12)\build\native\bin\x64\D3D12Core.dll;$(PkgMicrosoft_Direct3D_D3D12)\build\native\bin\x64\d3d12SDKLayers.dll">
+            <Link>D3D12\%(Filename)%(Extension)</Link>
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="SharpCraft.Engine.Rhi.Tests" />
     </ItemGroup>
 
 </Project>
