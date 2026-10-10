@@ -665,6 +665,7 @@ The manifest holds these entries, none with defines.
 | `sun_vs`, `sun_ps` | `Passes/Sun.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `terrain_vs`, `terrain_ps` | `Passes/Terrain.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `output_ps` | `Passes/Output.hlsl` | `PSMain` | Pixel |
+| `cluster_cull_cs` | `Passes/ClusterCull.hlsl` | `CSMain` | Compute |
 
 `sky_ps` and `output_ps` run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`. `output_ps` reads no frame constants.
 
@@ -678,6 +679,7 @@ The manifest holds these entries, none with defines.
 | `Common/Atmosphere.hlsli` | The atmosphere constants, density and phase functions, `RaySphereIntersect`, `ComputeTransmittance`, `TransmittanceToSun`, `ComputeSkyColor`, `SkyRadiance(viewDir, sunDirection, sunIlluminance, mieG, samples)`, and `NightSkyRadiance(viewDir, nightSkyLuminance)`. |
 | `Common/Brdf.hlsli` | `DistributionGgx`, `VisibilitySmithGgxCorrelated`, `FresnelSchlick`. |
 | `Common/Lighting.hlsli` | `CalcPbrLighting` and `SpecularAntiAliasing`. |
+| `Common/Clusters.hlsli` | The cluster grid constants, `ClusterSlice`, `ClusterIndex`, `ClusterBounds`, `SphereIntersectsAabb`, `LoadPointLight`, and `PointLightRadiance`, described in Clustered lights. |
 
 HLSL functions use PascalCase, so the ported GLSL names are renamed (`skyRadiance` is `SkyRadiance`, `getTransmittanceToSun` is `TransmittanceToSun`, `V_SmithGGXCorrelated` is `VisibilitySmithGgxCorrelated`).
 
@@ -1192,6 +1194,97 @@ The terrain's buffer reads tie the upload pass to the terrain pass, so the uploa
 `TextureUploader.Upload(commands, RgbaImage, format)` creates a texture in `format`, `Rgba8Unorm` by default, with `ShaderResource` and `CopyDest` usage and copies the image rows into an upload allocation at `TextureCopy.RowPitch`. The allocation is aligned to `TextureCopy.PlacementAlignment`. It records a barrier from `Undefined` with `Discard` to `CopyDest`, the copy, and a barrier from `CopyDest` to `ShaderResource` for pixel shading, then creates the sampled view. It returns `UploadedTexture(Texture, View)`, and the caller releases both. The client uploads the HUD avatar and the hotbar's atlas texture through it, and `GpuBlockAtlas` uploads the block atlas layers through it.
 
 `AtlasPacker.Pack` is the one CPU packer for block textures, and both renderers upload its result. It lays textures out in a square grid of tiles sized to the largest texture and returns a `PackedAtlas` that holds the width, height, six RGBA8 layers (diffuse, normal, ambient occlusion, specular, metallic, roughness), and the UV rectangle of each texture through `IAtlasUvs`. A texture without a material map gets a constant tile in that layer. The normal tile is `(128, 128, 255, 255)`, ambient occlusion and roughness are white, and specular and metallic are black. The OpenGL `TextureAtlas` uploads a `PackedAtlas` and keeps its public behavior.
+
+## Clustered lights
+
+Point lights, the torch's light among them, are culled into per-cluster light lists by one compute pass per frame. The grid splits the screen into 16 by 9 tiles and the view depth into 24 exponential slices between 0.1 and 400 view-space units, which gives 3,456 clusters. A frame culls at most 256 lights and a cluster holds at most 100. Tile row 0 is the top of the screen, because `SV_Position` has a top-left origin on both backends. View space is right-handed with the camera looking down -Z, as `System.Numerics` builds it.
+
+| Decision | Reason |
+|---|---|
+| Each cluster owns a fixed slot of 100 indices at `cluster * 100` in the index buffer, beside one count per cluster. | No atomic counter, no reset pass, and no offset per cluster. A shading pass finds a cluster's lights from its index alone. |
+| One compute pass computes each cluster's view-space AABB inline and culls the lights against it. | The AABB is a few multiplies and two `pow` calls, so it costs less than storing and loading a separate AABB buffer, and there is no AABB build pass to schedule or invalidate on resize. |
+| The frame's lights live in the upload ring and are read through `UploadAllocation.RawView` as a `ByteAddressBuffer`. | They change every frame, so a persistent buffer would only add a copy. |
+| The cluster bounds depend only on the cluster index and the projection's half-field-of-view tangents, so neither `ClusterBounds` nor `ClusterCullConstants` carries the screen size. | A tile's edges sit at `screenSize * x / 16` pixels, which is the NDC coordinate `2x / 16 - 1` for any screen size, so the screen size cancels out of the bounds. |
+| `LightClusters` takes the `PipelineLibrary` in its constructor, and `LightClusterFrame` has no screen size. | `AddPass` keeps to two parameters, and the cull reads nothing that depends on the screen size. |
+| The count and index buffers also carry `CopySource` usage. | The GPU tests copy them to readback buffers. |
+| Imports start and end in `BufferAccess(PixelShading, ShaderResource)`. | That is where the shading passes read the lists, so the graph emits one barrier into the cull and one back out. |
+
+### Pure cluster math
+
+`ClusterGrid` in `SharpCraft.Engine.Rendering.Lighting` holds the grid constants (`TilesX`, `TilesY`, `Slices`, `ClusterCount`, `NearDepth`, `FarDepth`, `MaxLights`, `MaxLightsPerCluster`) and three functions that `Common/Clusters.hlsli` mirrors.
+
+- `SliceOf(viewZ)` takes the depth `max(-viewZ, NearDepth)` and returns `floor(log(depth / NearDepth) / log(FarDepth / NearDepth) * Slices)` clamped to [0, `Slices` - 1]. A point behind the camera falls in slice 0 and a point beyond the far depth in the last slice.
+- `IndexOf(pixel, viewZ, screenSize)` returns `x + y * TilesX + slice * TilesX * TilesY`, where the tile is `floor(pixel / (screenSize / tiles))` clamped to the grid.
+- `BoundsOf(index, tanHalfFov)` returns the view-space `ClusterBounds(Min, Max)` of the cluster. `tanHalfFov` is `(1 / M11, 1 / M22)` of the projection. The tile's top-left and bottom-right corners become view rays `(ndc * tanHalfFov, -1)`, with NDC Y equal to `1 - 2y / TilesY`, and the box spans both rays scaled by the slice's start depth `NearDepth * (FarDepth / NearDepth)^(slice / Slices)` and by the next slice's start depth.
+
+`ClusterLightAssignment.Assign(bounds, lights)` returns, in ascending order, the indices of the `ViewSpaceSphere(Center, Radius)` lights whose clamped closest point on the box lies within the radius, stopping at `MaxLightsPerCluster`. It is the CPU reference that the GPU test compares the cull against.
+
+### Shaders and shared structs
+
+`PointLight`, 44 bytes, one light in the frame's light list. Lights are packed at a 44-byte stride.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `Position` | `float3` |
+| 12 | `Range` | `float` |
+| 16 | `Color` | `float3` |
+| 28 | `Intensity` | `float` |
+| 32 | `Attenuation` | `float3` |
+
+`Attenuation` holds the constant, linear, and quadratic coefficients.
+
+`ClusterCullConstants`, 92 bytes, the constant buffer of `cluster_cull_cs` at `b1`, written into a 256-byte-aligned upload allocation.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `View` | `float4x4` |
+| 64 | `TanHalfFov` | `float2` |
+| 72 | `LightsIndex` | `uint` |
+| 76 | `LightsByteOffset` | `uint` |
+| 80 | `LightCount` | `uint` |
+| 84 | `CountsIndex` | `uint` |
+| 88 | `IndicesIndex` | `uint` |
+
+`Common/Clusters.hlsli` holds `static const` mirrors of the grid constants and the shader side of the grid.
+
+| Function | Contents |
+|---|---|
+| `ClusterSlice(viewZ)` | `ClusterGrid.SliceOf`. |
+| `ClusterIndex(pixel, viewZ, screenSize)` | `ClusterGrid.IndexOf`, with `SV_Position.xy` as the pixel. |
+| `ClusterBounds(index, tanHalfFov, out minimum, out maximum)` | `ClusterGrid.BoundsOf`. |
+| `SphereIntersectsAabb(center, radius, minimum, maximum)` | The test `ClusterLightAssignment` uses. |
+| `LoadPointLight(lightsIndex, byteOffset, lightIndex)` | `ByteAddressBuffer.Load<PointLight>` at `byteOffset + lightIndex * 44`. |
+| `PointLightRadiance(light, worldPosition, out toLight)` | Sets `toLight` to the normalized direction to the light. Returns 0 beyond `Range`, and otherwise `Color * Intensity / (constant + linear * d + quadratic * d * d)`, as legacy `terrain.frag` does. |
+
+`cluster_cull_cs` runs `[numthreads(64, 1, 1)]` with one thread per cluster and returns past `ClusterCount`. Each thread computes its cluster's bounds, transforms every light's center into view space with `View`, tests the sphere, writes up to 100 indices into its slot through the index buffer's `RWByteAddressBuffer`, and stores its count at `cluster * 4` in the count buffer.
+
+A shading pass loops over a cluster by loading the count from the count buffer's raw view at `cluster * 4` bytes and each light index from the index buffer's raw view at `(cluster * 100 + i) * 4` bytes, then loading the light with `LoadPointLight`.
+
+### LightClusters
+
+`LightClusters(IGpuDevice, PipelineLibrary)` creates the two persistent `DeviceLocal` buffers with `ShaderResource`, `UnorderedAccess`, and `CopySource` usage, named `Cluster light counts` (3,456 times 4 bytes) and `Cluster light indices` (3,456 times 100 times 4 bytes), each with a raw SRV and a raw UAV. `Dispose` releases both buffers and all four views through the device.
+
+`AddPass(graph, LightClusterFrame(View, Projection, Lights))` runs between `BeginFrame` and `EndFrame`.
+
+1. It writes the first 256 `PointLightData` as `PointLight` records into one 16-byte-aligned upload allocation, at least one record long so the offset is valid with zero lights. `Attenuation` is `(Constant, Linear, Quadratic)`.
+2. It writes `ClusterCullConstants` into a 256-byte-aligned upload allocation, with `TanHalfFov` from the projection and the UAV indices of both buffers.
+3. It imports both buffers with `BufferAccess(PixelShading, ShaderResource)` as the initial and final state.
+4. It adds the compute pass `Light clusters`, which declares `WriteBuffer` on both, sets the `cluster_cull_cs` pipeline through `ComputePipelineKey`, binds the constants with `SetConstantBuffer`, and dispatches 54 groups.
+
+It returns `ClusterLightViews(Lights, LightsByteOffset, Counts, Indices, CountsBuffer, IndicesBuffer)`, which holds the light list's raw view and byte offset, the SRVs of both buffers, and their graph references, so shading passes declare `ReadBuffer` on the two buffers.
+
+### Tests
+
+`ClusterGridTests` and `ClusterLightAssignmentTests` in `tests/SharpCraft.Engine.Rendering.Tests/Lighting` cover the cluster index math and the light-list bounds. They check the slice at, inside, and beyond the near and far depths and behind the camera, both sides of every exponential slice boundary, the index of the top-left and bottom-right pixels and of a Faker pixel inside a Faker tile, that the bounds of the cluster `IndexOf` returns for a projected Faker view-space point contain that point, that the top-left tile lies above and left of the view axis, and that the next slice starts where a cluster ends. The assignment keeps spheres that touch the box, drops spheres outside it, including one beyond a corner whose distance per axis is inside the radius, and caps at 100 by keeping the lowest indices.
+
+The GPU tests in `RhiGpu` run on both backends.
+
+| Test class | Proves | Tolerance |
+|---|---|---|
+| `ClusterMathTests` | `ClusterMath.hlsl`, run through `StorageReadback`, returns `ClusterIndex` equal to `ClusterGrid.IndexOf` for Faker pixels, screen sizes, and depths, and `ClusterBounds` equal to `ClusterGrid.BoundsOf` for Faker clusters and field-of-view tangents. | Exact for the index, 1e-4 relative with a 1e-6 floor for the bounds |
+| `LightClustersTests` | A graph holding the `Light clusters` pass and a readback pass that copies both buffers to `Readback` buffers, run through `RenderGraphExecutor` and `PipelineLibrary` over the test output's `Shaders` directory with Faker lights in front of a Faker reversed-Z camera, gives every cluster exactly the count and index list `ClusterLightAssignment` produces. With 300 lights, where the 44 past the cap cover the whole view, no listed index reaches 256. With 120 lights at one point, every cluster whose box contains the point lists exactly indices 0 to 99. | Exact |
+
+`ClusterMath.hlsl` has the entries `CSIndex`, `CSMinimum`, and `CSMaximum` over the pass constants `ClusterMathConstants(Pixel, ScreenSize, TanHalfFov, ViewZ, Cluster, OutputIndex)`, and stores the index as a float or a corner of the bounds. The exact comparison in `LightClustersTests` redraws any Faker light whose sphere surface lies within 5e-3 of some cluster's box, because the GPU's `pow` and matrix transform differ from the CPU's in the last bits.
 
 ## GPU testing
 

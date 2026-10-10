@@ -62,6 +62,13 @@
       "entryPoint": "PSMain",
       "stage": "Pixel",
       "defines": []
+    },
+    {
+      "name": "cluster_cull_cs",
+      "source": "Passes/ClusterCull.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
     }
   ]
 }
