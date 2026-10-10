@@ -12,10 +12,12 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="Clusters">The frame's per-cluster light lists.</param>
 /// <param name="ShadowMap">The cascade array the frame constants index, or null when the frame has no shadow map.</param>
 /// <param name="AerialPerspective">The aerial perspective atlas the water applies to its own color, or null for none.</param>
+/// <param name="Occupancy">The clipmap buffer this frame's occupancy upload writes, or null in a frame without an upload.</param>
 public sealed record WaterDraw(
     SceneTargets Targets,
     IReadOnlyCollection<GpuChunkMesh> Meshes,
     IReadOnlyList<ChunkUploadBuffers> Uploads,
     ClusterLightViews Clusters,
     TextureRef? ShadowMap,
-    TextureRef? AerialPerspective);
+    TextureRef? AerialPerspective,
+    BufferRef? Occupancy = null);

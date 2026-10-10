@@ -62,6 +62,11 @@ public static class WaterGraphPass
                     pass.ReadTexture(atlas);
                 }
 
+                if (draw.Occupancy is { } occupancy)
+                {
+                    pass.ReadBuffer(occupancy, BarrierSync.PixelShading);
+                }
+
                 pass.WriteColor(draw.Targets.Color, LoadOp.Load);
             },
             passContext =>

@@ -65,6 +65,11 @@ public static class TerrainGraphPass
                     pass.ReadTexture(ambientOcclusion, BarrierSync.PixelShading);
                 }
 
+                if (draw.Occupancy is { } occupancy)
+                {
+                    pass.ReadBuffer(occupancy, BarrierSync.PixelShading);
+                }
+
                 pass.WriteColor(draw.Targets.Color, LoadOp.Load);
                 pass.WriteDepth(draw.Targets.Depth, LoadOp.Load);
             },
