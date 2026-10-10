@@ -11,7 +11,6 @@ namespace SharpCraft.Engine.Rendering.Gpu;
 public sealed class TextureUploader(IGpuDevice device)
 {
     private static readonly SubresourceRange _firstMip = new(0, 1);
-    private static readonly TextureViewDesc _view = new(RhiFormat.Rgba8Unorm, 0, 1);
 
     /// <summary>
     /// Records the copy of an image into a new texture and leaves it readable by pixel shaders.
@@ -19,15 +18,16 @@ public sealed class TextureUploader(IGpuDevice device)
     /// </summary>
     /// <param name="commands">The frame's command list.</param>
     /// <param name="image">The image.</param>
+    /// <param name="format">The four-byte RGBA format of the texture and its view, <see cref="RhiFormat.Rgba8UnormSrgb"/> for sRGB-encoded color.</param>
     /// <returns>The texture and its sampled view.</returns>
-    public UploadedTexture Upload(ICommandList commands, RgbaImage image)
+    public UploadedTexture Upload(ICommandList commands, RgbaImage image, RhiFormat format = RhiFormat.Rgba8Unorm)
     {
         var texture = device.CreateTexture(
-            new TextureDesc(image.Width, image.Height, 1, RhiFormat.Rgba8Unorm, TextureUsage.ShaderResource | TextureUsage.CopyDest),
+            new TextureDesc(image.Width, image.Height, 1, format, TextureUsage.ShaderResource | TextureUsage.CopyDest),
             nameof(UploadedTexture));
 
         var rowBytes = image.Width * 4;
-        var rowPitch = TextureCopy.RowPitch(RhiFormat.Rgba8Unorm, image.Width);
+        var rowPitch = TextureCopy.RowPitch(format, image.Width);
         var upload = device.AllocateUpload(rowPitch * image.Height, TextureCopy.PlacementAlignment);
         for (var row = 0; row < image.Height; row++)
         {
@@ -68,6 +68,6 @@ public sealed class TextureUploader(IGpuDevice device)
                     Discard: false)
             ]);
 
-        return new UploadedTexture(texture, device.CreateShaderResourceView(texture, _view));
+        return new UploadedTexture(texture, device.CreateShaderResourceView(texture, new TextureViewDesc(format, 0, 1)));
     }
 }
