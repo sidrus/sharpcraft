@@ -2,15 +2,12 @@ using Microsoft.Extensions.Logging;
 using SharpCraft.Client.Gameplay;
 using SharpCraft.Client.Integrations.Steam;
 using SharpCraft.Client.UI;
-using SharpCraft.Engine.Rendering.Cameras;
 using SharpCraft.Engine.Rendering.Chunks;
-using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
 using SharpCraft.Engine.Rendering.PostProcessing;
 using SharpCraft.Engine.Rendering.Renderers;
 using SharpCraft.Engine.Rendering.Shaders;
 using SharpCraft.Engine.Rendering.Textures;
-using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk.UI;
 using Silk.NET.Maths;
 using Silk.NET.OpenGL;
@@ -27,11 +24,8 @@ namespace SharpCraft.Client.Rendering;
 /// </summary>
 public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRenderer
 {
-    private static readonly Vector3 _underwaterFog = new(0.0f, 0.4f, 0.8f);
-    private static readonly Vector3 _skyFog = new(0.53f, 0.81f, 0.92f);
-
     private readonly ILogger<LegacyGlGameRenderer> _logger = session.Sdk.LoggerFactory.CreateLogger<LegacyGlGameRenderer>();
-    private readonly LightingSystem _lighting = (LightingSystem)session.Sdk.Lighting;
+    private readonly GameRenderContextBuilder _contextBuilder = new(session.World, session.Sdk);
     private GL? _gl;
     private ImGuiController? _imGui;
     private HudManager? _huds;
@@ -99,14 +93,17 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
     /// <inheritdoc />
     public void Render(GameFrame frame)
     {
-        if (_gl is null || _pipeline is null || _imGui is null || _huds is null || _avatarLoader is null)
+        if (_gl is null || _pipeline is null || _postProcessing is null || _imGui is null || _huds is null || _avatarLoader is null)
         {
             return;
         }
 
         ApplyVSync();
 
-        var context = BuildRenderContext(frame);
+        var context = _contextBuilder.Build(frame, session.Window.Size) with
+        {
+            Atmosphere = new AtmosphereSettings(_postProcessing.RayleighScale, _postProcessing.MieScale, _postProcessing.OzoneScale, _postProcessing.ScatteringG)
+        };
         _gl.ClearColor(context.Fog.FogColor.X, context.Fog.FogColor.Y, context.Fog.FogColor.Z, 1.0f);
 
         _pipeline.Execute(session.World, context);
@@ -182,42 +179,6 @@ public sealed partial class LegacyGlGameRenderer(GameSession session) : IGameRen
             window.FramesPerSecond = 0;
             window.UpdatesPerSecond = 0;
         }
-    }
-
-    private RenderContext BuildRenderContext(GameFrame frame)
-    {
-        var window = session.Window;
-        var world = session.World;
-        var camera = frame.Camera;
-        var alpha = frame.InterpolationAlpha;
-
-        var cameraPosition = (camera as FirstPersonCamera)?.GetInterpolatedPosition(alpha) ?? camera.Position;
-        var block = world.GetBlock((int)Math.Floor(cameraPosition.X), (int)Math.Floor(cameraPosition.Y), (int)Math.Floor(cameraPosition.Z));
-        var isUnderwater = block.IsFluid;
-
-        var sunElevation = Sun.ElevationOf(_lighting.Sun.Direction);
-        var fogColor = (isUnderwater ? _underwaterFog : _skyFog) * Photometry.LambertianLuminance(
-            DaylightModel.HorizontalIlluminance(sunElevation),
-            cosIncidence: 1.0f,
-            albedo: 1.0f);
-
-        return RenderContextBuilder.Build(
-            view: camera.GetViewMatrix(alpha),
-            projection: camera.GetProjectionMatrix((float)window.Size.X / window.Size.Y),
-            cameraPosition: cameraPosition,
-            fogColor: fogColor,
-            viewDistance: world.Size * World.ChunkSize,
-            screenWidth: window.Size.X,
-            screenHeight: window.Size.Y,
-            sun: new DirectionalLightData(_lighting.Sun.Direction, _lighting.Sun.Color, _lighting.Sun.IlluminanceLux),
-            pointLights: _lighting.GetActivePointLights().ToArray(),
-            isUnderwater: isUnderwater,
-            time: _lighting.WorldTime?.Time ?? 0f,
-            settings: session.Sdk.GraphicsSettings,
-            atmosphereRayleigh: _postProcessing?.RayleighScale ?? 1.0f,
-            atmosphereMie: _postProcessing?.MieScale ?? 1.0f,
-            atmosphereOzone: _postProcessing?.OzoneScale ?? 1.0f,
-            atmosphereMieG: _postProcessing?.ScatteringG ?? 0.8f);
     }
 
     private static void InitializeGraphicsState(GL gl)
