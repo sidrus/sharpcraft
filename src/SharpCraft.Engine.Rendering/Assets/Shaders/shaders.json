@@ -69,6 +69,69 @@
       "entryPoint": "CSMain",
       "stage": "Compute",
       "defines": []
+    },
+    {
+      "name": "shadow_vs",
+      "source": "Passes/Shadow.hlsl",
+      "entryPoint": "VSMain",
+      "stage": "Vertex",
+      "defines": []
+    },
+    {
+      "name": "shadow_ps",
+      "source": "Passes/Shadow.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "static_mesh_vs",
+      "source": "Passes/StaticMesh.hlsl",
+      "entryPoint": "VSMain",
+      "stage": "Vertex",
+      "defines": []
+    },
+    {
+      "name": "static_mesh_ps",
+      "source": "Passes/StaticMesh.hlsl",
+      "entryPoint": "PSMain",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
+      "name": "ibl_sky_capture_cs",
+      "source": "Passes/IblSkyCapture.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "ibl_downsample_cs",
+      "source": "Passes/IblDownsample.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "ibl_irradiance_cs",
+      "source": "Passes/IblIrradiance.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "ibl_prefilter_cs",
+      "source": "Passes/IblPrefilter.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
+    },
+    {
+      "name": "ibl_dfg_cs",
+      "source": "Passes/IblDfg.hlsl",
+      "entryPoint": "CSMain",
+      "stage": "Compute",
+      "defines": []
     }
   ]
 }
