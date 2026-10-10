@@ -13,10 +13,14 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
 {
     private const float Tolerance = 1e-3f;
+    private const float DepthTolerance = 1e-6f;
 
     private static readonly ShaderManifestEntry _vertex = new("graph_probe_vs", "GraphProbe.hlsl", "VSMain", ShaderStage.Vertex, []);
     private static readonly ShaderManifestEntry _fill = new("graph_probe_fill_ps", "GraphProbe.hlsl", "PSFill", ShaderStage.Pixel, []);
     private static readonly ShaderManifestEntry _sample = new("graph_probe_sample_ps", "GraphProbe.hlsl", "PSSample", ShaderStage.Pixel, []);
+    private static readonly ShaderManifestEntry _layerVertex = new("graph_layer_probe_vs", "GraphLayerProbe.hlsl", "VSMain", ShaderStage.Vertex, []);
+    private static readonly ShaderManifestEntry _layerDepth = new("graph_layer_probe_depth_ps", "GraphLayerProbe.hlsl", "PSDepth", ShaderStage.Pixel, []);
+    private static readonly ShaderManifestEntry _sampleLayers = new("graph_layer_probe_sample_ps", "GraphLayerProbe.hlsl", "PSSampleLayers", ShaderStage.Pixel, []);
     private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
     private static readonly TextureAccess _copySource = new(BarrierSync.Copy, BarrierAccess.CopySource, TextureLayout.CopySource);
     private static readonly TextureAccess _rendered = new(BarrierSync.RenderTarget, BarrierAccess.RenderTarget, TextureLayout.RenderTarget);
@@ -176,6 +180,70 @@ public class RenderGraphExecutorTests(GpuDeviceFixture fixture)
         device.Release(target.Handle);
 
         texels.ShouldBeApproximately(Repeat(nearColor, target), Tolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Execute_WhenPassesWriteSeparateLayersOfADepthArray_ShouldSampleEachLayersDepth(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var probe = new GpuProbe(device);
+        var depths = new[] { _faker.Random.Float(0.01f, 0.99f), _faker.Random.Float(0.01f, 0.99f) };
+        var target = probe.CreateTexture(new TextureDesc(depths.Length, 1, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
+        var shadowDesc = new TextureDesc(
+            _faker.Random.Int(1, 64),
+            _faker.Random.Int(1, 64),
+            1,
+            Format.D32Float,
+            TextureUsage.DepthStencil | TextureUsage.ShaderResource,
+            TextureDimension.Texture2D,
+            depths.Length);
+        var writeDepth = device.CreateGraphicsPipeline(
+            new GraphicsPipelineDesc(
+                probe.CompileShader(_layerVertex),
+                probe.CompileShader(_layerDepth),
+                [],
+                CullMode.None,
+                BlendMode.Opaque,
+                new DepthTest(Format.D32Float, DepthCompare.Greater, true)),
+            _layerDepth.Name);
+        var sampleLayers = device.CreateGraphicsPipeline(
+            new GraphicsPipelineDesc(probe.CompileShader(_layerVertex), probe.CompileShader(_sampleLayers), [Format.Rgba32Float], CullMode.None, BlendMode.Opaque),
+            _sampleLayers.Name);
+        using var executor = new RenderGraphExecutor(device);
+
+        var graph = new RenderGraph();
+        var output = graph.ImportTexture("Target", target.Handle, target.Desc, _undefined, _copySource);
+        var shadow = default(TextureRef);
+        graph.AddPass(
+            "Layer 0",
+            pass =>
+            {
+                shadow = pass.CreateTexture("Shadow", shadowDesc);
+                pass.WriteDepth(shadow.SelectLayer(0), LoadOp.Clear);
+            },
+            context => DrawQuad(context, writeDepth, new GraphProbeConstants(Vector4.Zero, 0, depths[0])));
+        graph.AddPass(
+            "Layer 1",
+            pass => pass.WriteDepth(shadow.SelectLayer(1), LoadOp.Clear),
+            context => DrawQuad(context, writeDepth, new GraphProbeConstants(Vector4.Zero, 0, depths[1])));
+        graph.AddPass(
+            "Sample layers",
+            pass =>
+            {
+                pass.ReadTexture(shadow);
+                pass.WriteColor(output, LoadOp.DontCare);
+            },
+            context => DrawQuad(context, sampleLayers, new GraphProbeConstants(Vector4.Zero, context.ResolveBindless(shadow).Value, 0)));
+        ExecuteFrame(device, executor, graph);
+        var texels = ReadGraphOutput(probe, target);
+        device.Release(writeDepth);
+        device.Release(sampleLayers);
+        device.Release(target.Handle);
+
+        texels.ShouldBeApproximately(depths.Select(depth => new Vector4(depth, 0f, 0f, 1f)).ToList(), DepthTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
