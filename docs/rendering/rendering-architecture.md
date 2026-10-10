@@ -24,8 +24,8 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Frames in flight | Two frames in flight, three swapchain buffers. | Lowest latency that keeps the GPU fed. |
 | Device loss | Logged and the game exits. No recovery. | No current requirement for recovery. |
 | RHI namespace | Every RHI type lives in `SharpCraft.Engine.Rhi` in the project root. The RHI defines its own `Rectangle` and `Extent2D`. | The contract carries no Silk.NET, `System.Drawing`, or native type, so backends and tests depend on nothing but the RHI. |
-| Descriptor scope | Descriptors carry only the fields a current pass uses. `TextureDimension` with `ArrayLayers`, view dimensions and layer ranges, and the depth attachment layer serve the P3 shadow cascades and IBL cubemaps. Primitive topology, stencil state, a mip on color attachments, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
-| Depth | `D32Float` is the only depth attachment format, with no stencil. `DepthCompare` holds only the reversed-Z comparisons `Greater` and `GreaterEqual`. `DepthTest.Clamp` clamps depth instead of clipping it, for shadow casters. | Reversed-Z with an infinite far plane needs nothing else, and a stencil format has no consumer. Shadow casters between the light and the cascade's near plane must still write depth, and clamping them to the near end keeps them in the map without stretching the cascade. |
+| Descriptor scope | Descriptors carry only the fields a current pass uses. `TextureDimension` with `ArrayLayers`, view dimensions and layer ranges, and the depth attachment layer serve the shadow cascades and IBL cubes. Primitive topology, stencil state, a mip on color attachments, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
+| Depth | `D32Float` is the only depth attachment format, with no stencil. `DepthCompare` holds only the reversed-Z comparisons `Greater` and `GreaterEqual`. `DepthTest.Clamp` clamps depth instead of clipping it, for shadow casters. | Reversed-Z with an infinite far plane needs nothing else, and a stencil format has no consumer. Shadow casting gives the reason for the clamp. |
 | Pipeline caching | `PipelineLibrary` caches pipelines by a key that names manifest entries. Passes ask for their pipeline every frame instead of holding the handle. | Hot reload rebuilds pipelines in place, and a key that names shaders stays equal across a replacement. |
 | Timestamps | Each frame slot owns `TimestampQueries.Capacity` (256) timestamp queries. The graph executor times up to 128 passes per frame, and the ticks are read two frames later without a stall. | The GPU timings overlay needs per-pass times, and reading them after the frame's fence never waits on the GPU. |
 | P2 exposure | The output pass uses `ManualExposure`, a physical camera metered on a middle-gray surface under the sun's horizontal illuminance. Histogram auto-exposure replaces it in P4. | It matches the legacy renderer's manual exposure path, so differences in a side-by-side comparison with it come from the port alone. |
@@ -37,6 +37,17 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Copy row pitch | Every buffer-to-texture and texture-to-buffer copy lays rows out at `TextureCopy.RowPitch`, the row bytes rounded up to 256. | Direct3D 12 requires 256-byte row alignment. Vulkan accepts it, so one layout serves both backends and the readback helpers. |
 | Device creation | Each backend exposes `static Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)` on its device class. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. | The composition root and the GPU test fixture create devices the same way, and the RHI stays free of logging types. |
 | lavapipe packaging | `SharpCraft.Rendering.TestSupport` copies the lavapipe natives itself instead of taking NuGet's assets. | The package's `linux-x64-nodmabuf` folder makes NuGet asset resolution raise NETSDK1206, which fails the build under `TreatWarningsAsErrors`. |
+| Shadow cascade depth | Cascades use reversed depth, so the light's near plane maps to depth 1 and the far end of the cascade's range to 0. | The RHI then needs no conventional-depth compare or sampler. `DepthCompare` keeps only `Greater` and `GreaterEqual`, the shadow pass clears to 0 like every other depth target, and `ShadowCompare` keeps its single `GREATER` comparison. |
+| Shadow casting | The caster pipeline is depth-only (`Format.Unknown` as the color format) with depth clamping, draws both faces, and every resident opaque mesh casts into every cascade with no culling against the cascade. | Clamping keeps casters between the light and the cascade's near plane in the map without stretching the cascade, and a frustum test against the cascade would drop exactly those casters. The chunk meshes keep the OpenGL winding that Terrain culling describes, and the legacy pass also disables culling and draws every loaded chunk. |
+| Shadow map lifetime | The cascade array is a persistent texture that the graph imports every frame from `Undefined` with no final state. | The frame constants carry its bindless view and are written before the graph executes, so the view must exist before any pass resolves it. Every layer is cleared and redrawn each frame, so the first barrier discards the previous contents instead of waiting on them. |
+| Sun shadows | A frame casts sun shadows only when it has a sun whose illuminance is above 0. Otherwise it adds no shadow pass and its frame constants carry `CascadeCount` 0. | Without sunlight the shadowed term is 0 everywhere, so the four cascade passes would draw every chunk for no visible change. |
+| Cluster light lists | Each cluster owns a fixed slot of 100 indices at `cluster * 100` beside one count per cluster, filled by one compute pass that computes the cluster's view-space AABB inline. | No atomic counter, no reset pass, no offset per cluster, and no AABB buffer to store, schedule, or invalidate on resize. A shading pass finds a cluster's lights from its index alone, and the AABB costs a few multiplies and two `pow` calls. |
+| Frame lights | The frame's point lights live in the upload ring and are read through `UploadAllocation.RawView` as a `ByteAddressBuffer`. | They change every frame, so a persistent buffer would only add a copy. |
+| IBL ownership | `EnvironmentLighting` owns the IBL textures outside the render graph and records its own barriers into the command list, as `TextureUploader` does. After every bake the textures rest in `ShaderResource` for pixel and compute shading. | The bake runs only when the sun has moved, and one queue orders it after the previous frames' reads, so it needs no graph layer tracking. Later frames read the maps through their bindless indices with no barrier. |
+| DFG table format | The DFG lookup table is `Rgba16Float` with the scale in red and the bias in green. | `Format` needs no two-channel member for one table. |
+| Water depth | The water pass binds no depth attachment. It reads the scene depth as a texture and its pixel shader discards a fragment whose `SV_Position.z` is at most the opaque depth. | The pass samples the opaque depth for SSR and the bed depth, and one pass cannot sample a texture it also binds as its depth attachment. Under reversed-Z the discard is the legacy `GL_GREATER` test with depth writes off. |
+| Water reflections | With SSR enabled an "Opaque snapshot" pass copies the scene color through a full-screen `copy_ps` draw, and the water pass samples the snapshot. | A pass cannot sample the color target it draws into, and the RHI has no texture-to-texture copy, so a pixel copy needs no new command on either backend. |
+| Static meshes | The torch and every other static mesh draw inside the terrain pass after the chunks. Its light is a point light in the cluster lists. | The torch is opaque geometry over the same color and depth targets, so a pass of its own would only add a render pass boundary. |
 
 ## Projects
 
@@ -49,7 +60,7 @@ References point downward only.
 | `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
 | `SharpCraft.Engine.Rhi.D3D12` | Rhi | Vortice.Direct3D12, Vortice.DXGI, Microsoft.Direct3D.D3D12, Microsoft.Extensions.Logging.Abstractions | The Direct3D 12 device, swapchain, and command list. The Agility runtime is copied to `D3D12\` beside the executable. |
 | `SharpCraft.Engine.Rhi.Vulkan` | Rhi | Vortice.Vulkan, Vortice.VulkanMemoryAllocator, Microsoft.Extensions.Logging.Abstractions | The Vulkan device, swapchain, and command list. |
-| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, Silk.NET.Maths, StbImageSharp, and Silk.NET.OpenGL until P4 | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, shader struct mirrors, and ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block atlas (`Textures/`), lighting, and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
+| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, Silk.NET.Maths, StbImageSharp, and Silk.NET.OpenGL until P4 | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, shader struct mirrors, and ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block atlas (`Textures/`), the shadow map and cascade math (`Shadows/`), the light clusters and photometry (`Lighting/`), the IBL bake (`IBL/`), static meshes (`Meshes/`), and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
 | `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler`, `ShaderStructReflector`, `ShaderDependencyIndex`, and the console entry point the build runs. |
 | `SharpCraft.CoreMods` | Sdk | none | Base-game content. |
 | `SharpCraft.Client` | everything above | Silk.NET.Windowing, Silk.NET.Input, Facepunch.Steamworks | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
@@ -61,7 +72,7 @@ The backends, the shader compiler, `SharpCraft.Rendering.TestSupport`, and `Shar
 Test projects:
 
 - `tests/SharpCraft.Engine.Rhi.Tests` holds the pure RHI logic tests and the device-level GPU tests on both backends.
-- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph and frame tests, the shader layout reflection test, the RHI GPU tests on both backends in `RhiGpu/`, and the legacy OpenGL GPU tests in `Gpu/`. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
+- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph (`Graph/`), frame (`Frame/`), chunk (`Chunks/`), shadow (`Shadows/`), lighting and cluster (`Lighting/`), and IBL (`IBL/`) tests, the shader toolchain and layout reflection tests (`Shaders/`), the RHI GPU tests on both backends in `RhiGpu/`, and the legacy OpenGL GPU tests in `Gpu/`. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
 - `tests/SharpCraft.Rendering.TestSupport` holds `GpuDeviceFixture`, `GpuProbe` (readback helpers over `IGpuDevice`), and the software-device natives. Both test projects above reference it.
 
 During P1 to P4 the legacy GL code stays where it is in `SharpCraft.Engine.Rendering`. New RHI code in that project never touches a `Silk.NET.OpenGL` type, and the pure math the two renderers share (cameras, frustum, cascade splits, photometry, daylight model) is reused rather than copied.
@@ -133,7 +144,7 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 2. Create a `ShaderLibrary` over the client's compiled `Shaders` directory, create and select the ImGui context with the default font, build `ImGuiRenderer` over the swapchain format, and subscribe `ImGuiInputBridge`.
 3. Start the Steam avatar load through `AvatarLoader` over `RhiGuiTextureStore`.
 4. Pack the registered block textures with `AtlasPacker`, and in one frame of its own upload the block content and the torch, a `GpuStaticMesh` from `TorchModel.BuildMesh()` and `TorchModel.BuildTexture()` as an `RgbaImage`. An empty texture registry throws `InvalidOperationException`, because the scene cannot draw terrain without an atlas.
-5. Create the `PipelineLibrary` over the same `ShaderLibrary`, the `ChunkMeshManager`, the `GpuChunkMeshStore`, the `LightClusters` and the `EnvironmentLighting` over the pipeline library, the `SceneRenderer`, and the `RenderGraphExecutor`.
+5. Create the `PipelineLibrary` over the same `ShaderLibrary`, the `ChunkMeshManager`, the `GpuChunkMeshStore`, the `LightClusters` and the `EnvironmentLighting` over the pipeline library, the `ShadowMap`, the `SceneRenderer`, and the `RenderGraphExecutor`.
 6. Register `GpuTimingsHud` over the executor's `LastTimings`.
 7. In Debug, create `ShaderHotReloader` for the device's backend with `ShaderSourceRoot.Read()` and start it.
 
@@ -149,7 +160,7 @@ The `ChunkMeshManager`'s UV resolver reads `Uvs` from the current content on eve
 4. `AcquireNextImage`.
 5. Build a new `RenderGraph` and import the swapchain image as "Swapchain" with the swapchain's size and format, `RenderTarget` usage, the initial state from `SwapchainImageStates`, and the final state `SwapchainImageStates.Presented`.
 6. Build the render context through `GameRenderContextBuilder` at the framebuffer size.
-7. `SceneRenderer.AddPasses` with the context, the atlas materials, the world's loaded chunks, the torch as the only static mesh, and the swapchain image as the output in the swapchain format. This adds the IBL bake, chunk upload, light clusters, sky, terrain, sun, and output passes.
+7. `SceneRenderer.AddPasses` with the context, the atlas materials, the world's loaded chunks, the torch as the only static mesh, and the swapchain image as the output in the swapchain format. This adds the scene passes in the order Scene renderer lists.
 8. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, and `ImGui.Render`. The HUD context carries the chunk mesh manager as `MeshManager` and the avatar, and no `PostProcessing`.
 9. Add the "ImGui" pass, which writes the swapchain image with `LoadOp.Load` and records `ImGuiRenderer.Render` with the frame's draw data.
 10. `RenderGraphExecutor.Execute`, `EndFrame`, and `Present`.
@@ -162,7 +173,7 @@ The ImGui pass writes the imported swapchain image, so it always survives cullin
 
 `Resize` passes the size to `ISwapchain.Resize`. The swapchain image import takes the swapchain's size after `AcquireNextImage`, and the scene's transient color and depth targets take the camera's screen size. A new size changes their descriptors, so the transient pool creates targets at the new size and destroys the old ones after three idle frames.
 
-`Dispose` stops the Debug hot reloader first, so no compile hands bytecode to the library afterward, then waits for the device to idle. It then disposes or releases, in order, the executor with its pooled transients, the chunk store, the light clusters, the environment lighting, the torch mesh, the block content's atlas and GUI texture, the pipeline library, the avatar, the ImGui renderer and input bridge, the ImGui context, the swapchain, and the device. Every release before the device's disposal goes through the release queue.
+`Dispose` stops the Debug hot reloader first, so no compile hands bytecode to the library afterward, then waits for the device to idle. It then disposes or releases, in order, the executor with its pooled transients, the chunk store, the light clusters, the environment lighting, the shadow map, the torch mesh, the block content's atlas and GUI texture, the pipeline library, the avatar, the ImGui renderer and input bridge, the ImGui context, the swapchain, and the device. Every release before the device's disposal goes through the release queue.
 
 ### GUI textures
 
@@ -676,7 +687,7 @@ The manifest holds these entries, none with defines.
 | `water_vs`, `water_ps` | `Passes/Water.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `copy_ps` | `Passes/Copy.hlsl` | `PSMain` | Pixel |
 
-`sky_ps` and `output_ps` run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`. `output_ps` reads no frame constants.
+`sky_ps`, `output_ps`, and `copy_ps` run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`, which are the sky, sun, terrain, static mesh, and water shaders. `Shadow.hlsl` binds `ShadowViewConstants` and `cluster_cull_cs` binds `ClusterCullConstants` at `b1` instead. `output_ps`, `copy_ps`, `imgui_*`, and the IBL compute shaders read only their pass constants.
 
 | Header | Contents |
 |---|---|
@@ -689,6 +700,7 @@ The manifest holds these entries, none with defines.
 | `Common/Brdf.hlsli` | `DistributionGgx`, `VisibilitySmithGgxCorrelated`, `FresnelSchlick`. |
 | `Common/Lighting.hlsli` | `CalcPbrLighting` and `SpecularAntiAliasing`. |
 | `Common/Clusters.hlsli` | The cluster grid constants, `ClusterSlice`, `ClusterIndex`, `ClusterBounds`, `SphereIntersectsAabb`, `LoadPointLight`, and `PointLightRadiance`, described in Clustered lights. |
+| `Common/Shadows.hlsli` | `FibonacciDisk`, `ShadowNoise`, `PenumbraRadiusTexels`, `BlockerDepth`, and `CalcShadowCsm`, described in Shadows. |
 | `Common/Ibl.hlsli` | `CubeDirection`, `RadicalInverseVdc`, `Hammersley`, `ImportanceSampleGgx`, `GeometrySchlickGgxIbl`, `GeometrySmithIbl`, `FresnelSchlickRoughness`, `SpecularOcclusion`, `CaptureSkyRadiance`, and `EvaluateIbl`, described in Image-based lighting. |
 
 HLSL functions use PascalCase, so the ported GLSL names are renamed (`skyRadiance` is `SkyRadiance`, `getTransmittanceToSun` is `TransmittanceToSun`, `V_SmithGGXCorrelated` is `VisibilitySmithGgxCorrelated`).
@@ -800,6 +812,112 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 12 | `Time` | `float` |
 | 16 | `InverseScreenSize` | `float2` |
 
+`ShadowCasterConstants`, 16 bytes, pass constants of `shadow_vs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ChunkOrigin` | `float3` |
+| 12 | `VertexBufferIndex` | `uint` |
+
+`ShadowViewConstants`, 64 bytes, the constant buffer of `shadow_vs` at `b1`, bound from one upload allocation per cascade, so shadow casting does not depend on `FrameConstants`. `ViewProjection` is the cascade's matrix from `ShadowCascades.ComputeReversedDepth`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ViewProjection` | `float4x4` |
+
+`StaticMeshConstants`, 20 bytes, pass constants of `static_mesh_vs` and `static_mesh_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `Position` | `float3` |
+| 12 | `VertexBufferIndex` | `uint` |
+| 16 | `TextureIndex` | `uint` |
+
+`PointLight`, 44 bytes, one light in the frame's light list, packed at a 44-byte stride. `Attenuation` holds the constant, linear, and quadratic coefficients.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `Position` | `float3` |
+| 12 | `Range` | `float` |
+| 16 | `Color` | `float3` |
+| 28 | `Intensity` | `float` |
+| 32 | `Attenuation` | `float3` |
+
+`ClusterCullConstants`, 92 bytes, the constant buffer of `cluster_cull_cs` at `b1`, written into a 256-byte-aligned upload allocation.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `View` | `float4x4` |
+| 64 | `TanHalfFov` | `float2` |
+| 72 | `LightsIndex` | `uint` |
+| 76 | `LightsByteOffset` | `uint` |
+| 80 | `LightCount` | `uint` |
+| 84 | `CountsIndex` | `uint` |
+| 88 | `IndicesIndex` | `uint` |
+
+`IblSkyCaptureConstants`, 44 bytes, pass constants of `ibl_sky_capture_cs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ToSun` | `float3` |
+| 12 | `OutputIndex` | `uint` |
+| 16 | `SunColor` | `float3` |
+| 28 | `MieG` | `float` |
+| 32 | `SunIlluminance` | `float` |
+| 36 | `NightSkyLuminance` | `float` |
+| 40 | `Size` | `uint` |
+
+`IblDownsampleConstants`, 12 bytes, pass constants of `ibl_downsample_cs`. `Size` is the face size of the mip being written.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+| 4 | `OutputIndex` | `uint` |
+| 8 | `Size` | `uint` |
+
+`IblIrradianceConstants`, 16 bytes, pass constants of `ibl_irradiance_cs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+| 4 | `OutputIndex` | `uint` |
+| 8 | `Size` | `uint` |
+| 12 | `SourceMip` | `float` |
+
+`IblPrefilterConstants`, 20 bytes, pass constants of `ibl_prefilter_cs`. `SourceResolution` is the environment's face size, 128.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+| 4 | `OutputIndex` | `uint` |
+| 8 | `Size` | `uint` |
+| 12 | `Roughness` | `float` |
+| 16 | `SourceResolution` | `float` |
+
+`IblDfgConstants`, 8 bytes, pass constants of `ibl_dfg_cs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `OutputIndex` | `uint` |
+| 4 | `Size` | `uint` |
+
+`WaterConstants`, 32 bytes, pass constants of `water_vs` and `water_ps`. `SceneColorIndex` is the opaque snapshot's view, or 0 without SSR. Bit 0 of `Flags` enables SSR and the bed depth.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ChunkOrigin` | `float3` |
+| 12 | `VertexBufferIndex` | `uint` |
+| 16 | `SceneColorIndex` | `uint` |
+| 20 | `SceneDepthIndex` | `uint` |
+| 24 | `NormalStrength` | `float` |
+| 28 | `Flags` | `uint` |
+
+`CopyConstants`, 4 bytes, pass constants of `copy_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+
 ### Passes
 
 - `imgui_vs` pulls the 20-byte `ImDrawVert` (position `float2`, uv `float2`, RGBA8 color with red in the low byte) from the `ByteAddressBuffer` at `VertexBufferIndex`, at `VertexByteOffset + SV_VertexID * 20`, and outputs `position * Scale + Translate`. `imgui_ps` multiplies the vertex color by the `Texture2D<float4>` at `TextureIndex`, sampled with `SamplerLinearClamp`.
@@ -812,6 +930,11 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
   - The clustered point lights. The cluster is `ClusterIndex` of `SV_Position.xy`, the view-space Z from `View`, and `ScreenSize`. The count comes from the raw buffer at `ClusterCountsIndex` and each index from the one at `ClusterIndicesIndex`, and each light loads through `LoadPointLight` at `ClusterLightsIndex` and `ClusterLightsByteOffset` and adds `CalcPbrLighting` with `PointLightRadiance`.
   - The ambient, `EvaluateIbl` with the interpolated normal as the geometric normal when bit 0 of `LightingFlags` is set, and otherwise the legacy non-IBL fallback.
 - `output_ps` samples the scene with `SamplerPointClamp` through `SampleLevel`, multiplies by `Exposure`, applies the underwater tint and wobble when `Underwater` is nonzero, sanitizes, tone maps with ACES Hill, applies the piecewise sRGB OETF, and adds the TPDF dither at `SV_Position.xy`.
+- `shadow_vs` and `shadow_ps` render the casters into one cascade layer, as Shadow caster pass describes.
+- `static_mesh_vs` and `static_mesh_ps` draw the torch and every other static mesh, as Static meshes describes.
+- `cluster_cull_cs` fills the per-cluster light lists, as Clustered lights describes.
+- `ibl_sky_capture_cs`, `ibl_downsample_cs`, `ibl_irradiance_cs`, `ibl_prefilter_cs`, and `ibl_dfg_cs` bake the IBL maps, as the Image-based lighting section's Compute passes describes.
+- `water_vs` and `water_ps` draw the water, and `copy_ps` copies the opaque snapshot, as Water describes.
 
 The passes port the legacy GLSL in `src/SharpCraft.Client/Assets/Shaders/` one to one, except for these deviations.
 
@@ -820,8 +943,9 @@ The passes port the legacy GLSL in `src/SharpCraft.Client/Assets/Shaders/` one t
 | The star twinkle is `0.9 + 0.1 * sin(starNoise1 * 1000)` without the `FogNear * 0.001` term. | `FogNear` served as a pseudo-time that never changed during play, and the sky has no fog constants. The twinkle stays static, and its phase differs from the legacy one by that constant. |
 | `skybox.frag`'s `computeSunDisk`, the unused sky uniforms `atmosphereRayleighScale`, `atmosphereMieScale`, and `atmosphereOzoneScale`, and `ComputeSkyColor`'s transmittance output are not ported. | The legacy sky never uses them. The sun pass draws the disk. |
 | `computeOpticalDepth`, `phaseCornetteShank`, `getMultipleScattering`, `getTwilightPhase`, `getTwilightFactor`, `computeAerialPerspective`, `H_OZONE`, and `DEFAULT_MIE_G` are not ported. | No legacy pass or probe uses them. |
-| `GeometrySchlickGGX` and `GeometrySmith` are not ported in `Brdf.hlsli`. `fresnelSchlickRoughness`, `computeSpecularAO`, and `EvaluateIBL` live in `Common/Ibl.hlsli` with the DFG bake's `GeometrySmithIbl`, as described under Image-based lighting. | Only the IBL bake and IBL evaluation use them, and water arrives later in P3. |
-| Terrain has no contact shadows and no GTAO. | Contact shadows arrive with the screen-space passes in P8 and GTAO in P4, and neither has a pass to read from yet. || `terrain_ps` reads the tangent basis as two interpolants and combines them with the normal instead of a `mat3` interpolant. | The result is identical, and two `float3` interpolants keep the signature simple on both backends. |
+| `GeometrySchlickGGX` and `GeometrySmith` are not ported in `Brdf.hlsli`. `fresnelSchlickRoughness`, `computeSpecularAO`, and `EvaluateIBL` live in `Common/Ibl.hlsli` with the DFG bake's `GeometrySmithIbl`, as described under Image-based lighting. The direct-lighting `GeometrySchlickGGX` and `GeometrySmith` live in `Water.hlsl`. | Only the IBL bake, IBL evaluation, and water use them. |
+| Terrain has no contact shadows and no GTAO. | Contact shadows arrive with the screen-space passes in P8 and GTAO in P4, and neither has a pass to read from yet. |
+| `terrain_ps` reads the tangent basis as two interpolants and combines them with the normal instead of a `mat3` interpolant. | The result is identical, and two `float3` interpolants keep the signature simple on both backends. |
 | `output_ps` has no FXAA, bloom, local exposure, auto-exposure, vignette, chromatic aberration, or AgX and Reinhard tone maps. | The output pass ports the manual physical-camera exposure and the ACES Hill path only. |
 | The NaN test uses `isnan` rather than `color == color`. | DXC may fold a self-comparison under its default floating-point rules, while `isnan` compiles to a dedicated instruction on both targets. |
 | The underwater wobble converts the top-left uv to the legacy bottom-up uv, applies the legacy offsets, and converts back. | The wobble then displaces the same screen positions as the legacy renderer. |
@@ -1084,13 +1208,10 @@ Each `Execute` records the timed pass names under `commands.FrameNumber` in a `P
 
 The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The cascades render into one `D32Float` texture array with a layer per cascade, sampled through `SamplerShadowCompare`.
 
+The Decisions table holds the cascade depth convention, the caster pipeline, the shadow map's lifetime, and when a frame casts sun shadows.
+
 | Decision | Reason |
 |---|---|
-| Cascades use reversed depth, so the light's near plane maps to depth 1 and the far end of the cascade's range to 0. | The RHI then needs no conventional-depth compare or sampler. `DepthCompare` keeps only `Greater` and `GreaterEqual`, the shadow pass clears to 0 like every other depth target, and `ShadowCompare` keeps its single `GREATER` comparison. |
-| The shadow map is a persistent texture, not a graph transient. | The frame constants carry its bindless view, and `FrameConstantsUpload.Write` runs before the graph executes, so the view must exist before any pass resolves it. |
-| The graph imports the shadow map every frame with the initial state `Undefined` and no final state. | Every cascade is cleared and redrawn each frame, so the first barrier of each layer discards the previous contents instead of waiting on them. |
-| Every resident opaque mesh casts into every cascade, with no culling against the cascade. | A frustum test against the cascade would drop the casters between the light and the cascade's near plane, which depth clamping keeps in the map. The legacy pass also draws every loaded chunk. |
-| Casters render both faces. | The legacy pass disables culling, and the chunk meshes keep the OpenGL winding that Terrain culling describes. |
 | `ShadowMap.WriteViewConstants` allocates the cascade's view constants. | The execute lambda has no device, and the shadow map already holds the device that owns it. |
 | `Common/Shadows.hlsli` keeps the legacy bias constants, and the caller offsets the receiver along its normal by `CascadeSplits[layer] * 0.0016` meters before the light-space transform, as the legacy `terrain.frag` does. | `ShadowSamplingTests` measured flat ground under a 45 degree sun at up to 0.377 shadow without the offset. With it, flat ground reads 0 at 45 and 80 degrees and 0.0011 at 30 degrees, and ground under a block reads 1, so no constant needed to change. |
 
@@ -1152,22 +1273,7 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 
 ### Shadow caster pass
 
-`Passes/Shadow.hlsl` renders the casters into one cascade layer. `VSMain` pulls the 32-byte terrain vertex's position from the `ByteAddressBuffer` at `VertexBufferIndex` at `SV_VertexID * 32`, adds `ChunkOrigin`, and outputs `mul(float4(world, 1), ViewProjection)`. `PSMain` has no outputs, so the pass writes depth only.
-
-`ShadowCasterConstants`, 16 bytes, pass constants of `Shadow.hlsl`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `ChunkOrigin` | `float3` |
-| 12 | `VertexBufferIndex` | `uint` |
-
-`ShadowViewConstants`, 64 bytes, the constant buffer of `Shadow.hlsl` at `b1`, bound with `CONSTANT_BUFFER` from one upload allocation per cascade. Shadow casting therefore does not depend on `FrameConstants`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `ViewProjection` | `float4x4` |
-
-`ViewProjection` is the cascade's matrix from `ComputeReversedDepth`.
+`Passes/Shadow.hlsl` renders the casters into one cascade layer. `VSMain` pulls the 32-byte terrain vertex's position from the `ByteAddressBuffer` at `VertexBufferIndex` at `SV_VertexID * 32`, adds `ChunkOrigin`, and outputs `mul(float4(world, 1), ViewProjection)`. `PSMain` has no outputs, so the pass writes depth only. Its constants are `ShadowCasterConstants` and `ShadowViewConstants` in Shared structs.
 
 ### Shadow tests
 
@@ -1186,14 +1292,13 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 
 ## Scene renderer
 
-`SceneRenderer(device, pipelines, chunks, clusters, environment)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. `clusters` is the `LightClusters` that culls the frame's point lights, and `environment` is the `EnvironmentLighting` that bakes the IBL maps. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size. `AddPasses` returns the `SceneTargets`, so a caller can add passes that read the scene color or depth after the scene, as the GPU tests do to read back the scene radiance.
+`SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. `clusters` is the `LightClusters` that culls the frame's point lights, `environment` is the `EnvironmentLighting` that bakes the IBL maps, and `shadowMap` is the `ShadowMap` the sun's cascades render into. The caller creates and disposes all three. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size. `AddPasses` returns the `SceneTargets`, so a caller can add passes that read the scene color or depth after the scene, as the GPU tests do to read back the scene radiance.
 
 | Decision | Reason |
 |---|---|
 | The IBL bake is a side-effect pass of its own at the start of the graph, with no resource uses, and calls `EnvironmentLighting.Record` from its execute lambda. | The bake records its own barriers and owns its textures, as Image-based lighting describes, so the graph only has to order it before the shading passes. Declaration order does that, and `MarkSideEffects` keeps the pass from being culled. |
 | The frame constants always carry the IBL maps, and `FrameConstantsUpload` sets the IBL flag whenever `Effects.UseIbl` is set. | `AddPasses` runs before any lambda, so `IsReady` is still false when the first frame is declared. The bake pass is added every frame and runs before the terrain in the same command list, and `IblBakeSchedule.ShouldBake` returns true on its first call, so `Record` bakes on the first frame and the maps are valid in every frame that reads them. `IblBakeScheduleTests` cover the first-call bake. |
-| Static meshes draw inside the terrain pass after the chunks, with the `static_mesh_vs` and `static_mesh_ps` pipeline. | The torch is opaque geometry over the same color and depth targets, so a pass of its own would only add a render pass boundary. |
-| The terrain pass reads the shadow map through an optional `TerrainDraw.ShadowMap` reference, and `AddPasses` passes null and `FrameLighting(null, ...)` until the shadow pass joins the scene. | `terrain_ps` takes every shadow input from the frame constants, and `CascadeCount` 0 leaves the sun unshadowed, so the shading needs no change when the shadow pass arrives. |
+| The terrain and water passes read the shadow map through an optional graph reference, null in a frame without sun shadows. | Both shaders take every shadow input from the frame constants, and `CascadeCount` 0 leaves the sun unshadowed, so a frame without shadows needs no other change. |
 
 | Type | Contents |
 |---|---|
@@ -1201,23 +1306,41 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 | `ScenePass(Graph, Pipelines, FrameConstants, Context)` | What every scene pass reads, which is the graph, the `PipelineLibrary`, the frame constants allocation, and the render context. |
 | `SceneTargets(Color, Depth)` | The `Rgba16Float` scene color and the `D32Float` depth. |
 | `TerrainDraw(Targets, Materials, Meshes, Uploads, Clusters, ShadowMap, StaticMeshes)` | The terrain pass's targets, atlas views, resident chunk meshes, this frame's uploaded buffers, the `ClusterLightViews` it reads, the graph reference of the cascade texture array or null, and the static meshes. |
+| `ShadowDraw(Map, Cascades, Meshes, Uploads)` | The shadow passes' inputs, described in Shadow graph pass. |
+| `WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap)` | The water pass's inputs, described in the Water section's Graph passes. |
 | `OutputDraw(SceneColor, Target, TargetFormat)` | The scene color the output pass reads and the display target it writes. |
 | `ChunkUploadBuffers(Vertices, Indices)` | The graph references of one uploaded chunk mesh's buffers. |
 | `FrameLighting(Shadows, Ibl, Clusters)` | The frame-wide lighting resources `FrameConstantsUpload` writes into the frame constants, described in Frame and pass constants. |
 
-`AddPasses` first adds the IBL bake pass with `IblBakeInputs.FromContext(context)`. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. It writes the frame constants through `FrameConstantsUpload.Write` with `FrameLighting(null, ibl, clusterViews)`, where `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, and `PrefilterMipCount`, and adds the sky, terrain with the frame's static meshes, sun, and output passes. Shadows stay null until the shadow pass joins the scene. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`.
+`AddPasses` first adds the IBL bake pass with `IblBakeInputs.FromContext(context)`. It then calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()` and adds the chunk upload pass. It adds the light clusters pass through `LightClusters.AddPass` with the camera's `View` and `Projection` and `Lighting.PointLights`, or an empty list when that is null. `LightClusterFrame` takes no screen size, because the cluster bounds do not depend on it. `SunShadowCascades.Compute(context)` returns the cascades from `ShadowCascades.ComputeReversedDepth` with the camera's `View` and `Projection`, the sun's direction, and the `ShadowMapSettings` values, or null when the context has no sun or the sun's illuminance is at most 0. `AddPasses` writes the frame constants through `FrameConstantsUpload.Write` with `FrameLighting(shadows, ibl, clusterViews)`, where `shadows` is `ShadowLighting(cascades, shadowMap.View)` or null, and `ibl` is the `IblMaps` of the environment's `Irradiance`, `Prefilter`, `Dfg`, and `PrefilterMipCount`. With cascades it adds the shadow passes through `ShadowGraphPass.Add` over a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`, the same snapshot the terrain draws. It then adds the sky, the terrain with the frame's static meshes, the sun, the water through `WaterGraphPass.Add` with `GpuChunkMeshStore.WaterMeshes`, and the output. The terrain and water passes take the shadow map reference `ShadowGraphPass.Add` returned, or null. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`. `SunShadowCascadesTests` cover the frame without a sun, the sun without light, and the cascades of a shining sun.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
 | IBL bake | None, with `MarkSideEffects`. | Set by `EnvironmentLighting.Record` | `EnvironmentLighting.Record` with the frame's `IblBakeInputs`, which bakes the DFG table on its first call and the cubes whenever the sun has moved about 1 degree. |
 | Chunk upload | Imports every buffer `PrepareUploads` returned, with no access and no stages as the initial state and a null final state, and declares each `CopyDest`. | none | `ChunkUpload.Record` for each upload. |
 | Light clusters | Imports the cluster count and index buffers and declares `WriteBuffer` on both, as described in LightClusters. | `cluster_cull_cs` | 54 thread groups with `ClusterCullConstants`. |
-| Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` usage). `WriteColor` with `Clear` to (0, 0, 0, 1) and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`. |
+| Shadow cascade 0 to 3 | As Shadow graph pass describes, only in a frame with sun shadows. | `shadow_vs`, `shadow_ps`, depth-only | Every resident opaque mesh into the cascade's layer. |
+| Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` and `ShaderResource` usage, because the water pass samples it). `WriteColor` with `Clear` to (0, 0, 0, 1) and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`. |
 | Terrain | `ReadBuffer` at `VertexShading` on each uploaded vertex buffer and `ReadIndexBuffer` on each uploaded index buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` at `PixelShading` on `ShadowMap` when it is set, then `WriteColor` and `WriteDepth` with `Load`. | `terrain_vs`, `terrain_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, Greater, true)`, then `static_mesh_vs`, `static_mesh_ps` with the same target, cull, blend, and depth state | Per visible chunk, `TerrainConstants`, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. Then the static mesh pipeline, the frame constants again, and `GpuStaticMesh.Record` for each static mesh. |
 | Sun | `WriteColor` with `Load` and `ReadDepth`. | `sun_vs`, `sun_ps`, `CullMode.None`, `AlphaBlend`, `DepthTest(D32Float, GreaterEqual, false)` | Six billboard vertices with `SunConstants`, or nothing when `SunDiskConstants.Compute` returns null. |
+| Opaque snapshot and Water | As the Water section's Graph passes describes, only when a water mesh is in the frustum. The snapshot needs `Effects.UseSsr`. | `fullscreen_vs`, `copy_ps`, then `water_vs`, `water_ps` | The scene color copy, then every visible water mesh. |
 | Output | `ReadTexture` on the scene color and `WriteColor` on the output with `DontCare`. | `fullscreen_vs`, `output_ps`, the output format, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `OutputConstants`. |
 
-The terrain's buffer reads tie the upload pass to the terrain pass, so the upload pass survives culling whenever it uploads anything, and the compiler places the `CopyDest` to `ShaderResource` and `IndexBuffer` barriers between them. An edited chunk's new buffers are copied and drawn in the same frame, and the replaced buffers stay alive through the release queue until that frame's fence passes. A frame therefore draws either the whole old mesh or the whole new mesh of a chunk, never a mix of the two. Chunks without an upload this frame are not imported, because their buffers are already in their read state from the frame that uploaded them. The light clusters pass writes imported buffers that the terrain pass reads, so the compiler places the barrier from the cull's writes to the terrain's pixel-shader reads between them. The passes run in declaration order, which is IBL bake, chunk upload, light clusters, sky, terrain, sun, and output.
+The terrain's buffer reads tie the upload pass to the terrain pass, so the upload pass survives culling whenever it uploads anything, and the compiler places the `CopyDest` to `ShaderResource` and `IndexBuffer` barriers between them. An edited chunk's new buffers are copied and drawn in the same frame, and the replaced buffers stay alive through the release queue until that frame's fence passes. A frame therefore draws either the whole old mesh or the whole new mesh of a chunk, never a mix of the two. Chunks without an upload this frame are not imported, because their buffers are already in their read state from the frame that uploaded them. The light clusters pass writes imported buffers that the terrain pass reads, so the compiler places the barrier from the cull's writes to the terrain's pixel-shader reads between them. The shadow passes read the same uploaded buffers as the terrain and write the imported shadow map, which the terrain and water passes read, so the compiler moves every layer from `DepthStencilWrite` to `ShaderResource` in one barrier before the terrain.
+
+The passes run in declaration order.
+
+1. IBL bake.
+2. Chunk upload.
+3. Light clusters.
+4. Shadow cascades 0 to 3, in a frame with sun shadows.
+5. Sky.
+6. Terrain, with the static meshes after the chunks.
+7. Sun.
+8. Opaque snapshot, with SSR and a visible water mesh.
+9. Water, with a visible water mesh.
+10. Output.
+11. ImGui, added by the caller in the game.
 
 ### Frame and pass constants
 
@@ -1242,11 +1365,18 @@ The terrain's buffer reads tie the upload pass to the terrain pass, so the uploa
 
 `ChunkVisibility.SelectVisible(meshes, viewProjection)` keeps, in input order, the meshes whose 16 by 256 by 16 box from `Origin` intersects the frustum, through the same `Frustum` test as `ChunkRendererBase`. The terrain pass selects at `Add` time from a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`.
 
-### Scene lighting tests
+### Scene tests
 
-`SyntheticScene` builds every frame's context from its `Settings` (`GraphicsSettings`) and `PointLights`, both settable between frames. `AddStaticMesh(vertices, texture)` uploads a `GpuStaticMesh` in a frame of its own, draws it in every later frame, and releases it with the scene. `CaptureFrame()` renders a frame that also copies the scene color through `GraphProbe.hlsl`'s `PSSample` into an `Rgba32Float` target, and returns a `SyntheticFrame(Display, SceneColor, PassNames)` with the names of the passes `AddPasses` declared. `ProjectToPixel(world)` returns the top-left pixel position of a world position under the scene's camera, and `SunIlluminance` is the scene sun's lux before pre-exposure.
+`SyntheticScene` builds every frame's context from its `Settings` (`GraphicsSettings`), `PointLights`, and `SunElevationDegrees` (45 by default), all settable between frames. It owns a `ShadowMap` for its `SceneRenderer`, and its registry holds a `Transparent | Fluid` block, `SyntheticScene.Water`, that tests place to build water. `AddStaticMesh(vertices, texture)` uploads a `GpuStaticMesh` in a frame of its own, draws it in every later frame, and releases it with the scene. `CaptureFrame()` renders a frame that also copies the scene color through `GraphProbe.hlsl`'s `PSSample` into an `Rgba32Float` target, and returns a `SyntheticFrame(Display, SceneColor, PassNames)` with the names of the passes `AddPasses` declared. `ProjectToPixel(world)` returns the top-left pixel position of a world position under the scene's camera, `ToSun` is the unit direction toward the sun, and `SunIlluminance` is the sun's lux before pre-exposure.
 
-`SceneLightingTests` in `RhiGpu` run on both backends.
+The scene test classes in `RhiGpu` run on both backends.
+
+| Test class | Proves | Tolerance |
+|---|---|---|
+| `SceneShadowTests` | With an 8-block stone pillar placed 8 meters in front of the camera and the sun at 30, 45, and 70 degrees, the mean scene luminance within 1 pixel of the ground 1.6 meters from the pillar's center away from the sun is less than half that of the ground mirrored across the camera's X, which lies at the same distance in open sun, and the graph declares "Shadow cascade 0" to "Shadow cascade 3". The measured contrast is 4.6 at 30 degrees, 6.3 at 45, and 8.3 at 70 on hardware and software devices. | 2 times |
+| `SceneWaterTests` | A 5 by 4 block water pool placed on the ground in front of the camera changes the display texels within 3 pixels of its center by a mean largest-channel difference above 0.02 against the same scene without it, leaves one resident water mesh, adds the "Opaque snapshot" and "Water" passes, and keeps every scene color texel finite. The measured change is 0.194. | 0.02 |
+
+`SceneLightingTests` covers these cases.
 
 | Case | Proves | Tolerance |
 |---|---|---|
@@ -1270,15 +1400,7 @@ Placements take no lock. `Game.PlaceTorch` runs from the keyboard's `KeyUp` hand
 
 The texture matches the legacy `Texture2D`, which is linear RGBA8 with nearest filtering and clamped edges, so it is `Rgba8Unorm` sampled through `SamplerPointClamp`. The full linear and 16x anisotropic filtering decision covers block textures only.
 
-`StaticMeshConstants`, 20 bytes, pass constants of `Passes/StaticMesh.hlsl`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `Position` | `float3` |
-| 12 | `VertexBufferIndex` | `uint` |
-| 16 | `TextureIndex` | `uint` |
-
-`VSMain` in `Passes/StaticMesh.hlsl` pulls the 32-byte vertex from the `ByteAddressBuffer` at `VertexBufferIndex`, with position at byte 0, uv at 12, and normal at 20, adds `Position`, and projects with `FrameConstants.ViewProjection` from `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1`. `PSMain` ports `staticmesh.frag`. It samples the texture at `TextureIndex` through `SamplerPointClamp`, discards alpha below 0.5, and returns `albedo * (0.30 + sunRadiance * max(dot(n, l), 0) * 0.8)` plus the emissive `albedo * smoothstep(0.58, 0.85, uv.y) * 4`, where `sunRadiance` is `g_Frame.SunColor * g_Frame.SunIlluminance` and `l` is `-g_Frame.SunDirection`. The intended pipeline draws into the `Rgba16Float` scene color and the `D32Float` depth with `DepthTest(D32Float, Greater, true)`, `CullMode.None` because the legacy draw is double-sided, and `BlendMode.Opaque`.
+`Passes/StaticMesh.hlsl` takes `StaticMeshConstants` from Shared structs. `VSMain` in `Passes/StaticMesh.hlsl` pulls the 32-byte vertex from the `ByteAddressBuffer` at `VertexBufferIndex`, with position at byte 0, uv at 12, and normal at 20, adds `Position`, and projects with `FrameConstants.ViewProjection` from `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1`. `PSMain` ports `staticmesh.frag`. It samples the texture at `TextureIndex` through `SamplerPointClamp`, discards alpha below 0.5, and returns `albedo * (0.30 + sunRadiance * max(dot(n, l), 0) * 0.8)` plus the emissive `albedo * smoothstep(0.58, 0.85, uv.y) * 4`, where `sunRadiance` is `g_Frame.SunColor * g_Frame.SunIlluminance` and `l` is `-g_Frame.SunDirection`. The intended pipeline draws into the `Rgba16Float` scene color and the `D32Float` depth with `DepthTest(D32Float, Greater, true)`, `CullMode.None` because the legacy draw is double-sided, and `BlendMode.Opaque`.
 
 | Deviation from the GLSL | Reason |
 |---|---|
@@ -1348,11 +1470,10 @@ The texture matches the legacy `Texture2D`, which is linear RGBA8 with nearest f
 
 Point lights, the torch's light among them, are culled into per-cluster light lists by one compute pass per frame. The grid splits the screen into 16 by 9 tiles and the view depth into 24 exponential slices between 0.1 and 400 view-space units, which gives 3,456 clusters. A frame culls at most 256 lights and a cluster holds at most 100. Tile row 0 is the top of the screen, because `SV_Position` has a top-left origin on both backends. View space is right-handed with the camera looking down -Z, as `System.Numerics` builds it.
 
+The Decisions table holds the fixed per-cluster slots, the inline AABB, and the lights in the upload ring.
+
 | Decision | Reason |
 |---|---|
-| Each cluster owns a fixed slot of 100 indices at `cluster * 100` in the index buffer, beside one count per cluster. | No atomic counter, no reset pass, and no offset per cluster. A shading pass finds a cluster's lights from its index alone. |
-| One compute pass computes each cluster's view-space AABB inline and culls the lights against it. | The AABB is a few multiplies and two `pow` calls, so it costs less than storing and loading a separate AABB buffer, and there is no AABB build pass to schedule or invalidate on resize. |
-| The frame's lights live in the upload ring and are read through `UploadAllocation.RawView` as a `ByteAddressBuffer`. | They change every frame, so a persistent buffer would only add a copy. |
 | The cluster bounds depend only on the cluster index and the projection's half-field-of-view tangents, so neither `ClusterBounds` nor `ClusterCullConstants` carries the screen size. | A tile's edges sit at `screenSize * x / 16` pixels, which is the NDC coordinate `2x / 16 - 1` for any screen size, so the screen size cancels out of the bounds. |
 | `LightClusters` takes the `PipelineLibrary` in its constructor, and `LightClusterFrame` has no screen size. | `AddPass` keeps to two parameters, and the cull reads nothing that depends on the screen size. |
 | The count and index buffers also carry `CopySource` usage. | The GPU tests copy them to readback buffers. |
@@ -1368,33 +1489,9 @@ Point lights, the torch's light among them, are culled into per-cluster light li
 
 `ClusterLightAssignment.Assign(bounds, lights)` returns, in ascending order, the indices of the `ViewSpaceSphere(Center, Radius)` lights whose clamped closest point on the box lies within the radius, stopping at `MaxLightsPerCluster`. It is the CPU reference that the GPU test compares the cull against.
 
-### Shaders and shared structs
+### Shaders
 
-`PointLight`, 44 bytes, one light in the frame's light list. Lights are packed at a 44-byte stride.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `Position` | `float3` |
-| 12 | `Range` | `float` |
-| 16 | `Color` | `float3` |
-| 28 | `Intensity` | `float` |
-| 32 | `Attenuation` | `float3` |
-
-`Attenuation` holds the constant, linear, and quadratic coefficients.
-
-`ClusterCullConstants`, 92 bytes, the constant buffer of `cluster_cull_cs` at `b1`, written into a 256-byte-aligned upload allocation.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `View` | `float4x4` |
-| 64 | `TanHalfFov` | `float2` |
-| 72 | `LightsIndex` | `uint` |
-| 76 | `LightsByteOffset` | `uint` |
-| 80 | `LightCount` | `uint` |
-| 84 | `CountsIndex` | `uint` |
-| 88 | `IndicesIndex` | `uint` |
-
-`Common/Clusters.hlsli` holds `static const` mirrors of the grid constants and the shader side of the grid.
+The light list holds `PointLight` records and the cull reads `ClusterCullConstants`, both in Shared structs. `Common/Clusters.hlsli` holds `static const` mirrors of the grid constants and the shader side of the grid.
 
 | Function | Contents |
 |---|---|
@@ -1439,12 +1536,11 @@ The GPU tests in `RhiGpu` run on both backends.
 
 `EnvironmentLighting` in `SharpCraft.Engine.Rendering.IBL` bakes the sky into image-based lighting with compute shaders and ports the legacy `IblBaker`. It captures the sky into an environment cube, builds the cube's mips, convolves the diffuse irradiance cube, prefilters the GGX specular cube, and bakes the DFG lookup table once.
 
+The Decisions table holds the bake's ownership of its textures and barriers and the DFG table's format.
+
 | Decision | Reason |
 |---|---|
-| The bake records its own barriers and dispatches into a command list, the way `TextureUploader` does, and its textures never enter the render graph. | The bake runs only when the sun has moved and owns its textures for their whole life, and one queue orders it after the previous frames' reads. The bake therefore needs no graph layer tracking. |
-| After every bake all four textures are in the `ShaderResource` layout with sync `PixelShading` and `ComputeShading`. | Later frames read them through their bindless indices with no barrier, and the next bake starts every texture from that one state. |
 | The first bake moves the textures out of `Undefined` with `Discard`. Later bakes move them out of the read state without it. | Only the first barrier has no previous contents to keep. A later bake overwrites every texel anyway, and the read state carries the dependency on the previous frames' reads. |
-| The DFG lookup table is `Rgba16Float` with the scale in red and the bias in green. | `Format` needs no two-channel member for one table. |
 | `EnvironmentLighting` creates every view at construction. | Views live as long as their textures, so the bake allocates no descriptor per frame. |
 | No dispatch reads and writes the same subresource. | Each dispatch writes one mip through a `Texture2DArray` unordered-access view and reads only mips that an earlier barrier left in `ShaderResource`. |
 
@@ -1495,7 +1591,7 @@ The bake is wrapped in the `IBL bake` event and the DFG bake in `IBL DFG`.
 
 ### Compute passes
 
-Every pass runs `[numthreads(8, 8, 1)]` with one thread per texel, returns for threads outside the face, and is dispatched with `ceil(size / 8)` groups in X and Y. The cube passes dispatch 6 groups in Z, and the group's Z is the face. Each pass takes the texel center's direction from `CubeDirection`.
+Each pass takes its `Ibl*Constants` from Shared structs. Every pass runs `[numthreads(8, 8, 1)]` with one thread per texel, returns for threads outside the face, and is dispatched with `ceil(size / 8)` groups in X and Y. The cube passes dispatch 6 groups in Z, and the group's Z is the face. Each pass takes the texel center's direction from `CubeDirection`.
 
 | Shader | Contents |
 |---|---|
@@ -1509,56 +1605,6 @@ Every pass runs `[numthreads(8, 8, 1)]` with one thread per texel, returns for t
 |---|---|
 | `ibl_irradiance_cs` reads environment mip 2, `log2(128 / 32)`, through `SampleLevel`. | Compute shaders have no derivatives. The legacy fragment shader's implicit level came from the sample direction changing by one 32-texel irradiance texel between pixels, which spans four texels of the 128 environment and selects mip 2. |
 | The bake writes each face through a `Texture2DArray` view from `CubeDirection` instead of rasterizing a cube with per-face view matrices. | A compute thread knows its texel, so the face matrices and the cube vertex buffer are not needed. |
-
-### Shared structs
-
-All five are pass constants.
-
-`IblSkyCaptureConstants`, 44 bytes, of `ibl_sky_capture_cs`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `ToSun` | `float3` |
-| 12 | `OutputIndex` | `uint` |
-| 16 | `SunColor` | `float3` |
-| 28 | `MieG` | `float` |
-| 32 | `SunIlluminance` | `float` |
-| 36 | `NightSkyLuminance` | `float` |
-| 40 | `Size` | `uint` |
-
-`IblDownsampleConstants`, 12 bytes, of `ibl_downsample_cs`. `Size` is the face size of the mip being written.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `SourceIndex` | `uint` |
-| 4 | `OutputIndex` | `uint` |
-| 8 | `Size` | `uint` |
-
-`IblIrradianceConstants`, 16 bytes, of `ibl_irradiance_cs`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `SourceIndex` | `uint` |
-| 4 | `OutputIndex` | `uint` |
-| 8 | `Size` | `uint` |
-| 12 | `SourceMip` | `float` |
-
-`IblPrefilterConstants`, 20 bytes, of `ibl_prefilter_cs`. `SourceResolution` is the environment's face size, 128.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `SourceIndex` | `uint` |
-| 4 | `OutputIndex` | `uint` |
-| 8 | `Size` | `uint` |
-| 12 | `Roughness` | `float` |
-| 16 | `SourceResolution` | `float` |
-
-`IblDfgConstants`, 8 bytes, of `ibl_dfg_cs`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `OutputIndex` | `uint` |
-| 4 | `Size` | `uint` |
 
 ### IBL tests
 
@@ -1579,11 +1625,10 @@ The GPU tests in `RhiGpu` run on both backends.
 
 `WaterGraphPass` in `SharpCraft.Engine.Rendering.Frame` blends the water meshes of `GpuChunkMeshStore.WaterMeshes` into the scene color as forward transparent geometry with screen-space reflections (SSR) of the opaque scene. It ports the legacy `SsrSnapshotPass`, `WaterPass`, `WaterRenderer`, `water.vert`, and `water.frag`. The water passes go after the sun pass and before the output pass, which is where the legacy pipeline draws them, so the snapshot holds the sky, terrain, and sun disk.
 
+The Decisions table holds the shader depth test and the opaque snapshot.
+
 | Decision | Reason |
 |---|---|
-| The water pass binds no depth attachment. It declares `ReadTexture` on the scene depth and its pixel shader discards a fragment whose `SV_Position.z` is at most the opaque depth at its pixel. | The pass samples the opaque depth for SSR and the bed depth, and one pass cannot sample a texture it also binds as its depth attachment. Under reversed-Z a greater depth is nearer, so the discard is the legacy `GL_GREATER` test with depth writes off. |
-| With SSR enabled, an "Opaque snapshot" pass copies the scene color into a transient `Rgba16Float` texture, and the water pass samples the snapshot. | A pass cannot sample the color target it draws into. |
-| The snapshot is a full-screen `copy_ps` draw on `fullscreen_vs` that loads the source at `SV_Position`. | The RHI has no texture-to-texture copy, and a pixel copy needs no new command on either backend. |
 | The water pass uses `CullMode.None`, `BlendMode.AlphaBlend`, and `LoadOp.Load` on the scene color. | The water mesh has no bottom faces, so its top faces must draw from below, and the legacy pass blends straight alpha over the opaque scene. |
 | `NormalStrength` is `PbrSettings.NormalStrength` whether or not `UseNormalMap` is set. | `WaterRenderer` sets `normalStrength` unconditionally and `water.frag` never reads `useNormalMap`. |
 | The bed depth is computed only when the SSR flag is set. | The legacy shader computes it only under `useSSR`, so water without SSR keeps the legacy look even though the RHI pass always has the depth. |
@@ -1604,7 +1649,7 @@ The GPU tests in `RhiGpu` run on both backends.
 - With the SSR flag and an opaque depth above 0, the bed depth is the distance from the water to the opaque surface reconstructed at the pixel, and it darkens and thickens the water as the legacy `depthOpacity` does.
 - The output is the legacy color and alpha, with alpha clamped to [0.4, 0.97].
 
-`Copy.hlsl`'s `PSMain` takes `FullscreenVaryings` and returns the texel of the texture at `SourceIndex` loaded at `SV_Position`.
+`Copy.hlsl`'s `PSMain` takes `FullscreenVaryings` and returns the texel of the texture at `SourceIndex` loaded at `SV_Position`. The two shaders take `WaterConstants` and `CopyConstants` from Shared structs.
 
 | Deviation from the GLSL | Reason |
 |---|---|
@@ -1616,27 +1661,6 @@ The GPU tests in `RhiGpu` run on both backends.
 | Point lights come from the RHI cluster grid's fixed 100-index slots, and a light past its range adds `PointLightRadiance`'s 0 instead of being skipped. | The RHI clusters replace the legacy light grid, and adding 0 leaves the sum unchanged. |
 | The shadow also requires `CascadeCount` above 0. | A frame without a shadow map has no map to sample, and the legacy lit result is a shadow of 0. |
 | The `TexCoord`, `FragDistance`, and `ClipSpace` interpolants, the refraction and total internal reflection test, `WATER_ABSORPTION`, `WATER_EXTINCTION_COEFF`, `WATER_SUBSURFACE_DEPTH`, the unused `NoH` terms, and the `textureAtlas`, `normalMap`, and `useNormalMap` uniforms are not ported. | The legacy shader computes or declares them and never uses them. |
-
-### Shared structs
-
-`WaterConstants`, 32 bytes, pass constants of `water_vs` and `water_ps`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `ChunkOrigin` | `float3` |
-| 12 | `VertexBufferIndex` | `uint` |
-| 16 | `SceneColorIndex` | `uint` |
-| 20 | `SceneDepthIndex` | `uint` |
-| 24 | `NormalStrength` | `float` |
-| 28 | `Flags` | `uint` |
-
-`SceneColorIndex` is the snapshot's view, or 0 without SSR. Bit 0 of `Flags` enables SSR and the bed depth.
-
-`CopyConstants`, 4 bytes, pass constants of `copy_ps`.
-
-| Offset | Member | Type |
-|---|---|---|
-| 0 | `SourceIndex` | `uint` |
 
 ### Graph passes
 
@@ -1715,6 +1739,10 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `SunDisk.hlsl` | `VSDiskCenter` | `SunConstants` | Includes `Passes/Sun.hlsl` and emits a full-screen triangle with `SunVaryings`, so the built `sun_ps` links against the same struct. `TexCoord` is 0.5 at the center of the target and `WorldDir` points straight up. |
 | `GraphProbe.hlsl` | `VSMain`, `PSFill`, `PSSample` | `GraphProbeConstants` | Draws a full-screen triangle at the depth in its pass constants. `PSFill` writes the constant color and `PSSample` loads the texture at the bindless index in its constants at the pixel position. |
 | `DefinedColor.hlsl` | `PSMain` | none | Returns its `FILL_COLOR` define times a `float4` pass constant. WARP leaves 4-pixel blocks of the target unwritten for a pixel shader whose output is a compile-time constant, and reading the constant makes it fill every pixel. |
+| `Penumbra.hlsl`, `ShadowSample.hlsl` | `CSMain` | `PenumbraConstants`, `ShadowSampleConstants` | Described in Shadow tests. |
+| `StaticMeshProbe.hlsl` | `VSMain`, `PSMain` | `StaticMeshConstants` | Described in Static meshes. |
+| `ClusterMath.hlsl` | `CSIndex`, `CSMinimum`, `CSMaximum` | `ClusterMathConstants` | Described in the Clustered lights section's Tests. |
+| `CubeConvention.hlsl`, `Furnace.hlsl`, `IblSkyCaptureProbe.hlsl` | Described in IBL tests | `CubeConventionConstants`, `FurnaceConstants`, `IblSkyCaptureProbeConstants` | Described in IBL tests. |
 
 `SkyRadiance.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits` and gives the same bits as the legacy GLSL's shift-and-mask sequence. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
 
@@ -1724,7 +1752,7 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `ProbeRenderTarget(probe, ProbeTargetSize)` | A render target of the given size and format. `Draw(pipeline, constants)` clears it to `ClearColor`, draws vertices 0 to 2 in one frame, and reads every texel back in row-major order. |
 | `SkyProbe(device)` | Runs `CSRadiance` and `CSIlluminance` for a `SkySun(ToSun, Illuminance)` with a Mie asymmetry of 0.8. `SkySun.AtElevation` puts the sun in the XY plane. |
 | `BackendTheoryData.CrossWith(values)` | Theory rows for every backend and value, for ported theories that already had a data column. |
-| `SyntheticScene` | A fixed world from the real `World`, `Chunk`, and `BlockRegistry` types. It holds three by three chunks, a ground layer at Y 0 with a grass top and dirt sides, and five stone pillars, with an atlas of three 4 by 4 textures packed by `AtlasPacker`. The camera sits at (8, 6, -14) looking at (8, 3.5, 0) with a 70 degree reversed-Z infinite projection, and the sun stands at 45 degrees elevation and 30 degrees azimuth. It renders through `SceneRenderer` into a 160 by 96 `Rgba8Unorm` target. `RenderUntilMeshed` renders frames until two consecutive frames find no dirty chunk and no pending mesh, and returns the second. |
+| `SyntheticScene` | A fixed world from the real `World`, `Chunk`, and `BlockRegistry` types. It holds three by three chunks, a ground layer at Y 0 with a grass top and dirt sides, and five stone pillars, with an atlas of three 4 by 4 textures packed by `AtlasPacker`. The camera sits at (8, 6, -14) looking at (8, 3.5, 0) with a 70 degree reversed-Z infinite projection, and the sun stands at 30 degrees azimuth and `SunElevationDegrees` elevation, 45 by default. It renders through `SceneRenderer` into a 160 by 96 `Rgba8Unorm` target. `RenderUntilMeshed` renders frames until two consecutive frames find no dirty chunk and no pending mesh, and returns the second. |
 
 | Test class | Proves | Tolerance |
 |---|---|---|
@@ -1743,11 +1771,22 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `CrossBackendEquivalenceTests` | The synthetic scene on Direct3D 12 and on Vulkan differs by more than 4/255 in some color channel in at most 0.5% of texels. On each backend the top row's mean color is more than 0.1 from the bottom row's, so the image holds both sky and terrain. | 4/255 per channel, 0.5% of texels |
 | `BlockEditRemeshTests` | After three stone blocks are set in front of the camera and the chunk is marked dirty, every frame before the chunk's new mesh is resident matches the frame before the edit, the frame whose upload lands changes more than 1% of texels, and the next frame matches it. | 1/255 per channel |
 
+The feature GPU test classes are described with their features.
+
+| Test classes | Section |
+|---|---|
+| `ShadowPenumbraShaderTests`, `ShadowPassTests`, `ShadowSamplingTests` | Shadow tests |
+| `SceneLightingTests`, `SceneShadowTests`, `SceneWaterTests` | Scene tests |
+| `StaticMeshTests` | Static meshes |
+| `ClusterMathTests`, `LightClustersTests` | The Clustered lights section's Tests |
+| `CubeConventionTests`, `FurnaceTests`, `IblSkyCaptureTests`, `EnvironmentLightingTests` | IBL tests |
+| `WaterPassTests` | Water tests |
+
 `output_ps` adds a TPDF dither of at most 1.5/255, and the `Rgba8Unorm` write rounds to the nearest of 255 steps, so a clipped channel lands at most 2/255 from 0 or 1. `OutputTransformTests` therefore takes white as at least 1 - 2/255 and black as at most 2/255. Its middle-gray case asserts the range between those bounds, so it fails when the metered middle gray clips to either end. The legacy bloom case waits for the bloom port in P4.
 
 The equivalence tolerance absorbs rasterization and transcendental differences between drivers, while a Y flip, a winding error, or a wrong exposure on one backend moves far more than 0.5% of the texels by more than 4/255. The largest measured difference is 2/255 on hardware devices and on WARP against lavapipe.
 
-The GPU-free tests over the RHI renderer's pure pieces are `RenderGraphCompilerTests`, `RenderGraphCompilerBarrierTests`, `RenderGraphCompilerImportTests`, `PassBuilderTests`, `GraphResourceTableTests`, `TransientPoolTests`, `PendingPassNamesTests`, `RenderGraphExecutorAttachmentTests`, `PassTimingsTests`, `PipelineLibraryCacheTests`, `ManualExposureTests`, `ChunkResidencyTests`, `ChunkUploadBudgetTests`, `ChunkVisibilityTests`, `SunDiskConstantsTests`, `ShaderDependencyIndexTests`, `ShaderStructReflectorTests`, and `SharedStructLayoutTests`, plus `SwapchainImageStatesTests` and `GameRenderContextBuilderTests` in the client tests. `RenderGraphExecutorAttachmentTests` records into `RecordingCommandList`, a command list that keeps only its rendering scopes, because NSubstitute cannot proxy the span parameters of `ICommandList.Barrier`.
+The GPU-free tests over the RHI renderer's pure pieces are `RenderGraphCompilerTests`, `RenderGraphCompilerBarrierTests`, `RenderGraphCompilerImportTests`, `PassBuilderTests`, `GraphResourceTableTests`, `TransientPoolTests`, `PendingPassNamesTests`, `RenderGraphExecutorAttachmentTests`, `PassTimingsTests`, `PipelineLibraryCacheTests`, `ManualExposureTests`, `ChunkResidencyTests`, `ChunkUploadBudgetTests`, `ChunkVisibilityTests`, `SunDiskConstantsTests`, `FrameConstantsUploadTests`, `SunShadowCascadesTests`, `WaterGraphPassTests`, `ShadowCascadesTests`, `ClusterGridTests`, `ClusterLightAssignmentTests`, `IblBakeScheduleTests`, `IblBakeInputsTests`, `ShaderDependencyIndexTests`, `ShaderStructReflectorTests`, and `SharedStructLayoutTests`, plus `SwapchainImageStatesTests` and `GameRenderContextBuilderTests` in the client tests. `RenderGraphExecutorAttachmentTests` records into `RecordingCommandList`, a command list that keeps only its rendering scopes, because NSubstitute cannot proxy the span parameters of `ICommandList.Barrier`.
 
 Without `VK_LAYER_KHRONOS_validation` the GPU tests on Vulkan run unvalidated.
 
@@ -1798,7 +1837,7 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 
 **Exit.** Comparable to the legacy renderer on both backends, with validation clean.
 
-**TDD.** Cascade split and fit math, cluster index math, and the cluster light-list bounds. **GPU probes, both backends:** the ported `ShadowPenumbraShader`, `Furnace`, and `IblSkyCapture` tests.
+**TDD.** Cascade split and fit math with reversed depth, when a frame casts sun shadows, cluster index math, the cluster light-list bounds, the IBL bake schedule and inputs, the frame constants' lighting members, and water visibility. **GPU probes, both backends:** the ported `ShadowPenumbraShader`, `Furnace`, and `IblSkyCapture` tests, the cube convention, cluster math and light lists, the shadow pass and shadow sampling, the environment bake, static meshes, the water pass, and the synthetic scene's point light, IBL, static mesh, shadow, and water tests, with `CrossBackendEquivalenceTests` and `BlockEditRemeshTests` over the full scene.
 
 **Visual.** Shadows at several sun angles, torches, and water.
 
