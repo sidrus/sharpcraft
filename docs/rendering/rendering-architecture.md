@@ -77,6 +77,14 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Synthetic scene presets | The cross-backend equivalence test renders synthetic versions of the five scene presets, built by `SyntheticScene` from the real `World`, `Chunk`, and `BlockRegistry` types, instead of the game's seed 42 world. | The rendering tests cannot load the base game's world generator, which ships in the `SharpCraft.CoreMods` mod. The synthetic presets keep each preset's feature, which is its sun, an enclosure that hides the sky, or a camera in water. |
 | Preset sun elevation | A synthetic preset takes its sun elevation from the game's `WorldTime.SetHour` and `Sun` at the game preset's hour, through `GameSun.CalculateElevationDegrees`. | The elevation then follows the game's sun model instead of a copy of it. The model puts the sun 15 degrees from overhead per hour from noon, so noon is 90 degrees, dawn at 5:30 is -7.5, and night at 22:00 is -60. |
 | Preset feature checks | The noon, dawn, night, and cave checks read the scene in cd/m², the captured scene color divided by the captured frame's `SyntheticFrame.PreExposure`, rather than display values. | Auto-exposure brings every preset's display toward middle gray, so the night image displays brighter than the noon sky and display brightness cannot tell the presets apart. |
+| Occupancy storage | Sky visibility stores its occupancy in a raw buffer with one bit per cell, not in a 3D texture. All three clipmap levels take 96 KB. | The RHI has no 3D texture, and a bit buffer needs no new RHI type on either backend. |
+| Whole-level uploads | A dirty occupancy level is uploaded whole, with no toroidal addressing. | One level is 32 KB, so all three cost 96 KB of the 64 MB upload slice, and the 8-cell snap recenters a level only once per 8 cells of travel. |
+| Coarse occupancy | A coarse occupancy cell is occupied when any block in it occludes. | Light never leaks through a one-block wall at a distance. Only rays that have left the finer levels see the coarse cells. |
+| Rays below the horizon | Sky visibility counts every ray of the cosine hemisphere, including the rays that hit the ground. | The IBL's lower hemisphere is the atmosphere seen toward the ground, which the ground blocks. Light reflected from the ground is P11's DDGI. |
+| Inline tracing | `terrain_ps` and `water_ps` trace sky visibility in their own pixel shaders. | Sky visibility then needs no pass, no target, and no depth prepass, and TAA averages the four rays per pixel over frames. |
+| Frame index without TAA | `FrameIndex` is 0 with TAA off. | Frames without TAA are then identical, so repeatable scene tests converge. |
+| Background occupancy builds | `ChunkOccupancyStore` builds chunk occupancy on background tasks, fed by the chunks whose meshes completed. | A chunk's 65,536 locked block reads take milliseconds, so they run off the render thread as meshing does. |
+| Top early-out | An upward ray at or above the last level's top escapes at once. | Most open-sky rays then end in a few steps. |
 
 ## Projects
 
@@ -89,7 +97,7 @@ References point downward only.
 | `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
 | `SharpCraft.Engine.Rhi.D3D12` | Rhi | Vortice.Direct3D12, Vortice.DXGI, Microsoft.Direct3D.D3D12, Microsoft.Extensions.Logging.Abstractions | The Direct3D 12 device, swapchain, and command list. The Agility runtime is copied to `D3D12\` beside the executable. |
 | `SharpCraft.Engine.Rhi.Vulkan` | Rhi | Vortice.Vulkan, Vortice.VulkanMemoryAllocator, Microsoft.Extensions.Logging.Abstractions | The Vulkan device, swapchain, and command list. |
-| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, StbImageSharp | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, shader struct mirrors, and ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block texture arrays (`Textures/`), the shadow map and cascade math (`Shadows/`), the light clusters and photometry (`Lighting/`), the histogram auto-exposure and the local exposure pyramid (`Exposure/`), the TAA jitter and history (`Temporal/`), the IBL bake (`IBL/`), static meshes (`Meshes/`), the post-process settings (`Pipeline/PostProcessSettings`), and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
+| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, StbImageSharp | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, shader struct mirrors, and ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block texture arrays (`Textures/`), the shadow map and cascade math (`Shadows/`), the light clusters and photometry (`Lighting/`), the histogram auto-exposure and the local exposure pyramid (`Exposure/`), the TAA jitter and history (`Temporal/`), the IBL bake (`IBL/`), static meshes (`Meshes/`), the sky visibility occupancy and clipmap (`SkyVisibility/`), the post-process settings (`Pipeline/PostProcessSettings`), and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
 | `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler`, `ShaderStructReflector`, `ShaderDependencyIndex`, and the console entry point the build runs. |
 | `SharpCraft.CoreMods` | Sdk | none | Base-game content. |
 | `SharpCraft.Client` | everything above | Silk.NET.Core, Silk.NET.Windowing.Common, Silk.NET.Input, Silk.NET.Maths, Facepunch.Steamworks, Microsoft.Extensions.Logging, Microsoft.Extensions.Logging.Console | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
@@ -101,7 +109,7 @@ The backends, the shader compiler, `SharpCraft.Rendering.TestSupport`, and `Shar
 Test projects:
 
 - `tests/SharpCraft.Engine.Rhi.Tests` holds the pure RHI logic tests and the device-level GPU tests on both backends.
-- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph (`Graph/`), frame (`Frame/`), render context (`Pipeline/`), chunk (`Chunks/`), block texture (`Textures/`), shadow (`Shadows/`), lighting and cluster (`Lighting/`), exposure (`Exposure/`), temporal antialiasing (`Temporal/`), and IBL (`IBL/`) tests, the shader toolchain and layout reflection tests (`Shaders/`), the GPU-free `ClipRectScissor`, `PassTimings`, and `PipelineLibrary` cache tests (`Gpu/`), and the RHI GPU tests on both backends in `RhiGpu/`. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
+- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph (`Graph/`), frame (`Frame/`), render context (`Pipeline/`), chunk (`Chunks/`), block texture (`Textures/`), shadow (`Shadows/`), lighting and cluster (`Lighting/`), exposure (`Exposure/`), temporal antialiasing (`Temporal/`), IBL (`IBL/`), and sky visibility (`SkyVisibility/`) tests, the shader toolchain and layout reflection tests (`Shaders/`), the GPU-free `ClipRectScissor`, `PassTimings`, and `PipelineLibrary` cache tests (`Gpu/`), and the RHI GPU tests on both backends in `RhiGpu/`. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
 - `tests/SharpCraft.Rendering.TestSupport` holds `GpuDeviceFixture`, `GpuProbe` (readback helpers over `IGpuDevice`), and the software-device natives. Both test projects above reference it.
 
 ## Backend selection
@@ -2243,6 +2251,108 @@ The top Decisions table holds the depth prepass's shaders and depth state.
 | Open ground | Ground at a Faker point 3 to 5 meters to the side of the block reads at least 0.95. | none |
 | Block base | The mean occlusion of the ground texels along the block's front face, at a Faker gap of 0.02 to 0.1 meters, is below 0.9. | none |
 
+## Sky visibility
+
+Sky visibility darkens the sky ambient of caves, interiors, and overhangs. The CPU keeps a bit clipmap of the occluding blocks around the camera, the GPU holds a copy of it in one raw buffer, and `terrain_ps` and `water_ps` trace four rays per pixel through it and scale their sky lighting by the fraction of rays that escape. The code lives in `SharpCraft.Engine.Rendering.SkyVisibility` in the `SkyVisibility/` folder.
+
+A block occludes the sky when it is not air and its flags lack `BlockFlags.Transparent`, so water lets the sky through. Static meshes such as the torch do not occlude.
+
+The top Decisions table holds the occupancy storage, the whole-level uploads, the coarse occupancy, the rays below the horizon, the inline tracing, the frame index without TAA, the background occupancy builds, and the top early-out.
+
+### Occupancy types
+
+`GridPosition(int X, int Y, int Z)` is a block or cell coordinate.
+
+`ChunkOccupancy.Build(IChunk)` reads all 65,536 blocks of a 16 by 256 by 16 chunk and keeps three mips. Mip m has cells of 2^m blocks per axis and dimensions (16 >> m, 256 >> m, 16 >> m), and a cell is occupied when any block in its footprint occludes. `ReadMip` returns a mip's bits as 32-bit words. Cell (x, y, z) sits at bit index `(y * sizeZ + z) * sizeX + x`, in word `index >> 5` at bit `index & 31`.
+
+`OccupancyClipmapLayout` holds the clipmap's geometry. The clipmap has three levels of 64 cells per axis, and level L has cells of c = 2^L blocks, so the levels span 64, 128, and 256 blocks. Each level is 8,192 words, or 32 KB. Cell (x, y, z) of a level sits at bit index `(y * 64 + z) * 64 + x`.
+
+The origin of level L on each axis is `(floorDiv(floor(p / c), 8) * 8 - 32) * c`, where p is the camera position on that axis. The Y origin is then clamped to [0, 256 - 64c], so level 2 spans the whole world height. A level therefore moves only when the camera crosses an 8-cell boundary.
+
+`OccupancyClipmap` is pure CPU state.
+
+| Member | Behavior |
+|---|---|
+| `Recenter(camera)` | Moves each level whose origin changes and rebuilds that level. |
+| `SetChunk(ChunkOccupancy)` | Rewrites the chunk's cells in each level it overlaps from mip L of that chunk. |
+| `Retain(loadedChunks)` | Clears the cells of every chunk that is not loaded. |
+| `Origins` | Each level's origin in world blocks. |
+| `Tops` | The world Y of the top face of each level's highest occupied cell, or 0 for an empty level. |
+| `ReadLevel(level)` | The level's 8,192 words. |
+| `TakeDirtyLevels()` | The levels whose words, origin, or top changed since the previous call. Every level starts dirty. |
+
+### ChunkOccupancyStore
+
+`ChunkOccupancyStore` builds `ChunkOccupancy` on background tasks for the chunks that `GpuChunkMeshStore.MeshedChunks` lists after each `PrepareUploads`. A chunk whose mesh completed holds the blocks that its mesh shows, so its occupancy matches what the terrain draws.
+
+| Member | Behavior |
+|---|---|
+| `Enqueue(chunks)` | Starts a build for each chunk. |
+| `TakeCompleted()` | Returns the finished builds, at most one per chunk, which is the newest finished build of that chunk. |
+| `PendingCount` | The builds that are not yet taken. |
+
+A build that throws is logged and dropped.
+
+### GPU buffer and upload pass
+
+`GpuOccupancyClipmap` owns one `DeviceLocal` buffer named "Occupancy clipmap" of 98,304 bytes with `ShaderResource` and `CopyDest` usage and a raw SRV. Level L occupies the 32 KB that start at byte `L * 32768`. `Stage(clipmap)` copies each dirty level into a 32 KB upload allocation and returns an `OccupancyUpload`, or null when no level is dirty.
+
+`OccupancyUploadGraphPass` adds the "Occupancy upload" pass only in frames that upload. The pass imports the buffer with no stages, no access, and a null final state, as the chunk upload pass imports chunk buffers, and declares it `CopyDest`. It writes an import, so the compiler never culls it. The terrain and water passes declare `ReadBuffer` at `PixelShading` on the buffer in the same frames, which places the barrier from the copy to their pixel shader reads, and a frame without an upload does not import the buffer because it is already in its read state.
+
+### SkyVisibilityClipmap
+
+`SkyVisibilityClipmap` is the facade that `SceneRenderer` uses. Each frame it runs these steps in order.
+
+1. Enqueue the chunks of `GpuChunkMeshStore.MeshedChunks` into the `ChunkOccupancyStore`.
+2. Apply each completed occupancy through `OccupancyClipmap.SetChunk`.
+3. Call `Retain` with the loaded chunks.
+4. Call `Recenter` with the camera position.
+5. Stage the dirty levels through `GpuOccupancyClipmap.Stage`.
+6. Add the upload pass when `Stage` returned an upload.
+
+It returns the frame's `OccupancyLighting` and the upload's buffer reference, or null in a frame without an upload. `PendingChunks` is the number of occupancy builds that are not yet applied.
+
+The frame constants carry `OccupancyIndex`, the buffer's raw SRV, and `OccupancyLevelCount`, which is 3 with the clipmap and 0 without it or with `UseSkyVisibility` off. `OccupancyLevel0` to `OccupancyLevel2` each hold `float4(origin.xyz, top)` of one level. `FrameIndex` is the scene frame counter with TAA on and 0 with TAA off. Frame and pass constants describes the layout.
+
+### Common/SkyVisibility.hlsli
+
+| Function | Returns |
+|---|---|
+| `CreateOccupancyClipmap` | The `OccupancyClipmap` struct, holding the buffer index, the level count, and each level's origin and top from the frame constants. |
+| `TraceOccupancy(clipmap, origin, direction)` | The entry distance of the first occupied cell along the ray, or -1 when the ray escapes. |
+| `EvaluateSkyVisibility(clipmap, worldPosition, normal, pixel, frameIndex)` | The fraction of 4 cosine-weighted rays about the normal that escape, or 1 when `LevelCount` is 0. |
+
+`TraceOccupancy` walks the levels from fine to coarse.
+
+- It starts in the finest level that contains the origin.
+- It runs a DDA of at most 192 steps per level and continues in the next level when the ray leaves a level.
+- Leaving the last level through its bottom face is a hit on the world floor. Leaving it through any other face is an escape.
+- An upward ray escapes as soon as it is at or above the last level's top.
+
+`EvaluateSkyVisibility` starts each ray 0.05 blocks off the surface along the normal. Its directions come from a Hammersley set, Cranley-Patterson rotated by interleaved gradient noise of the pixel and the frame index, so TAA averages different rays in each frame.
+
+### Shading
+
+`terrain_ps` multiplies its whole ambient term, which is the IBL times `IblExposureScale` or the fallback ambient, by `EvaluateSkyVisibility` with the geometric normal. The multiply comes before the GTAO multiply. `water_ps` multiplies its sky reflection, which is the prefiltered cube reflection or the analytic sky, by `EvaluateSkyVisibility` with the normal (0, 1, 0).
+
+Direct sun, point lights, emission, SSR hits, static meshes, and the volumetrics do not use sky visibility.
+
+`GraphicsSettings.UseSkyVisibility`, true by default, reaches `EffectSettings.UseSkyVisibility` and the Graphics Settings HUD's "Sky visibility" checkbox.
+
+### Sky visibility tests
+
+The pure tests live in `tests/SharpCraft.Engine.Rendering.Tests/SkyVisibility`, and the GPU tests live in `RhiGpu` and run on both backends.
+
+| Test class | Kind | Proves |
+|---|---|---|
+| `ChunkOccupancyTests` | pure | Each mip marks a cell occupied exactly when an occluding block lies in its footprint, so air and transparent blocks leave it clear, at the documented bit index. |
+| `OccupancyClipmapLayoutTests` | pure | Each level's origin snaps to 8-cell steps around the camera, the Y origin clamps to the world, and cells map to the documented bit index. |
+| `OccupancyClipmapTests` | pure | `SetChunk`, `Retain`, and `Recenter` set and clear the right cells of every level, `Tops` follows the highest occupied cell, and `TakeDirtyLevels` returns exactly the levels that changed. |
+| `ChunkOccupancyStoreTests` | pure | `TakeCompleted` returns the newest finished build once per chunk, `PendingCount` counts the builds not yet taken, and a failed build is dropped. |
+| `SkyVisibilityTraceTests` | GPU | `TraceOccupancy` returns the entry distance of the first occupied cell across levels, hits the world floor, and escapes otherwise, and `EvaluateSkyVisibility` returns 1 in the open and 0 inside a sealed box. |
+| `GpuOccupancyClipmapTests` | GPU | The staged levels, copied by the upload pass, read back from the buffer as the clipmap's words. |
+| `SceneSkyVisibilityTests` | GPU | The cave preset's chamber loses its sky ambient with sky visibility on, open ground keeps it, and a block edit changes the darkening within a few frames. |
+
 ## Volumetrics
 
 `VolumetricGraphPass` in `SharpCraft.Engine.Rendering.Frame` adds height fog with shadowed sun shafts to the scene color. A half-resolution ray march through a height-fog slab samples the sun's cascaded shadow map at each step and writes in-scatter in rgb and transmittance in alpha. A full-screen composite then upsamples it with a depth-aware 2x2 filter and blends it into the HDR scene as scene times transmittance plus in-scatter.
@@ -2825,9 +2935,26 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 
 **Visual.** The sky at dawn, noon, and dusk, distant terrain haze, and walking from daylight into a cave, on both backends.
 
+### P7: Sky visibility
+
+**Scope**
+
+- Occupancy. `ChunkOccupancy`, `OccupancyClipmapLayout`, and `OccupancyClipmap` keep a three-level bit clipmap of the occluding blocks around the camera, and `ChunkOccupancyStore` builds chunk occupancy on background tasks.
+- GPU. `GpuOccupancyClipmap` and the "Occupancy upload" pass copy the dirty levels into one raw buffer, and `SkyVisibilityClipmap` drives the clipmap and the upload from `SceneRenderer`.
+- Tracing. `Common/SkyVisibility.hlsli` traces four cosine-weighted rays per pixel through the clipmap, and the frame constants carry the clipmap and the frame index.
+- Shading. `terrain_ps` scales its ambient term and `water_ps` its sky reflection by the escaped fraction, as Sky visibility describes.
+- Setting. `GraphicsSettings.UseSkyVisibility` reaches `EffectSettings.UseSkyVisibility` and the Graphics Settings HUD's "Sky visibility" checkbox.
+
+**Exit.** The cave preset's chamber loses its sky ambient, open ground keeps it, block edits update the darkening within a few frames, both backends agree, and validation stays clean.
+
+**TDD.** `ChunkOccupancyTests` cover the mips and their bit layout. `OccupancyClipmapLayoutTests` cover the level origins, the Y clamp, and the bit index. `OccupancyClipmapTests` cover setting, retaining, and recentering chunks, the level tops, and the dirty levels. `ChunkOccupancyStoreTests` cover the completed builds, the pending count, and failed builds.
+
+**GPU tests, both backends.** `SkyVisibilityTraceTests` cover the trace across levels, the world floor, the escape, and the escaped fraction. `GpuOccupancyClipmapTests` cover the staged levels through the upload pass. `SceneSkyVisibilityTests` cover the cave chamber, open ground, and block edits through the whole scene.
+
+**Visual.** Walking from open ground into a cave and under an overhang on both backends, and toggling Sky visibility in the Graphics Settings HUD.
+
 ### Later phases
 
-- **P7: Sky visibility.** The occupancy clipmap and traced sky visibility that darkens caves and interiors.
 - **P8: Temporal and screen-space.** Velocity and normal-roughness targets, TAAU with render scale, full GTAO, Hi-Z SSR, contact shadows, and physical water.
 - **P9: HDR output.** scRGB on Direct3D 12, scRGB or HDR10 on Vulkan, paper-white UI scaling, and the HDR output transform.
 - **P10: GPU-driven terrain.** Sections, greedy meshing, packed quads with the vertex-layout amendment, the arena allocator, and Hi-Z plus frustum culling feeding indirect draws with a count buffer.
