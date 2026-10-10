@@ -1,3 +1,4 @@
+using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rhi;
 using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 
@@ -10,6 +11,7 @@ namespace SharpCraft.Engine.Rendering.Graph;
 public sealed class RenderGraphExecutor : IDisposable
 {
     private const int MaxIdleFrames = 3;
+    private const int MaxTimedPasses = TimestampQueries.Capacity / 2;
 
     private readonly IGpuDevice _device;
     private readonly TransientPool<TransientKey<TextureDesc>, TextureHandle> _textures;
@@ -18,6 +20,7 @@ public sealed class RenderGraphExecutor : IDisposable
     private readonly Dictionary<TextureHandle, (BindlessIndex View, long LastFrame)> _importViews = [];
     private readonly Dictionary<TextureHandle, TextureAccess> _textureEndStates = [];
     private readonly Dictionary<BufferHandle, BufferAccess> _bufferEndStates = [];
+    private readonly PendingPassNames _pendingNames = new();
     private long _frame;
 
     /// <summary>
@@ -31,6 +34,11 @@ public sealed class RenderGraphExecutor : IDisposable
     }
 
     /// <summary>
+    /// GPU time of each timed pass in the latest frame whose timestamps completed, empty until one has.
+    /// </summary>
+    public IReadOnlyList<PassTiming> LastTimings { get; private set; } = [];
+
+    /// <summary>
     /// Compiles the graph and records its surviving passes, their barriers, and the final barriers into <paramref name="commands"/>.
     /// </summary>
     public void Execute(RenderGraph graph, ICommandList commands)
@@ -38,16 +46,18 @@ public sealed class RenderGraphExecutor : IDisposable
         var description = graph.Describe();
         var compiled = RenderGraphCompiler.Compile(description);
         RejectMipAttachments(compiled);
+        ReadCompletedTimings();
         _frame++;
         _textures.BeginFrame();
         _buffers.BeginFrame();
         var resources = BindResources(description, compiled);
         var context = new PassContext(commands, resources);
-        foreach (var pass in compiled.Passes)
+        for (var index = 0; index < compiled.Passes.Count; index++)
         {
-            RecordPass(pass, context);
+            RecordPass(compiled.Passes[index], index, context);
         }
 
+        _pendingNames.Record(commands.FrameNumber, TimedPassNames(compiled));
         IssueBarriers(commands, compiled.FinalBarriers, resources);
         RecordEndStates(compiled, resources);
         ReleaseStaleImportViews();
@@ -104,11 +114,23 @@ public sealed class RenderGraphExecutor : IDisposable
     private static TextureHandle Texture(GraphResourceTable resources, int index) =>
         resources.Texture(new TextureRef(index, TextureRef.AllMips));
 
-    private static void RecordPass(CompiledPass pass, PassContext context)
+    private static string[] TimedPassNames(CompiledGraph compiled) =>
+        compiled.Passes
+            .Take(MaxTimedPasses)
+            .Select(pass => pass.Name)
+            .ToArray();
+
+    private static void RecordPass(CompiledPass pass, int index, PassContext context)
     {
         var commands = context.Commands;
+        var timed = index < MaxTimedPasses;
         IssueBarriers(commands, pass.Barriers, context.Resources);
         commands.BeginEvent(pass.Name);
+        if (timed)
+        {
+            commands.WriteTimestamp(2 * index);
+        }
+
         if (pass.Attachments is { } attachments)
         {
             commands.BeginRendering(Rendering(attachments, context.Resources));
@@ -118,6 +140,11 @@ public sealed class RenderGraphExecutor : IDisposable
         if (pass.Attachments is not null)
         {
             commands.EndRendering();
+        }
+
+        if (timed)
+        {
+            commands.WriteTimestamp((2 * index) + 1);
         }
 
         commands.EndEvent();
@@ -162,6 +189,15 @@ public sealed class RenderGraphExecutor : IDisposable
                 barrier.Discard))
             .ToArray();
         commands.Barrier([], buffers, textures);
+    }
+
+    private void ReadCompletedTimings()
+    {
+        var completed = _device.CompletedTimestamps;
+        if (_pendingNames.Take(completed.FrameNumber) is { } names)
+        {
+            LastTimings = PassTimings.FromTimestamps(names, completed.Ticks, _device.Capabilities.TimestampPeriodNanoseconds);
+        }
     }
 
     private GraphResourceTable BindResources(GraphDescription description, CompiledGraph compiled)
