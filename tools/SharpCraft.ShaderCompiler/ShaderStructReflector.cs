@@ -26,7 +26,7 @@ public static unsafe class ShaderStructReflector
         var constantBuffer = reflection.GetConstantBufferByName(bufferName);
         if (constantBuffer.Description.VariableCount != 1)
         {
-            throw new InvalidOperationException($"Constant buffer '{bufferName}' has {constantBuffer.Description.VariableCount} variables; expected one struct.");
+            throw new InvalidOperationException($"Constant buffer '{bufferName}' holds {constantBuffer.Description.VariableCount} variables instead of one struct.");
         }
 
         var structType = constantBuffer.GetVariableByIndex(0).VariableType;
