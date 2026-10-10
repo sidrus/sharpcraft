@@ -67,7 +67,7 @@ public static class TaaGraphPass
                 context.Commands.SetConstantBuffer(history.WriteConstants(passConstants));
                 context.Commands.Draw(3, 1, 0, 0);
             });
-        history.Advance(viewProjection);
+        history.Advance(viewProjection, scene.Context.Lighting.PreExposure);
         return target;
     }
 }

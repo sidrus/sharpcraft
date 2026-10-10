@@ -19,6 +19,7 @@ public sealed class TemporalHistory(IGpuDevice device) : IDisposable
     private TextureDesc? _desc;
     private TextureHandle[] _textures = [];
     private int _writeIndex;
+    private float _previousPreExposure;
 
     /// <summary>
     /// The description both textures were created from.
@@ -66,15 +67,26 @@ public sealed class TemporalHistory(IGpuDevice device) : IDisposable
     }
 
     /// <summary>
-    /// Makes the texture the resolve just wrote the next one read, records the resolve's view-projection, and marks the history valid.
+    /// Makes the texture the resolve just wrote the next one read, records the resolve's view-projection and pre-exposure, and marks
+    /// the history valid.
     /// </summary>
     /// <param name="viewProjection">The camera's unjittered view-projection in the resolved frame.</param>
-    public void Advance(Matrix4x4 viewProjection)
+    /// <param name="preExposure">The pre-exposure the resolved frame was shaded with.</param>
+    public void Advance(Matrix4x4 viewProjection, float preExposure)
     {
         _writeIndex = 1 - _writeIndex;
         PreviousViewProjection = viewProjection;
+        _previousPreExposure = preExposure;
         State = TemporalHistoryState.Resolved;
     }
+
+    /// <summary>
+    /// Returns the factor that rescales <see cref="ReadTexture"/> from the pre-exposure it was shaded with to the given one, or 1 when
+    /// the history holds no resolved frame.
+    /// </summary>
+    /// <param name="preExposure">The pre-exposure of the frame being resolved.</param>
+    public float CalculateHistoryScale(float preExposure) =>
+        State == TemporalHistoryState.Resolved ? preExposure / _previousPreExposure : 1.0f;
 
     /// <summary>
     /// Empties the history, so the next resolve passes its frame through instead of blending a frame that is no longer the previous one.

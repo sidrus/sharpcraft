@@ -40,7 +40,7 @@ public class TemporalHistoryTests
         var read = history.ReadTexture;
         var written = history.WriteTexture;
 
-        history.Advance(viewProjection);
+        history.Advance(viewProjection, CreatePreExposure());
 
         new[] { history.ReadTexture, history.WriteTexture }.Should().Equal(written, read);
         history.PreviousViewProjection.Should().Be(viewProjection);
@@ -48,11 +48,50 @@ public class TemporalHistoryTests
     }
 
     [Fact]
+    public void CalculateHistoryScale_AfterAResolve_ShouldReturnTheRatioOfThePreExposureToTheRecordedOne()
+    {
+        var recorded = CreatePreExposure();
+        var current = CreatePreExposure();
+        var expected = current / recorded;
+        using var history = new TemporalHistory(_device);
+        history.Prepare(CreateSize());
+        history.Advance(CreateMatrix(), recorded);
+
+        var scale = history.CalculateHistoryScale(current);
+
+        scale.Should().BeApproximately(expected, expected * 1e-6f);
+    }
+
+    [Fact]
+    public void CalculateHistoryScale_OnAnEmptyHistory_ShouldReturnOne()
+    {
+        using var history = new TemporalHistory(_device);
+        history.Prepare(CreateSize());
+
+        var scale = history.CalculateHistoryScale(CreatePreExposure());
+
+        scale.Should().Be(1.0f);
+    }
+
+    [Fact]
+    public void CalculateHistoryScale_AfterInvalidate_ShouldReturnOne()
+    {
+        using var history = new TemporalHistory(_device);
+        history.Prepare(CreateSize());
+        history.Advance(CreateMatrix(), CreatePreExposure());
+        history.Invalidate();
+
+        var scale = history.CalculateHistoryScale(CreatePreExposure());
+
+        scale.Should().Be(1.0f);
+    }
+
+    [Fact]
     public void Invalidate_AfterAResolve_ShouldEmptyTheHistoryAndKeepTheTextures()
     {
         using var history = new TemporalHistory(_device);
         history.Prepare(CreateSize());
-        history.Advance(CreateMatrix());
+        history.Advance(CreateMatrix(), CreatePreExposure());
         var textures = new[] { history.ReadTexture, history.WriteTexture };
 
         history.Invalidate();
@@ -67,7 +106,7 @@ public class TemporalHistoryTests
         var size = CreateSize();
         using var history = new TemporalHistory(_device);
         history.Prepare(size);
-        history.Advance(CreateMatrix());
+        history.Advance(CreateMatrix(), CreatePreExposure());
         var textures = new[] { history.ReadTexture, history.WriteTexture };
 
         history.Prepare(size);
@@ -83,7 +122,7 @@ public class TemporalHistoryTests
         var newSize = size with { Width = size.Width + _faker.Random.Int(1, 64) };
         using var history = new TemporalHistory(_device);
         history.Prepare(size);
-        history.Advance(CreateMatrix());
+        history.Advance(CreateMatrix(), CreatePreExposure());
         var replaced = new[] { history.ReadTexture, history.WriteTexture };
 
         history.Prepare(newSize);
@@ -96,6 +135,8 @@ public class TemporalHistoryTests
     }
 
     private Extent2D CreateSize() => new(_faker.Random.Int(1, 3840), _faker.Random.Int(1, 2160));
+
+    private float CreatePreExposure() => _faker.Random.Float(1e-4f, 1e3f);
 
     private Matrix4x4 CreateMatrix() =>
         new(
