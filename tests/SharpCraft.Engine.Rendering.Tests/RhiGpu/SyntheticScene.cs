@@ -155,9 +155,7 @@ public sealed class SyntheticScene : IDisposable
             new GraphicsPipelineDesc(_probe.CompileShader(_captureVertex), _probe.CompileShader(_capturePixel), [Format.Rgba32Float], CullMode.None, BlendMode.Opaque),
             _capturePixel.Name);
 
-        var commands = device.BeginFrame();
-        _textures = GpuBlockTextures.Upload(commands, device, arrays);
-        device.EndFrame(commands);
+        _textures = GpuBlockTextures.Upload(device, arrays);
     }
 
     /// <summary>

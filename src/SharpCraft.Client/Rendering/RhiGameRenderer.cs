@@ -95,9 +95,9 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         _avatarLoader.BeginLoadSteamAvatar();
 
         var materials = LoadMaterials() ?? throw new InvalidOperationException("The RHI renderer needs at least one registered block material.");
+        UploadContent(materials, setup.Hotbar);
         RecordUploadFrame(commands =>
         {
-            UploadContent(commands, materials, setup.Hotbar);
             var (torchWidth, torchHeight, torchPixels) = TorchModel.BuildTexture();
             var torchMesh = new StaticMeshData("Torch vertices", TorchModel.BuildMesh(), new RgbaImage(torchWidth, torchHeight, torchPixels));
             var torch = new StaticMeshUploader(device).Upload(commands, torchMesh);
@@ -223,7 +223,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
     {
         if (_hotbar is { } hotbar && LoadMaterials() is { } materials)
         {
-            RecordUploadFrame(commands => UploadContent(commands, materials, hotbar));
+            UploadContent(materials, hotbar);
         }
     }
 
@@ -290,14 +290,19 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         device.EndFrame(commands);
     }
 
-    private void UploadContent(ICommandList commands, List<KeyValuePair<ResourceLocation, BlockMaterialImages>> materials, Hotbar hotbar)
+    private void UploadContent(List<KeyValuePair<ResourceLocation, BlockMaterialImages>> materials, Hotbar hotbar)
     {
         var sdk = session.Sdk;
         var arrays = BlockTextureArrayBuilder.Build(materials);
-        var textures = GpuBlockTextures.Upload(commands, device, arrays);
-        var icons = materials.ToDictionary(
-            material => material.Key,
-            material => _textures.Upload(new RgbaImage(material.Value.Size, material.Value.Size, material.Value.Albedo)));
+        var textures = GpuBlockTextures.Upload(device, arrays);
+        Dictionary<ResourceLocation, GuiTextureId> icons = [];
+        RecordUploadFrame(_ =>
+        {
+            foreach (var (location, images) in materials)
+            {
+                icons.Add(location, _textures.Upload(new RgbaImage(images.Size, images.Size, images.Albedo)));
+            }
+        });
 
         if (_content is { } previous)
         {

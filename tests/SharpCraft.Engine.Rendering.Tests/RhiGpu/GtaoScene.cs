@@ -76,10 +76,8 @@ public sealed class GtaoScene : IDisposable
         _depthCapture = _probe.CreateTexture(captureDesc);
         _occlusionCapture = _probe.CreateTexture(captureDesc);
         var material = BlockMaterialImages.Create(new RgbaImage(2, 2, _albedoPixels), null, null);
-        var commands = device.BeginFrame();
-        _textures = GpuBlockTextures.Upload(commands, device, BlockTextureArrayBuilder.Build([new(_material, material)]));
-        device.EndFrame(commands);
-        Context =RenderContextBuilder.Build(
+        _textures = GpuBlockTextures.Upload(device, BlockTextureArrayBuilder.Build([new(_material, material)]));
+        Context = RenderContextBuilder.Build(
             view: Matrix4x4.CreateLookAt(_cameraPosition, Vector3.Zero, Vector3.UnitY),
             projection: ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), (float)Width / Height, 0.1f),
             cameraPosition: _cameraPosition,

@@ -19,8 +19,8 @@ public class TextureArrayUploaderTests(GpuDeviceFixture fixture)
     private const int TexelBytes = 4;
     private const float UnormTolerance = 1f / 255f;
     private const float SrgbTolerance = 1f / 255f;
-    private const int OversizedSize = 2048;
-    private const int OversizedLayerCount = 5;
+    private const int OversizedSize = 256;
+    private const int OversizedLayerCount = 260;
 
     private static readonly ShaderManifestEntry _loadArrayTexel = new("load_array_texel_cs", "LoadArrayTexel.hlsl", "CSMain", ShaderStage.Compute, []);
 
@@ -57,34 +57,29 @@ public class TextureArrayUploaderTests(GpuDeviceFixture fixture)
     [Theory]
     [InlineData(GpuBackend.D3D12)]
     [InlineData(GpuBackend.Vulkan)]
-    public void Upload_WhenTheArrayExceedsTheUploadSlice_ShouldThrowUploadRingExhausted(GpuBackend backend)
+    public void Upload_WhenTheArrayExceedsTheUploadSlice_ShouldStoreTheFirstAndLastLayers(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);
-        var data = new TextureArrayData(OversizedSize, OversizedLayerCount, [new byte[OversizedSize * OversizedSize * TexelBytes * OversizedLayerCount]]);
+        var data = new TextureArrayData(OversizedSize, OversizedLayerCount, [_faker.Random.Bytes(OversizedSize * OversizedSize * TexelBytes * OversizedLayerCount)]);
+        var layerBytes = OversizedSize * OversizedSize * TexelBytes;
+        int[] layers = [0, OversizedLayerCount - 1];
 
-        var commands = device.BeginFrame();
-        var thrown = Record.Exception(() => new TextureArrayUploader(device).Upload(commands, data, Format.Rgba8Unorm, _faker.Lorem.Word()));
-        device.EndFrame(commands);
+        var texels = UploadAndLoad(device, data, Format.Rgba8Unorm, layers);
 
-        thrown.Should().BeOfType<UploadRingExhaustedException>();
+        var expected = new TextureArrayData(OversizedSize, layers.Length, [[.. layers.SelectMany(layer => data.Mips[0].Skip(layer * layerBytes).Take(layerBytes))]]);
+        texels.ShouldBeApproximately(DecodeTexels(expected, channel => channel / 255f), UnormTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
-    private static Vector4[] UploadAndLoad(IGpuDevice device, TextureArrayData data, Format format)
+    private static Vector4[] UploadAndLoad(IGpuDevice device, TextureArrayData data, Format format) =>
+        UploadAndLoad(device, data, format, [.. Enumerable.Range(0, data.LayerCount)]);
+
+    private static Vector4[] UploadAndLoad(IGpuDevice device, TextureArrayData data, Format format, IReadOnlyList<int> layers)
     {
-        var commands = device.BeginFrame();
-        UploadedTexture uploaded;
-        try
-        {
-            uploaded = new TextureArrayUploader(device).Upload(commands, data, format, nameof(TextureArrayUploaderTests));
-        }
-        finally
-        {
-            device.EndFrame(commands);
-        }
+        var uploaded = new TextureArrayUploader(device).Upload(data, format, nameof(TextureArrayUploaderTests));
 
         var pipeline = device.CreateComputePipeline(new ComputePipelineDesc(new GpuProbe(device).CompileShader(_loadArrayTexel)), _loadArrayTexel.Name);
-        var texelCount = data.Mips.Sum(mip => mip.Length) / TexelBytes;
+        var texelCount = data.Mips.Sum(mip => mip.Length) / TexelBytes / data.LayerCount * layers.Count;
 
         var texels = new StorageBufferReadback(device).Read(texelCount, (frame, output) =>
         {
@@ -108,7 +103,7 @@ public class TextureArrayUploaderTests(GpuDeviceFixture fixture)
             for (var mip = 0; mip < data.Mips.Count; mip++)
             {
                 var size = Math.Max(data.Size >> mip, 1);
-                for (var layer = 0; layer < data.LayerCount; layer++)
+                foreach (var layer in layers)
                 {
                     frame.PushConstants(new LoadArrayTexelConstants(uploaded.View.Value, output.Value, (uint)layer, (uint)mip, (uint)size, (uint)firstTexel));
                     frame.Dispatch(ComputeGroups.Count(size, GroupSize), ComputeGroups.Count(size, GroupSize), 1);

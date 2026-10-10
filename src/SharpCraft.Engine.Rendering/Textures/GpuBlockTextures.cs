@@ -25,18 +25,17 @@ public sealed class GpuBlockTextures
     public TerrainMaterials Materials { get; }
 
     /// <summary>
-    /// Records the upload of the albedo array as <see cref="Format.Rgba8UnormSrgb"/> and the normal and specular arrays as
-    /// <see cref="Format.Rgba8Unorm"/> into a frame's command list.
-    /// Call between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>, outside a rendering scope.
+    /// Uploads the albedo array as <see cref="Format.Rgba8UnormSrgb"/> and the normal and specular arrays as
+    /// <see cref="Format.Rgba8Unorm"/> in frames of their own. Call outside a frame.
     /// </summary>
-    public static GpuBlockTextures Upload(ICommandList commands, IGpuDevice device, BlockTextureArrays arrays)
+    public static GpuBlockTextures Upload(IGpuDevice device, BlockTextureArrays arrays)
     {
         var uploader = new TextureArrayUploader(device);
         return new GpuBlockTextures(
             device,
-            uploader.Upload(commands, arrays.Albedo, Format.Rgba8UnormSrgb, "Block albedo"),
-            uploader.Upload(commands, arrays.Normal, Format.Rgba8Unorm, "Block normals"),
-            uploader.Upload(commands, arrays.Specular, Format.Rgba8Unorm, "Block specular"));
+            uploader.Upload(arrays.Albedo, Format.Rgba8UnormSrgb, "Block albedo"),
+            uploader.Upload(arrays.Normal, Format.Rgba8Unorm, "Block normals"),
+            uploader.Upload(arrays.Specular, Format.Rgba8Unorm, "Block specular"));
     }
 
     /// <summary>
