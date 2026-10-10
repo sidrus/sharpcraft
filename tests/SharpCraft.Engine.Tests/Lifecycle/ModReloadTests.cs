@@ -68,7 +68,6 @@ public class ModReloadTests
         var huds = new HudRegistry();
         var sdk = new SharpCraftSdk
         {
-            Assets = new Registry<TextureData>(),
             Materials = new Registry<BlockMaterial>(),
             Blocks = blocks,
             Channels = new ChannelManager(NullLoggerFactory.Instance),
