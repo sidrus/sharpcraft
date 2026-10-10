@@ -1061,6 +1061,40 @@ The terrain's buffer reads tie the upload pass to the terrain pass, so the uploa
 
 `ChunkVisibility.SelectVisible(meshes, viewProjection)` keeps, in input order, the meshes whose 16 by 256 by 16 box from `Origin` intersects the frustum, through the same `Frustum` test as `ChunkRendererBase`. The terrain pass selects at `Add` time from a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`.
 
+### Static meshes
+
+`GpuStaticMesh` in `SharpCraft.Engine.Rendering.Meshes` holds one textured model, such as the torch, and draws it once per placement inside the opaque geometry. It replaces the legacy `StaticMesh` and `StaticMeshRenderer`.
+
+| Member | Behavior |
+|---|---|
+| `Upload(commands, device, vertices, texture, debugName)` | Records into a caller's open frame, outside a rendering scope. It stages the pos(3)/uv(2)/normal(3) vertices in a 16-byte-aligned upload allocation, creates a `DeviceLocal` vertex buffer with `ShaderResource` and `CopyDest` usage, a stride of 32, and a raw view over the whole buffer, and records the copy and a buffer barrier from `Copy` and `CopyDest` to `VertexShading` and `ShaderResource`. The texture uploads through `TextureUploader` as `Rgba8Unorm`. |
+| `Place(position)` | Adds a placement. |
+| `Placements` | The placements in the order they were added. |
+| `Record(commands)` | Pushes `StaticMeshConstants` and draws the vertex count once per placement. The caller binds the pipeline and the frame constants first. |
+| `Release()` | Releases the vertex buffer, its view, the texture, and its view through the device's release queue. |
+
+Placements take no lock. `Game.PlaceTorch` runs from the keyboard's `KeyUp` handler, which Silk.NET raises while processing window events inside `IWindow.Run`, the same thread that raises `Render`. The legacy `StaticMesh` locks its placement list, but no second thread ever touches it.
+
+The texture matches the legacy `Texture2D`, which is linear RGBA8 with nearest filtering and clamped edges, so it is `Rgba8Unorm` sampled through `SamplerPointClamp`. The full linear and 16x anisotropic filtering decision covers block textures only.
+
+`StaticMeshConstants`, 20 bytes, pass constants of `Passes/StaticMesh.hlsl`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `Position` | `float3` |
+| 12 | `VertexBufferIndex` | `uint` |
+| 16 | `TextureIndex` | `uint` |
+
+`VSMain` in `Passes/StaticMesh.hlsl` pulls the 32-byte vertex from the `ByteAddressBuffer` at `VertexBufferIndex`, with position at byte 0, uv at 12, and normal at 20, adds `Position`, and projects with `FrameConstants.ViewProjection` from `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1`. `PSMain` ports `staticmesh.frag`. It samples the texture at `TextureIndex` through `SamplerPointClamp`, discards alpha below 0.5, and returns `albedo * (0.30 + sunRadiance * max(dot(n, l), 0) * 0.8)` plus the emissive `albedo * smoothstep(0.58, 0.85, uv.y) * 4`, where `sunRadiance` is `g_Frame.SunColor * g_Frame.SunIlluminance` and `l` is `-g_Frame.SunDirection`. The intended pipeline draws into the `Rgba16Float` scene color and the `D32Float` depth with `DepthTest(D32Float, Greater, true)`, `CullMode.None` because the legacy draw is double-sided, and `BlendMode.Opaque`.
+
+| Deviation from the GLSL | Reason |
+|---|---|
+| The uv is used unflipped. | OpenGL samples the first uploaded row at v = 0, and Direct3D 12 and Vulkan sample the first row of an `RgbaImage` at v = 0 too, so the torch's handle and flame land on the same texels with no change. |
+| The world position interpolant is dropped and the normal is not transformed. | `staticmesh.frag` never reads the position, and the legacy model matrix is a pure translation, which leaves normals unchanged. |
+| Without a sun the light direction is straight down instead of the legacy fixed direction. | `FrameConstants` carry 0 lux without a sun, so the sun term is 0 under either direction. |
+
+`StaticMeshTests` in `RhiGpu` compile `StaticMeshProbe.hlsl`, which includes `Passes/StaticMesh.hlsl`, so `VSMain` and `PSMain` build with no manifest entry. Each test uploads a 1 by 1 quad facing a reversed-Z camera at a Faker position, with a 2 by 8 texture whose rows hold a Faker handle color, a Faker glow color in the top row (v above 0.875), and one transparent texel. It fills `FrameConstants` with a Faker sun and draws into a 128 by 128 `Rgba16Float` target over a `D32Float` depth. A handle texel equals `albedo * (0.30 + sunRadiance * max(dot(n, l), 0) * 0.8)`, a glow texel adds `albedo * 4`, the transparent texel leaves the clear color, and a second placement draws a second copy. Each read texel is the pixel under a uv at the center of its texel, at least two pixels from any texel edge, so point sampling returns exactly that texel's albedo and the error is half-float rounding. The lit values are therefore checked within 1% of the largest channel and the clear color within 1e-3.
+
 ### Block atlas
 
 `TextureUploader.Upload(commands, image, format)` takes the texture and view format, `Rgba8Unorm` by default. `GpuBlockAtlas.Upload(commands, device, packedAtlas)` in `SharpCraft.Engine.Rendering.Textures` records five uploads into a caller's frame. The albedo layer (`PackedAtlas.Diffuse`) is `Rgba8UnormSrgb`, so sampling decodes it to linear. The normal, ambient occlusion, metallic, and roughness layers are `Rgba8Unorm`. The specular layer is not uploaded, because no shader reads it. `Materials` returns the five views as `TerrainMaterials(Albedo, Normal, AmbientOcclusion, Metallic, Roughness)`, and `Release` releases every texture and view through the device's release queue. The atlas has one mip.
