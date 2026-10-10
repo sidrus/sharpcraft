@@ -36,7 +36,7 @@ public sealed class TemporalHistory(IGpuDevice device) : IDisposable
     public TextureHandle WriteTexture => FindTexture(_writeIndex);
 
     /// <summary>
-    /// The jittered view-projection of the frame that wrote <see cref="ReadTexture"/>.
+    /// The unjittered view-projection of the frame that wrote <see cref="ReadTexture"/>.
     /// </summary>
     public Matrix4x4 PreviousViewProjection { get; private set; }
 
@@ -68,7 +68,7 @@ public sealed class TemporalHistory(IGpuDevice device) : IDisposable
     /// <summary>
     /// Makes the texture the resolve just wrote the next one read, records the resolve's view-projection, and marks the history valid.
     /// </summary>
-    /// <param name="viewProjection">The jittered view-projection the resolved frame was rendered with.</param>
+    /// <param name="viewProjection">The camera's unjittered view-projection in the resolved frame.</param>
     public void Advance(Matrix4x4 viewProjection)
     {
         _writeIndex = 1 - _writeIndex;

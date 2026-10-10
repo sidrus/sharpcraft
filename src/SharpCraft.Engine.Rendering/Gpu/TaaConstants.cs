@@ -10,12 +10,12 @@ namespace SharpCraft.Engine.Rendering.Gpu;
 public struct TaaConstants
 {
     /// <summary>
-    /// The inverse of the current jittered view-projection, which reconstructs a texel's world position from its depth.
+    /// The inverse of the camera's current unjittered view-projection, which reconstructs a texel's world position from its depth.
     /// </summary>
     public Matrix4x4 InverseViewProjection;
 
     /// <summary>
-    /// The jittered view-projection of the frame that wrote the history.
+    /// The camera's unjittered view-projection in the frame that wrote the history.
     /// </summary>
     public Matrix4x4 PreviousViewProjection;
 

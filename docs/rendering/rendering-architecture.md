@@ -57,7 +57,7 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Log-luminance downsample taps | `log_luminance_ps` and `log_luminance_downsample_ps` average four bilinear taps half a source texel diagonally from the destination texel's center through `SamplerLinearClamp`. | On an even source axis the taps land on the centers of the 2 by 2 source block, which is their box average. On an odd axis the taps blend the neighboring texels in, so the footprint stays centered on the destination texel and the last row or column contributes instead of being dropped. |
 | Bloom upsample | Each upsample writes a separate "Bloom up i" texture. Its shader lerps the downsampled level i toward the 3x3 tent of the next smaller level by `BloomPyramid.CalculateUpsampleWeight`, which is accumulated / (accumulated + 1). | `BlendMode` has no constant-alpha member, and the shader lerp needs none. A pass cannot sample the texture it renders into, so the result goes to a new texture instead of back into the downsampled level. |
 | Contact shadows | The renderer has no contact shadows. | P8 adds them with the other screen-space passes. |
-| TAA jitter scope | With TAA on, the frame constants carry the jittered view-projection, so every pass that rasterizes or reconstructs screen positions uses it. Shadow cascades, light clusters, and chunk visibility use the unjittered camera. | The sky, terrain, depth prepass, GTAO, water, volumetrics, and the resolve must agree on where each texel lies. Cascade fitting, cluster bounds, and frustum culling are not drawn to the screen, so the jitter would only move them without antialiasing anything. |
+| TAA jitter scope | With TAA on, the frame constants carry the jittered view-projection, so every pass that rasterizes or reconstructs screen positions uses it. Shadow cascades, light clusters, chunk visibility, and the TAA reprojection use the unjittered camera. | The sky, terrain, depth prepass, GTAO, water, and volumetrics must agree on where each texel lies. The TAA reprojection maps a static texel onto the same history texel only with the unjittered matrices. Cascade fitting, cluster bounds, and frustum culling are not drawn to the screen, so the jitter would only move them without antialiasing anything. |
 | Frame counter | `SceneRenderer` keeps one frame counter, masked to stay non-negative when it wraps, and passes it to the TAA jitter, GTAO, and volumetrics. | One counter keeps the three per-frame sequences in step, and the passes stay free of state. |
 | Scene preset freeze | A scene preset pauses world time and freezes the player. `Game` skips the player controller's update and fixed update, so input, physics, and gravity never move the camera. | A frame-for-frame comparison across backends needs the pose and the time to stay fixed. The player can still unpause time from the atmosphere HUD. |
 | Cave preset chamber | The cave preset clears a sealed chamber of air inside a hill when it is applied. | The default world generator is a heightmap with no caves or overhangs, so no seed holds an enclosed space to stand in. |
@@ -1038,7 +1038,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 4 | `DepthIndex` | `uint` |
 | 8 | `Near` | `float` |
 
-`TaaConstants`, 156 bytes, the constant buffer of `taa_resolve_ps` at `b1`, written into a 256-byte-aligned upload allocation. `InverseViewProjection` inverts the current jittered view-projection, and `PreviousViewProjection` is the jittered view-projection of the frame that wrote the history.
+`TaaConstants`, 156 bytes, the constant buffer of `taa_resolve_ps` at `b1`, written into a 256-byte-aligned upload allocation. `InverseViewProjection` inverts the camera's current unjittered view-projection, and `PreviousViewProjection` is the camera's unjittered view-projection in the frame that wrote the history.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -1501,7 +1501,7 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 | `GtaoDraw(Depth, FrameIndex)` | The GTAO pass's inputs, described in Ambient occlusion. |
 | `WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap)` | The water pass's inputs, described in the Water section's Graph passes. |
 | `VolumetricDraw(Targets, ShadowMap, Density, Extinction, Intensity, Samples, FrameIndex)` | The volumetric passes' inputs, described in Volumetrics. |
-| `TaaDraw(SceneColor, SceneDepth, History, ViewProjection)` | The resolve's inputs, described in TAA graph pass. |
+| `TaaDraw(SceneColor, SceneDepth, History)` | The resolve's inputs, described in TAA graph pass. |
 | `ExposureFrame(SceneColor, Width, Height, MinEv100, MaxEv100, InversePreExposure, TimeCoefficient)` | The metering passes' inputs, described in Auto-exposure. |
 | `BloomDraw(Source, Width, Height, Threshold, MaxLuminance)` | The bloom pyramid's inputs, described in Bloom. |
 | `OutputDraw(SceneColor, Target, TargetFormat, Exposure, Bloom, BloomStrength, LocalExposure)` | The resolved scene color the output pass reads, the display target it writes and its format, the `ExposureViews` of the adapted gain, the bloom result or null, the lerp weight toward the bloom, and the `LocalExposureLevels` or null. |
@@ -2022,13 +2022,14 @@ The density and step ranges keep fog on every ray. A ray that leaves the camera 
 
 ## Temporal antialiasing
 
-`TaaGraphPass` in `SharpCraft.Engine.Rendering.Frame` resolves a jittered scene color against a reprojected history into the next history texture. The scene it resolves renders with a projection jittered by `TemporalJitter`, and the resolve reprojects the history through the depth and the previous view-projection, clamps it to the current 3 by 3 neighborhood in YCoCg, and blends it with the current frame. The voxel world is static, so the reprojection needs only the depth and no velocity target.
+`TaaGraphPass` in `SharpCraft.Engine.Rendering.Frame` resolves a jittered scene color against a reprojected history into the next history texture. The scene it resolves renders with a projection jittered by `TemporalJitter`, and the resolve reprojects the history through the depth and the camera's unjittered current and previous view-projections, clamps it to the current 3 by 3 neighborhood in YCoCg, and blends it with the current frame. The voxel world is static, so the reprojection needs only the depth and no velocity target.
 
 The top Decisions table holds the antialiasing choice and the history's lifetime.
 
 | Decision | Reason |
 |---|---|
 | `TemporalJitter.Apply` subtracts the offset from `M31` and `M32`. | Under the reversed-Z infinite projection clip w is the negated view-space z, so subtracting moves clip x and y by the offset times w and every NDC position by exactly the offset `CalculateOffset` returns. |
+| The resolve reprojects with the camera's unjittered view-projection, `RenderContext.Camera.ViewProjection`, and the history records it. | The jitter moves where the scene is sampled, not where the history lies. With the jittered matrices on both sides a static camera would sample the history at the difference of two jitter offsets, which resamples it bilinearly at a sub-pixel shift that changes every frame and blurs the converged image. The unjittered matrices map a static texel onto itself. |
 | The resolve's constants live in a constant buffer at `b1`. | `TaaConstants` is 156 bytes, and pass constants hold at most 64. |
 | `TemporalHistory.WriteConstants` allocates the resolve's constants. | The execute lambda has no device, and the history already holds the device that owns it, as `ShadowMap.WriteViewConstants` does. |
 | `Add` captures `PreviousViewProjection` and the history's validity into the constants and then advances the history while it declares the pass. The execute lambda only resolves the three views. | The declare lambda runs inside `AddPass` and the execute lambda runs later inside the executor, so the history must already point at the next frame's textures when `Add` returns, while the resolve still reads the state it had before. A caller executes every graph in the frame that builds it, so the advance always matches a recorded resolve. |
@@ -2056,9 +2057,10 @@ The top Decisions table holds the antialiasing choice and the history's lifetime
 | `Prepare(size)` | Creates two `Rgba16Float` textures with `RenderTarget` and `ShaderResource` usage at the size, named "TAA history 0" and "TAA history 1", on the first call. A later call at another size releases both through `IGpuDevice.Release`, creates new ones, makes texture 0 the next write target, and invalidates the history. A call at the same size does nothing. |
 | `Desc` | The description both textures were created from. |
 | `ReadTexture`, `WriteTexture` | The texture the next resolve reads and the one it writes. |
-| `PreviousViewProjection` | The jittered view-projection of the frame that wrote `ReadTexture`. |
-| `IsValid` | Whether `ReadTexture` holds a resolved frame. It is false until the first `Advance` and after every size change. |
-| `Advance(viewProjection)` | Swaps the read and write textures, records the view-projection, and marks the history valid. |
+| `PreviousViewProjection` | The camera's unjittered view-projection in the frame that wrote `ReadTexture`. |
+| `State` | `TemporalHistoryState.Resolved` when `ReadTexture` holds a resolved frame. It is `Empty` until the first `Advance`, after every size change, and after `Invalidate`. |
+| `Advance(viewProjection)` | Swaps the read and write textures, records the view-projection, and sets the state to `Resolved`. |
+| `Invalidate()` | Sets the state to `Empty` and keeps the textures. `SceneRenderer` calls it on every frame with TAA off. |
 | `WriteConstants(constants)` | Writes `TaaConstants` into a 256-byte-aligned upload allocation of the current frame. |
 | `Dispose()` | Releases both textures through the device's release queue. |
 
@@ -2066,17 +2068,17 @@ The top Decisions table holds the antialiasing choice and the history's lifetime
 
 ### TAA graph pass
 
-`TaaDraw(SceneColor, SceneDepth, History, ViewProjection)` holds the jittered scene color, the depth, which needs `ShaderResource` usage, the `TemporalHistory`, and the current jittered view-projection. `TaaGraphPass.Add(scene, draw)` returns the `TextureRef` of the texture the resolve writes.
+`TaaDraw(SceneColor, SceneDepth, History)` holds the jittered scene color, the depth, which needs `ShaderResource` usage, and the `TemporalHistory`. `TaaGraphPass.Add(scene, draw)` returns the `TextureRef` of the texture the resolve writes.
 
-1. It calls `History.Prepare` with the camera's screen size and inverts `ViewProjection`, throwing `ArgumentException` when the matrix has no inverse.
-2. It imports `ReadTexture` as "TAA history", from the resolved read state when the history is valid and from `Undefined` otherwise, and `WriteTexture` as "TAA resolved" from `Undefined`. Both end in the resolved read state.
-3. It adds the pass and then calls `History.Advance(ViewProjection)`.
+1. It calls `History.Prepare` with the camera's screen size and inverts the camera's unjittered `ViewProjection`, throwing `ArgumentException` when the matrix has no inverse.
+2. It imports `ReadTexture` as "TAA history", from the resolved read state when the state is `Resolved` and from `Undefined` otherwise, and `WriteTexture` as "TAA resolved" from `Undefined`. Both end in the resolved read state.
+3. It adds the pass and then calls `History.Advance` with the camera's unjittered `ViewProjection`.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
 | TAA resolve | `ReadTexture` on the scene color, the depth, and the read history, and `WriteColor` on the write target with `DontCare`. | `fullscreen_vs`, `taa_resolve_ps`, `Rgba16Float`, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `TaaConstants` bound at `b1` through `SetConstantBuffer`. |
 
-The constants carry the inverse of `ViewProjection`, the previous view-projection and validity from before the advance, the resolved views of the scene color, the history, and the depth, the texel size from the camera's screen size, and a `BlendFactor` of 0.1.
+The constants carry the inverse of the camera's `ViewProjection`, the previous view-projection and state from before the advance, the resolved views of the scene color, the history, and the depth, the texel size from the camera's screen size, and a `BlendFactor` of 0.1.
 
 ### Passes/TaaResolve.hlsl
 

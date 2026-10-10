@@ -13,11 +13,15 @@ using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 /// <summary>
-/// Runs one frame per call through <see cref="TaaGraphPass"/> over a cleared depth with an identity view-projection, copying the
-/// resolved texture into an <see cref="Format.Rgba32Float"/> target that <see cref="ReadOutput"/> reads back.
+/// Runs one frame per call through <see cref="TaaGraphPass"/> over a cleared depth from a static camera with an identity view and a
+/// reversed-Z perspective projection, copying the resolved texture into an <see cref="Format.Rgba32Float"/> target that
+/// <see cref="ReadOutput"/> reads back.
 /// </summary>
 public sealed class TaaResolveRig : IDisposable
 {
+    private const float FieldOfView = MathF.PI / 2.0f;
+    private const float NearPlane = 0.1f;
+
     private static readonly ShaderManifestEntry _vertex = new("graph_probe_vs", "GraphProbe.hlsl", "VSMain", ShaderStage.Vertex, []);
     private static readonly ShaderManifestEntry _sample = new("graph_probe_sample_ps", "GraphProbe.hlsl", "PSSample", ShaderStage.Pixel, []);
     private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
@@ -50,6 +54,11 @@ public sealed class TaaResolveRig : IDisposable
     /// The history every frame resolves through.
     /// </summary>
     public TemporalHistory History { get; }
+
+    /// <summary>
+    /// The NDC jitter every later frame renders with, applied to the frame's projection the way <see cref="SceneRenderer"/> applies it.
+    /// </summary>
+    public Vector2 Jitter { get; set; }
 
     /// <summary>
     /// Resolves a frame whose scene color is cleared to the color.
@@ -106,7 +115,7 @@ public sealed class TaaResolveRig : IDisposable
     private static RenderContext CreateContext(Extent2D size) =>
         RenderContextBuilder.Build(
             view: Matrix4x4.Identity,
-            projection: Matrix4x4.Identity,
+            projection: ReversedZ.InfinitePerspective(FieldOfView, (float)size.Width / size.Height, NearPlane),
             cameraPosition: Vector3.Zero,
             fogColor: Vector3.One,
             viewDistance: 128.0f,
@@ -141,9 +150,11 @@ public sealed class TaaResolveRig : IDisposable
                 pass.WriteDepth(depth, LoadOp.Clear);
             },
             _ => { });
-        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), context.Camera.ViewProjection));
+        var camera = context.Camera;
+        var viewProjection = camera.View * TemporalJitter.Apply(camera.Projection, Jitter);
+        var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), viewProjection));
         var scene = new ScenePass(graph, _pipelines, frameConstants, context);
-        var resolved = TaaGraphPass.Add(scene, new TaaDraw(current, depth, History, Matrix4x4.Identity));
+        var resolved = TaaGraphPass.Add(scene, new TaaDraw(current, depth, History));
         var target = graph.ImportTexture("Readback", output.Handle, output.Desc, _undefined, _copySource);
         graph.AddPass(
             "Readback",

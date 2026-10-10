@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using AwesomeAssertions;
 using Bogus;
+using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Rendering.TestSupport;
 
@@ -14,6 +15,7 @@ public class TemporalAaTests(GpuDeviceFixture fixture)
     private const int ConvergenceSize = 16;
     private const int ConvergenceFrames = 64;
     private const float PassThroughTolerance = 1e-3f;
+    private const int JitterCycleFrames = 8;
 
     private readonly Faker _faker = new();
 
@@ -76,6 +78,30 @@ public class TemporalAaTests(GpuDeviceFixture fixture)
         rig.ResolveTexture(current);
         var resolved = rig.ReadOutput();
         device.Release(earlier.Handle);
+        device.Release(current.Handle);
+
+        resolved.ShouldBeApproximately(texels, PassThroughTolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Add_OverAJitterCycleOfAStaticFrame_ShouldKeepTheResolvedFrameAlignedWithIt(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var probe = new GpuProbe(device);
+        var size = CreateSize();
+        var (current, texels) = CreateCurrentFrame(probe, size);
+        using var rig = new TaaResolveRig(device);
+
+        for (var frame = 0; frame < JitterCycleFrames; frame++)
+        {
+            rig.Jitter = TemporalJitter.CalculateOffset(frame, size.Width, size.Height);
+            rig.ResolveTexture(current);
+        }
+
+        var resolved = rig.ReadOutput();
         device.Release(current.Handle);
 
         resolved.ShouldBeApproximately(texels, PassThroughTolerance);

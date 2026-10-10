@@ -96,7 +96,7 @@ public sealed class SceneRenderer(
         var resolved = targets.Color;
         if (effects.UseTaa)
         {
-            resolved = TaaGraphPass.Add(scene, new TaaDraw(targets.Color, targets.Depth, history, viewProjection));
+            resolved = TaaGraphPass.Add(scene, new TaaDraw(targets.Color, targets.Depth, history));
         }
         else
         {

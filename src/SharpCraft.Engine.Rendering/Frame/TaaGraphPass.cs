@@ -8,7 +8,8 @@ using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Resolves the jittered scene color against the reprojected history into the next history texture.
+/// Resolves the jittered scene color against the history, reprojected with the camera's unjittered view-projection, into the next
+/// history texture.
 /// </summary>
 public static class TaaGraphPass
 {
@@ -27,9 +28,10 @@ public static class TaaGraphPass
         var camera = scene.Context.Camera;
         var history = draw.History;
         history.Prepare(new Extent2D(camera.ScreenWidth, camera.ScreenHeight));
-        if (!Matrix4x4.Invert(draw.ViewProjection, out var inverseViewProjection))
+        var viewProjection = camera.ViewProjection;
+        if (!Matrix4x4.Invert(viewProjection, out var inverseViewProjection))
         {
-            throw new ArgumentException("The TAA view-projection has no inverse.", nameof(draw));
+            throw new ArgumentException("The camera's view-projection has no inverse.", nameof(scene));
         }
 
         var hasHistory = history.State == TemporalHistoryState.Resolved;
@@ -65,7 +67,7 @@ public static class TaaGraphPass
                 context.Commands.SetConstantBuffer(history.WriteConstants(passConstants));
                 context.Commands.Draw(3, 1, 0, 0);
             });
-        history.Advance(draw.ViewProjection);
+        history.Advance(viewProjection);
         return target;
     }
 }
