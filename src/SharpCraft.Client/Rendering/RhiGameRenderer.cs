@@ -4,27 +4,33 @@ using SharpCraft.Client.Gameplay;
 using SharpCraft.Client.Input;
 using SharpCraft.Client.Integrations.Steam;
 using SharpCraft.Client.UI;
+using SharpCraft.Engine.Rendering.Chunks;
+using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Gpu;
+using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
+using SharpCraft.Sdk;
 using SharpCraft.Sdk.UI;
+using SharpCraft.Sdk.Universe;
 using Silk.NET.Maths;
 using System.Numerics;
-using Rectangle = SharpCraft.Engine.Rhi.Rectangle;
+#if DEBUG
+using SharpCraft.Client.Shaders;
+#endif
 
 namespace SharpCraft.Client.Rendering;
 
 /// <summary>
-/// The game renderer on the RHI. It clears the swapchain image to the sky color and draws every HUD through ImGui.
+/// The game renderer on the RHI. It draws the lit scene through the render graph and every HUD through ImGui on top.
 /// </summary>
 /// <param name="session">The window, world, SDK and mods.</param>
 /// <param name="device">The device created on the session's window, owned and disposed by the renderer.</param>
 public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IGameRenderer
 {
-    private static readonly Vector4 _skyColor = new(0.53f, 0.81f, 0.92f, 1.0f);
-
     private readonly RhiGuiTextureStore _textures = new(device);
-    private readonly BackBufferTransitions _transitions = new();
+    private readonly SwapchainImageStates _imageStates = new();
+    private readonly GameRenderContextBuilder _contextBuilder = new(session.World, session.Sdk);
     private ISwapchain? _swapchain;
     private ImGuiRenderer? _imGui;
     private nint _imGuiContext;
@@ -32,11 +38,19 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     private HudManager? _huds;
     private Hotbar? _hotbar;
     private AvatarLoader? _avatarLoader;
-    private GuiTextureId? _atlasTexture;
+    private PipelineLibrary? _pipelines;
+    private ChunkMeshManager? _meshManager;
+    private GpuChunkMeshStore? _chunks;
+    private SceneRenderer? _scene;
+    private RenderGraphExecutor? _executor;
+    private RhiBlockContent? _content;
+#if DEBUG
+    private ShaderHotReloader? _hotReloader;
+#endif
     private bool _disposed;
 
     /// <inheritdoc />
-    public int PendingChunkMeshes => 0;
+    public int PendingChunkMeshes => _chunks?.PendingMeshes ?? 0;
 
     /// <inheritdoc />
     public void Load(GameRendererSetup setup)
@@ -47,12 +61,11 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         var swapchain = device.CreateSwapchain(new SwapchainDesc(ToExtent(window.FramebufferSize), sdk.GraphicsSettings.VSync));
         _swapchain = swapchain;
 
+        var shaders = new ShaderLibrary(Path.Combine(AppContext.BaseDirectory, "Shaders"), device.Backend);
         _imGuiContext = ImGui.CreateContext();
         ImGui.SetCurrentContext(_imGuiContext);
         ImGui.GetIO().Fonts.AddFontDefault();
-        _imGui = new ImGuiRenderer(
-            device,
-            new ImGuiRendererSetup(new ShaderLibrary(Path.Combine(AppContext.BaseDirectory, "Shaders"), device.Backend), swapchain.Format));
+        _imGui = new ImGuiRenderer(device, new ImGuiRendererSetup(shaders, swapchain.Format));
         _input = new ImGuiInputBridge(setup.Input);
 
         _huds = setup.Huds;
@@ -61,7 +74,25 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _avatarLoader = new AvatarLoader(_textures, sdk.LoggerFactory.CreateLogger<AvatarLoader>());
         _avatarLoader.BeginLoadSteamAvatar();
 
-        UploadAtlas();
+        var packed = PackAtlas() ?? throw new InvalidOperationException("The RHI renderer needs at least one registered block texture.");
+        UploadContent(packed, setup.Hotbar);
+
+        var pipelines = new PipelineLibrary(device, shaders);
+        _pipelines = pipelines;
+        var meshManager = new ChunkMeshManager(session.World, ResolveUvs, sdk.LoggerFactory.CreateLogger<ChunkMeshManager>());
+        _meshManager = meshManager;
+        var chunks = new GpuChunkMeshStore(device, meshManager);
+        _chunks = chunks;
+        _scene = new SceneRenderer(device, pipelines, chunks);
+        var executor = new RenderGraphExecutor(device);
+        _executor = executor;
+        sdk.Huds.RegisterHud(new GpuTimingsHud(() => executor.LastTimings));
+
+#if DEBUG
+        var hotReloader = new ShaderHotReloader(pipelines, device.Backend, ShaderSourceRoot.Read(), sdk.LoggerFactory.CreateLogger<ShaderHotReloader>());
+        _hotReloader = hotReloader;
+        hotReloader.Start();
+#endif
     }
 
     /// <inheritdoc />
@@ -69,12 +100,22 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     {
         var window = session.Window;
         var framebuffer = window.FramebufferSize;
-        if (_swapchain is null || _imGui is null || _huds is null || _avatarLoader is null || framebuffer.X <= 0 || framebuffer.Y <= 0)
+        if (_swapchain is null
+            || _imGui is null
+            || _huds is null
+            || _avatarLoader is null
+            || _pipelines is null
+            || _scene is null
+            || _executor is null
+            || _content is null
+            || framebuffer.X <= 0
+            || framebuffer.Y <= 0)
         {
             return;
         }
 
         _swapchain.VSync = session.Sdk.GraphicsSettings.VSync;
+        _pipelines.ApplyPendingReplacements();
 
         var commands = device.BeginFrame();
         _textures.Commands = commands;
@@ -82,24 +123,32 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _imGui.PrepareFrame(commands);
 
         var image = _swapchain.AcquireNextImage();
-        commands.Barrier([], [], [_transitions.ToRenderTarget(image)]);
-
         var size = _swapchain.Size;
-        commands.BeginRendering(new RenderingDesc(
-            [new ColorAttachment(image, LoadOp.Clear, StoreOp.Store, _skyColor)],
-            new Rectangle(0, 0, size.Width, size.Height)));
+        var graph = new RenderGraph();
+        var output = graph.ImportTexture(
+            "Swapchain",
+            image,
+            new TextureDesc(size.Width, size.Height, 1, _swapchain.Format, TextureUsage.RenderTarget),
+            _imageStates.ResolveInitialState(image),
+            SwapchainImageStates.Presented);
+
+        IChunk[] loadedChunks = [.. session.World.GetLoadedChunks()];
+        var context = _contextBuilder.Build(frame, framebuffer);
+        _scene.AddPasses(graph, new SceneFrame(context, _content.Atlas.Materials, loadedChunks), output, _swapchain.Format);
 
         ImGuiInputBridge.PrepareFrame(window, (float)frame.DeltaTime);
         ImGui.NewFrame();
         _huds.Draw(frame.DeltaTime, frame.Hud with
         {
+            MeshManager = _meshManager,
             Avatar = _avatarLoader
         });
         ImGui.Render();
-        _imGui.Render(commands, ImGui.GetDrawData());
+        var imGui = _imGui;
+        var drawData = ImGui.GetDrawData();
+        graph.AddPass("ImGui", pass => pass.WriteColor(output, LoadOp.Load), passContext => imGui.Render(passContext.Commands, drawData));
 
-        commands.EndRendering();
-        commands.Barrier([], [], [BackBufferTransitions.ToPresent(image)]);
+        _executor.Execute(graph, commands);
 
         _textures.Commands = null;
         device.EndFrame(commands);
@@ -120,7 +169,10 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
     /// <inheritdoc />
     public void ReloadContent()
     {
-        UploadAtlas();
+        if (_hotbar is { } hotbar && PackAtlas() is { } packed)
+        {
+            UploadContent(packed, hotbar);
+        }
     }
 
     /// <inheritdoc />
@@ -131,14 +183,21 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
             return;
         }
 
+#if DEBUG
+        _hotReloader?.Dispose();
+#endif
         device.WaitIdle();
 
-        if (_atlasTexture is { } atlasTexture)
+        _executor?.Dispose();
+        _chunks?.Dispose();
+        if (_content is { } content)
         {
-            _textures.Release(atlasTexture);
-            _atlasTexture = null;
+            content.Atlas.Release();
+            _textures.Release(content.HotbarTexture);
+            _content = null;
         }
 
+        _pipelines?.Dispose();
         _avatarLoader?.Dispose();
         _imGui?.Dispose();
         _input?.Dispose();
@@ -154,30 +213,36 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         _disposed = true;
     }
 
-    private void UploadAtlas()
+    private PackedAtlas? PackAtlas()
+    {
+        var textures = session.Sdk.Assets.All.ToList();
+        return textures.Count == 0 ? null : AtlasPacker.Pack(textures);
+    }
+
+    private void UploadContent(PackedAtlas packed, Hotbar hotbar)
     {
         var sdk = session.Sdk;
-        var textures = sdk.Assets.All.ToList();
-        if (_hotbar is null || textures.Count == 0)
-        {
-            return;
-        }
-
-        var atlas = AtlasPacker.Pack(textures);
-
         var commands = device.BeginFrame();
         _textures.Commands = commands;
-        var atlasTexture = _textures.Upload(new RgbaImage(atlas.Width, atlas.Height, atlas.Diffuse));
+        var hotbarTexture = _textures.Upload(new RgbaImage(packed.Width, packed.Height, packed.Diffuse));
+        var atlas = GpuBlockAtlas.Upload(commands, device, packed);
         _textures.Commands = null;
         device.EndFrame(commands);
 
-        if (_atlasTexture is { } previous)
+        if (_content is { } previous)
         {
-            _textures.Release(previous);
+            previous.Atlas.Release();
+            _textures.Release(previous.HotbarTexture);
         }
 
-        _atlasTexture = atlasTexture;
-        sdk.Huds.RegisterHud(new HotbarHud(_hotbar, atlas, atlasTexture, sdk.Blocks));
+        _content = new RhiBlockContent(new BlockAtlas(packed, sdk.Blocks), atlas, hotbarTexture);
+        sdk.Huds.RegisterHud(new HotbarHud(hotbar, packed, hotbarTexture, sdk.Blocks));
+    }
+
+    private void ResolveUvs(ushort blockId, Direction direction, Span<float> uvs)
+    {
+        var content = _content ?? throw new InvalidOperationException("Chunks mesh only after the block content is uploaded.");
+        content.Uvs.ResolveUvs(blockId, direction, uvs);
     }
 
     private static Extent2D ToExtent(Vector2D<int> size) => new(size.X, size.Y);
