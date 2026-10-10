@@ -71,7 +71,7 @@ public sealed class SceneRenderer(
         TextureRef? ambientOcclusion = null;
         if (effects.UseSsao)
         {
-            var prepassDepth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw(meshes, uploaded, shadowMap.WriteViewConstants(viewProjection)));
+            var prepassDepth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw(meshes, uploaded, frame.Materials.Albedo));
             ambientOcclusion = GtaoGraphPass.Add(scene, new GtaoDraw(prepassDepth, frameIndex));
         }
 

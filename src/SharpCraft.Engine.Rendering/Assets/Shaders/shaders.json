@@ -57,6 +57,13 @@
       "defines": []
     },
     {
+      "name": "depth_prepass_ps",
+      "source": "Passes/Terrain.hlsl",
+      "entryPoint": "PSDepthPrepass",
+      "stage": "Pixel",
+      "defines": []
+    },
+    {
       "name": "output_ps",
       "source": "Passes/Output.hlsl",
       "entryPoint": "PSMain",

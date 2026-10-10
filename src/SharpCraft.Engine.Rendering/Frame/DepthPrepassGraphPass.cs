@@ -5,13 +5,14 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Renders the depth of every frustum-visible opaque chunk mesh at the camera's screen size, for the screen-space passes that read it.
+/// Renders the depth of every frustum-visible opaque chunk mesh at the camera's screen size, without the texels the terrain pass cuts
+/// out by albedo alpha, for the screen-space passes that read it.
 /// </summary>
 public static class DepthPrepassGraphPass
 {
     private static readonly GraphicsPipelineKey _pipeline = new(
-        "shadow_vs",
-        "shadow_ps",
+        "terrain_vs",
+        "depth_prepass_ps",
         Format.Unknown,
         CullMode.None,
         BlendMode.Opaque,
@@ -44,10 +45,10 @@ public static class DepthPrepassGraphPass
             {
                 var commands = context.Commands;
                 commands.SetPipeline(scene.Pipelines.Get(_pipeline));
-                commands.SetConstantBuffer(draw.ViewConstants);
+                commands.SetConstantBuffer(scene.FrameConstants);
                 foreach (var mesh in visible)
                 {
-                    commands.PushConstants(new ShadowCasterConstants { ChunkOrigin = mesh.Origin, VertexBufferIndex = mesh.VertexView.Value });
+                    commands.PushConstants(new TerrainConstants { ChunkOrigin = mesh.Origin, VertexBufferIndex = mesh.VertexView.Value, AlbedoIndex = draw.Albedo.Value });
                     commands.SetIndexBuffer(mesh.Indices, IndexFormat.UInt32, 0);
                     commands.DrawIndexed(mesh.IndexCount, 1, 0, 0, 0);
                 }

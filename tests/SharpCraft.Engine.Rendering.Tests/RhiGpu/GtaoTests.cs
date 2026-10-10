@@ -36,6 +36,21 @@ public class GtaoTests(GpuDeviceFixture fixture)
     [Theory]
     [InlineData(GpuBackend.D3D12)]
     [InlineData(GpuBackend.Vulkan)]
+    public void Add_WhereTheBlockIsCutOut_ShouldStoreTheDepthOfTheGroundBehindIt(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var scene = new GtaoScene(device) { CutOutBlock = true };
+        var texel = scene.FindTexel(new Vector3(_faker.Random.Float(-0.4f, 0.4f), _faker.Random.Float(0.1f, 0.9f), BlockFrontFace));
+
+        var frame = scene.Render(_faker.Random.Int(0, 1000));
+
+        Read(frame.Depth, texel).Should().BeApproximately(scene.CalculateGroundDepth(texel), DepthTolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
     public void Add_ForTheSkyAlongTheTopRow_ShouldStoreTheClearedDepth(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);

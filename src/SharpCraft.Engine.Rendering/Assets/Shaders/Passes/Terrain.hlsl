@@ -20,6 +20,7 @@ static const uint MaterialMetallicMap = 4;
 static const uint MaterialRoughnessMap = 8;
 static const uint MaterialScreenOcclusion = 16;
 
+static const float AlphaCutoff = 0.1;
 static const float DefaultRoughness = 0.7;
 static const float ShadowNormalOffsetPerSplit = 0.0016;
 static const uint LightingFlagIbl = 1;
@@ -131,10 +132,18 @@ float3 ClusteredPointLights(float4 position, float3 worldPosition, float3 v, flo
     return lo;
 }
 
+void PSDepthPrepass(TerrainVaryings input)
+{
+    if (SampleMaterial(g_Terrain.AlbedoIndex, input.TexCoord).a < AlphaCutoff)
+    {
+        discard;
+    }
+}
+
 float4 PSMain(TerrainVaryings input) : SV_Target
 {
     float4 texColor = SampleMaterial(g_Terrain.AlbedoIndex, input.TexCoord);
-    if (texColor.a < 0.1)
+    if (texColor.a < AlphaCutoff)
     {
         discard;
     }
