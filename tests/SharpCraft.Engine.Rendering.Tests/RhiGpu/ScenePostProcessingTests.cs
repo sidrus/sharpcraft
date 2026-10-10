@@ -31,6 +31,7 @@ public class ScenePostProcessingTests(GpuDeviceFixture fixture)
 
         string[] expected =
         [
+            "Occupancy upload",
             .. _atmospherePasses,
             "IBL bake",
             .. _ambientOcclusionPasses,

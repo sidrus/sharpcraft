@@ -24,6 +24,7 @@ public class BlockEditRemeshTests(GpuDeviceFixture fixture)
     {
         using var scene = new SyntheticScene(fixture.GetDevice(backend));
         scene.MakeFramesRepeatable();
+        scene.Settings.UseSkyVisibility = false;
         var before = scene.RenderUntilMeshed();
         var chunk = scene.World.GetOrCreateChunk(new(0, -1));
 
