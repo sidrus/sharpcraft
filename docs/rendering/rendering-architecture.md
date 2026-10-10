@@ -71,7 +71,9 @@ The client accepts `--renderer`.
 | `vulkan` | Vulkan only. A failure exits with the reason. | Same. |
 | `auto` | Not offered. | The default. Windows tries Direct3D 12 and falls back to Vulkan. Linux uses Vulkan. |
 
-`RendererArguments.Parse` in the client reads `--renderer` into a `RendererChoice` (`LegacyGl`, `D3D12`, `Vulkan`). With no flag it returns `LegacyGl`. A flag with no value or an unknown value throws `ArgumentException`, which `Program.cs` logs before exiting. Until the RHI renderer lands, `d3d12` and `vulkan` log that the RHI renderer is not available in this build and exit after shutting Steam down.
+`RendererArguments.Parse` in the client reads `--renderer` into a `RendererChoice` (`LegacyGl`, `D3D12`, `Vulkan`). With no flag it returns `LegacyGl`. A flag with no value or an unknown value throws `ArgumentException`, which `Program.cs` logs before exiting.
+
+For `d3d12` and `vulkan`, `Program.cs` maps the choice to a `RendererRequest`, creates and initializes the window, and asks `RendererSelection.Candidates` for the backends on the current operating system. An empty list logs `RendererUnsupportedOnPlatform` and exits. Otherwise it creates each candidate's device in order with `GpuAdapterKind.Hardware`, validation enabled in Debug builds, and a `SilkPresentationSurface` over the window, and uses the first device that succeeds. Each `GpuDeviceUnavailableException` logs its backend, reason, and missing capabilities through `ProgramLog.GpuDeviceUnavailable`. When every candidate fails the client shuts Steam down and exits. A named backend yields one candidate, so it never falls back.
 
 `RendererSelection.Candidates(RendererRequest, OSPlatform)` in `SharpCraft.Engine.Rhi` is a pure function from the requested backend and the operating system to an ordered candidate list, and it is unit tested.
 
@@ -92,7 +94,7 @@ Until P4 the client has two game renderers behind `IGameRenderer`, the legacy GL
 
 | Member | Purpose |
 |---|---|
-| `Load(GameRendererSetup)` | Creates the graphics device and every GPU resource. The setup carries the input context (for the ImGui backend), the `HudManager`, and the `Hotbar`. The renderer registers `HotbarHud`, because the hotbar draws from the renderer's atlas texture. |
+| `Load(GameRendererSetup)` | Creates every GPU resource. The legacy renderer also creates its GL context here, while the RHI renderer receives its device from `Program.cs`. The setup carries the input context (for the ImGui backend), the `HudManager`, and the `Hotbar`. The renderer registers `HotbarHud`, because the hotbar draws from the renderer's atlas texture. |
 | `Render(GameFrame)` | Draws one frame. `GameFrame` carries the camera, the interpolation alpha between the last two fixed steps, the frame delta time, and the game-owned part of the `HudContext`. |
 | `Resize(Vector2D<int>)` | Adapts to a new framebuffer size. |
 | `PlaceTorch(Vector3)` | Adds a torch model at a base position. |
@@ -106,16 +108,37 @@ A renderer owns the graphics device and context, ImGui frame begin and end, VSyn
 
 `LegacyGlGameRenderer.Render` runs in this order: VSync, render context build, clear color, `DefaultRenderPipeline.Execute`, avatar upload, ImGui begin, HUD draw, ImGui render.
 
+`RhiGameRenderer` takes the session and the created device and owns the device from then on. `Load` creates the swapchain from the window's framebuffer size and `GraphicsSettings.VSync`, creates and selects its own ImGui context with the default font, builds `ImGuiRenderer` over the swapchain format with the client's compiled `Shaders` directory, and subscribes `ImGuiInputBridge`. It packs the block atlas with `AtlasPacker`, uploads the diffuse layer in a frame of its own, and registers `HotbarHud` with the `PackedAtlas` and the atlas `GuiTextureId`. `ReloadContent` repacks and uploads the atlas the same way, releases the previous one, and registers a new `HotbarHud`, which replaces the old one by name.
+
+`RhiGameRenderer.Render` skips the frame while the framebuffer has a zero width or height. Otherwise it runs in this order.
+
+1. Set `ISwapchain.VSync` from `GraphicsSettings.VSync`.
+2. `BeginFrame`, then the pending avatar upload and `ImGuiRenderer.PrepareFrame`.
+3. `AcquireNextImage` and a barrier from `Present` to `RenderTarget`. `BackBufferTransitions` makes an image's first barrier start from `Undefined` with `Discard`, since a new swapchain image has no defined layout to keep.
+4. `BeginRendering` with a clear to the sky color `(0.53, 0.81, 0.92)`, the legacy clear color.
+5. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, `ImGui.Render`, and `ImGuiRenderer.Render`.
+6. `EndRendering`, a barrier from `RenderTarget` to `Present`, `EndFrame`, and `Present`.
+
+It draws no chunk meshes and no torch models until later phases, so `PlaceTorch` does nothing and `PendingChunkMeshes` is 0. `Game` still registers torch lights. The HUD context carries the avatar but no `MeshManager` or `PostProcessing`, so the HUDs that read them skip what depends on them. `Resize` passes the window's framebuffer size to `ISwapchain.Resize`. `Dispose` waits for the device to idle, releases the atlas, the avatar, and the ImGui font, destroys the ImGui context, and disposes the swapchain and the device.
+
+### GUI textures
+
+HUDs draw images through `GuiTextureId`, and `IGuiTextureStore` in the client uploads an `RgbaImage` into one and releases it. `GlGuiTextureStore` creates a GL texture with linear filtering and clamped edges and wraps its name. `RhiGuiTextureStore` uploads through `TextureUploader`, wraps the sampled view's `BindlessIndex`, and releases the view and the texture through `IGpuDevice.Release`. It records into the command list in its `Commands` property, which the renderer sets for the duration of each frame, and throws `InvalidOperationException` when no frame is open. `AvatarLoader` depends only on `IGuiTextureStore`, so each renderer hands it its own store.
+
 ## Window and presentation
 
-Every RHI backend creates its Silk.NET window with `GraphicsAPI.None`. Silk's GLFW backend sets `GLFW_NO_API` for both `None` and `Vulkan`, and exposes `IVkSurface` either way.
+Every RHI backend creates its Silk.NET window with `GraphicsAPI.None` and the same size, title, VSync, and unlimited update and frame rates as the legacy window. Silk's GLFW backend sets `GLFW_NO_API` for both `None` and `Vulkan`, and exposes `IVkSurface` either way.
 
-`IPresentationSurface` is the RHI's seam over the window system. The client implements it over the Silk window.
+The native handles exist only once the window is initialized, so `Program.cs` calls `IWindow.Initialize` before creating the device. Initialization raises `Load`, which fires before `Game` subscribes to it, so `Game.Run` calls its load step itself when the window is already initialized. `IWindow.Run` then skips initialization because the window reports it is done.
 
-- Direct3D 12 reads the `HWND` from `window.Native.Win32`.
-- Vulkan takes the required instance extensions from `IVkSurface.GetRequiredExtensions` and creates the surface with `IVkSurface.Create`, converting the returned handle to a `VkSurfaceKHR`.
+`IPresentationSurface` is the RHI's seam over the window system. `SilkPresentationSurface` in the client implements it over the initialized Silk window.
+
+- Direct3D 12 reads the `HWND` from `window.Native.Win32`. A window without one throws `PlatformNotSupportedException`.
+- Vulkan takes the required instance extensions from `IVkSurface.GetRequiredExtensions` and creates the surface with `IVkSurface.Create` and no allocator, returning the `VkNonDispatchableHandle` value as the `VkSurfaceKHR`.
 
 The surface is passed in `GpuDeviceOptions` because Vulkan must pick a queue family that can present to it. Headless test devices pass no surface.
+
+`ImGuiInputBridge` feeds the RHI renderer's ImGui context. It subscribes to every keyboard and mouse of the window's input context and forwards key events (with the Ctrl, Shift, Alt, and Super modifier state), typed characters, mouse position, the left, right, and middle buttons, and both scroll axes. `ImGuiKeyMap` is the lookup from Silk keys to ImGui keys. Before each `ImGui.NewFrame`, `ImGuiInputBridge.PrepareFrame` sets the display size to the window size, the framebuffer scale to the framebuffer size over the window size, and the delta time, raised to at least 10 microseconds because ImGui rejects a zero delta.
 
 | Concern | Direct3D 12 | Vulkan |
 |---|---|---|

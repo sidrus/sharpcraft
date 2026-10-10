@@ -7,6 +7,9 @@ using SharpCraft.Engine.Commands;
 using SharpCraft.Engine.Lifecycle;
 using SharpCraft.Engine.Messaging;
 using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rhi;
+using SharpCraft.Engine.Rhi.D3D12;
+using SharpCraft.Engine.Rhi.Vulkan;
 using SharpCraft.Engine.UI;
 using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk.Resources;
@@ -110,22 +113,9 @@ var world = new World(generator, seed, blocks);
 await world.GenerateAsync(32, Vector3.Zero);
 ProgramLog.WorldGenerationComplete(logger);
 
-if (rendererChoice is not RendererChoice.LegacyGl)
-{
-    ProgramLog.RhiRendererUnavailable(logger, rendererChoice);
-    SteamClient.Shutdown();
-    return;
-}
-
 // Window & Game Initialization
-var contextFlags = ContextFlags.ForwardCompatible;
-#if DEBUG
-contextFlags |= ContextFlags.Debug;
-#endif
-
-var opts = WindowOptions.Default with
+var windowOptions = WindowOptions.Default with
 {
-    API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, contextFlags, new APIVersion(4, 6)),
     Size = new Vector2D<int>(1920, 1080),
     Title = "SharpCraft",
     VSync = false,
@@ -133,10 +123,30 @@ var opts = WindowOptions.Default with
     FramesPerSecond = 0.0
 };
 
+IGameRenderer renderer;
 ProgramLog.CreatingWindow(logger);
-using var window = Window.Create(opts);
+using var window = rendererChoice is RendererChoice.LegacyGl
+    ? CreateLegacyGlWindow()
+    : Window.Create(windowOptions with { API = GraphicsAPI.None });
 var session = new GameSession(window, world, sdk, modLoader);
-using var game = new Game(session, new LegacyGlGameRenderer(session));
+
+if (rendererChoice is RendererChoice.LegacyGl)
+{
+    renderer = new LegacyGlGameRenderer(session);
+}
+else
+{
+    window.Initialize();
+    if (CreateRhiDevice(ToRendererRequest(rendererChoice), new SilkPresentationSurface(window)) is not { } device)
+    {
+        SteamClient.Shutdown();
+        return;
+    }
+
+    renderer = new RhiGameRenderer(session, device);
+}
+
+using var game = new Game(session, renderer);
 
 // Game Loop
 ProgramLog.EnteringGameLoop(logger);
@@ -146,3 +156,60 @@ game.Run();
 ProgramLog.ShuttingDown(logger);
 SteamClient.Shutdown();
 ProgramLog.ShutdownComplete(logger);
+
+IWindow CreateLegacyGlWindow()
+{
+    var contextFlags = ContextFlags.ForwardCompatible;
+#if DEBUG
+    contextFlags |= ContextFlags.Debug;
+#endif
+
+    return Window.Create(windowOptions with
+    {
+        API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, contextFlags, new APIVersion(4, 6))
+    });
+}
+
+static RendererRequest ToRendererRequest(RendererChoice choice) => choice switch
+{
+    RendererChoice.D3D12 => RendererRequest.D3D12,
+    RendererChoice.Vulkan => RendererRequest.Vulkan,
+    _ => throw new ArgumentOutOfRangeException(nameof(choice), choice, null)
+};
+
+IGpuDevice? CreateRhiDevice(RendererRequest request, IPresentationSurface surface)
+{
+    var platform = OperatingSystem.IsWindows() ? OSPlatform.Windows : OSPlatform.Linux;
+    var candidates = RendererSelection.Candidates(request, platform);
+    if (candidates.Count == 0)
+    {
+        ProgramLog.RendererUnsupportedOnPlatform(logger, request, platform);
+        return null;
+    }
+
+    var enableValidation = false;
+#if DEBUG
+    enableValidation = true;
+#endif
+    var options = new GpuDeviceOptions(GpuAdapterKind.Hardware, enableValidation, surface);
+
+    foreach (var backend in candidates)
+    {
+        try
+        {
+            ProgramLog.CreatingGpuDevice(logger, backend);
+            return backend switch
+            {
+                GpuBackend.D3D12 => D3D12Device.Create(options, loggerFactory),
+                GpuBackend.Vulkan => VulkanDevice.Create(options, loggerFactory),
+                _ => throw new ArgumentOutOfRangeException(nameof(backend), backend, null)
+            };
+        }
+        catch (GpuDeviceUnavailableException e)
+        {
+            ProgramLog.GpuDeviceUnavailable(logger, backend, e.Reason, string.Join(", ", e.MissingCapabilities), e);
+        }
+    }
+
+    return null;
+}

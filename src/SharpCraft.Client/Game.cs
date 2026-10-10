@@ -345,6 +345,11 @@ public sealed partial class Game : IDisposable
 
     public void Run()
     {
+        if (_window.IsInitialized)
+        {
+            OnLoad();
+        }
+
         _window.Run();
     }
 
