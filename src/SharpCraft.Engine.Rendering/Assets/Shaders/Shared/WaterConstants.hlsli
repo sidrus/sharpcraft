@@ -8,4 +8,5 @@ struct WaterConstants
     uint SceneDepthIndex;
     float NormalStrength;
     uint Flags;
+    uint AerialPerspectiveIndex;
 };

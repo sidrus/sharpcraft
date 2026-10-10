@@ -35,7 +35,12 @@ public struct WaterConstants
     public float NormalStrength;
 
     /// <summary>
-    /// Enables screen-space reflections and the bed depth with bit 0.
+    /// Enables screen-space reflections and the bed depth with bit 0, and aerial perspective with bit 1.
     /// </summary>
     public uint Flags;
+
+    /// <summary>
+    /// The heap index of the aerial perspective atlas, read when bit 1 of <see cref="Flags"/> is set.
+    /// </summary>
+    public uint AerialPerspectiveIndex;
 }

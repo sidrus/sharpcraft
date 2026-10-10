@@ -10,6 +10,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 public static class WaterGraphPass
 {
     private const uint SsrFlag = 1;
+    private const uint AerialPerspectiveFlag = 2;
 
     private static readonly GraphicsPipelineKey _pipeline = new("water_vs", "water_ps", Format.Rgba16Float, CullMode.None, BlendMode.AlphaBlend, null);
 
@@ -31,7 +32,7 @@ public static class WaterGraphPass
         var constants = new WaterConstants
         {
             NormalStrength = context.Pbr.NormalStrength,
-            Flags = useSsr ? SsrFlag : 0
+            Flags = (useSsr ? SsrFlag : 0) | (draw.AerialPerspective is null ? 0 : AerialPerspectiveFlag)
         };
         scene.Graph.AddPass(
             "Water",
@@ -56,6 +57,11 @@ public static class WaterGraphPass
                     pass.ReadTexture(shadowMap);
                 }
 
+                if (draw.AerialPerspective is { } atlas)
+                {
+                    pass.ReadTexture(atlas);
+                }
+
                 pass.WriteColor(draw.Targets.Color, LoadOp.Load);
             },
             passContext =>
@@ -64,7 +70,8 @@ public static class WaterGraphPass
                 var passConstants = constants with
                 {
                     SceneColorIndex = snapshot is { } opaqueColor ? passContext.ResolveBindless(opaqueColor).Value : 0,
-                    SceneDepthIndex = passContext.ResolveBindless(draw.Targets.Depth).Value
+                    SceneDepthIndex = passContext.ResolveBindless(draw.Targets.Depth).Value,
+                    AerialPerspectiveIndex = draw.AerialPerspective is { } atlas ? passContext.ResolveBindless(atlas).Value : 0
                 };
                 commands.SetPipeline(scene.Pipelines.Get(_pipeline));
                 commands.SetConstantBuffer(scene.FrameConstants);

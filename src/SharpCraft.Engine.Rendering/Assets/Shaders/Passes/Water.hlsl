@@ -1,4 +1,5 @@
 #include "Common/Bindless.hlsli"
+#include "Common/AerialPerspective.hlsli"
 #include "Common/Samplers.hlsli"
 #include "Common/Screen.hlsli"
 #include "Common/Brdf.hlsli"
@@ -13,6 +14,7 @@ CONSTANT_BUFFER(FrameConstants, g_Frame);
 static const uint WaterVertexStride = 32;
 static const uint NormalByteOffset = 20;
 static const uint SsrFlag = 1;
+static const uint AerialPerspectiveFlag = 2;
 static const uint IblFlag = 1;
 
 static const float WaterIor = 1.333;
@@ -312,6 +314,12 @@ float4 PSMain(WaterVaryings input) : SV_Target
     diffuse = lerp(diffuse, deepColor * (lightColor + 0.05), depthOpacity * 0.6);
     float3 reflection = skyReflection * fresnel;
     float3 waterColor = diffuse + reflection + sunSpecular;
+    if ((g_Water.Flags & AerialPerspectiveFlag) != 0)
+    {
+        float2 screenUv = input.Position.xy * g_Frame.InverseScreenSize;
+        float4 aerialPerspective = SampleAerialPerspective(g_Water.AerialPerspectiveIndex, screenUv, distance(worldPosition, g_Frame.CameraPosition));
+        waterColor = ApplyAerialPerspective(waterColor, aerialPerspective);
+    }
 
     float baseAlpha = lerp(0.45, 0.9, fresnel);
     baseAlpha = lerp(baseAlpha, 0.96, depthOpacity);

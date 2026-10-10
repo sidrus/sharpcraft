@@ -39,5 +39,5 @@ float4 SampleAerialPerspective(uint atlasIndex, float2 uv, float distance)
 
 float3 ApplyAerialPerspective(float3 color, float4 aerialPerspective)
 {
-    return color;
+    return color * aerialPerspective.a + aerialPerspective.rgb;
 }
