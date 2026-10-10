@@ -18,6 +18,7 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
 
     private readonly ChunkResidency<GpuChunkMesh> _residency = new();
     private readonly List<IChunk> _meshed = [];
+    private readonly HashSet<IChunk> _awaitingUpload = [];
 
     /// <summary>
     /// The mesh of every chunk that has GPU data.
@@ -42,6 +43,7 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
         }
 
         _meshed.RemoveAll(chunk => !loaded.Contains(chunk));
+        _awaitingUpload.IntersectWith(loaded);
         foreach (var chunk in loadedChunks.Where(chunk => chunk.IsDirty))
         {
             meshManager.Enqueue(chunk);
@@ -58,7 +60,7 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
         meshManager.Process();
         while (meshManager.TryGetCompleted(out var completed))
         {
-            if (completed is not null)
+            if (completed is not null && _awaitingUpload.Add(completed))
             {
                 _meshed.Add(completed);
             }
@@ -72,6 +74,7 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
         for (var index = 0; index < count; index++)
         {
             var chunk = _meshed[index];
+            _awaitingUpload.Remove(chunk);
             var mesh = meshes[index];
             if (mesh.Indices.Length > 0)
             {

@@ -73,6 +73,42 @@ public class GpuChunkMeshStoreTests(GpuDeviceFixture fixture)
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void PrepareUploads_WhenChunkCompletesMeshingTwice_ShouldUploadOnlyItsResidentMesh(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var chunk = CreateDirtyChunk(CreateMesh());
+        var meshManager = CreateMeshManager(chunk);
+        using var store = new GpuChunkMeshStore(device, meshManager);
+        MeshToCompletion(meshManager, chunk);
+        MeshToCompletion(meshManager, chunk);
+
+        var commands = device.BeginFrame();
+        var uploads = store.PrepareUploads();
+        device.EndFrame(commands);
+
+        uploads.Select(upload => upload.Mesh).Should().Equal(store.Meshes);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    private static void MeshToCompletion(ChunkMeshManager meshManager, IChunk chunk)
+    {
+        meshManager.Enqueue(chunk);
+        meshManager.Process();
+        var clock = Stopwatch.StartNew();
+        while (meshManager.ProcessingChunksCount > 0)
+        {
+            if (clock.Elapsed > _meshingTimeout)
+            {
+                throw new TimeoutException($"The chunk was not meshed within {_meshingTimeout}.");
+            }
+
+            Thread.Sleep(1);
+        }
+    }
+
     private static ChunkMeshManager CreateMeshManager(IChunk chunk)
     {
         var world = Substitute.For<IWorld>();
