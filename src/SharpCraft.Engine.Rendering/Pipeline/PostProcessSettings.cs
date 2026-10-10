@@ -8,13 +8,13 @@ public sealed class PostProcessSettings
     /// <summary>The Mie phase asymmetry of the sky and the volumetrics.</summary>
     public float MieG { get; set; } = 0.8f;
 
-    /// <summary>The scale on Rayleigh scattering.</summary>
+    /// <summary>The scale on Rayleigh scattering in the atmosphere LUTs.</summary>
     public float RayleighScale { get; set; } = 1.0f;
 
-    /// <summary>The scale on Mie scattering.</summary>
+    /// <summary>The scale on aerosol scattering and extinction in the atmosphere LUTs.</summary>
     public float MieScale { get; set; } = 1.0f;
 
-    /// <summary>The scale on ozone absorption.</summary>
+    /// <summary>The scale on ozone absorption in the atmosphere LUTs.</summary>
     public float OzoneScale { get; set; } = 1.0f;
 
     /// <summary>Whether the volumetric fog and light shafts draw.</summary>

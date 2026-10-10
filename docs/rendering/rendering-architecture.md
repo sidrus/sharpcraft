@@ -195,7 +195,7 @@ The renderer owns the graphics device, ImGui frame begin and end, VSync from `Gr
 | Property | Default | Meaning |
 |---|---|---|
 | `MieG` | 0.8 | The Mie phase asymmetry, which the sky, the IBL bake, and the volumetric march read through `RenderContext.Atmosphere.MieG` |
-| `RayleighScale`, `MieScale`, `OzoneScale` | 1 | The scattering scales the render context's `AtmosphereSettings` carries. No shader reads them. |
+| `RayleighScale`, `MieScale`, `OzoneScale` | 1 | The scales on Rayleigh scattering, aerosol scattering and extinction, and ozone absorption that the atmosphere LUTs read through `RenderContext.Atmosphere`, as Atmosphere describes |
 | `VolumetricEnabled` | true | Whether the volumetrics draw |
 | `VolumetricDensity` | 0.012 | The volumetric scattering and extinction coefficient at the fog floor |
 | `VolumetricExtinction` | 0.005 | The extra haze extinction |
@@ -750,6 +750,9 @@ The manifest holds these entries, none with defines.
 | `imgui_vs`, `imgui_ps` | `Passes/ImGui.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `fullscreen_vs` | `Passes/Fullscreen.hlsl` | `VSMain` | Vertex |
 | `sky_ps` | `Passes/Sky.hlsl` | `PSMain` | Pixel |
+| `atmosphere_transmittance_ps` | `Passes/AtmosphereLut.hlsl` | `PSTransmittance` | Pixel |
+| `atmosphere_multiple_scattering_ps` | `Passes/AtmosphereLut.hlsl` | `PSMultipleScattering` | Pixel |
+| `atmosphere_sky_view_ps` | `Passes/AtmosphereLut.hlsl` | `PSSkyView` | Pixel |
 | `sun_vs`, `sun_ps` | `Passes/Sun.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `terrain_vs`, `terrain_ps` | `Passes/Terrain.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `depth_prepass_ps` | `Passes/Terrain.hlsl` | `PSDepthPrepass` | Pixel |
@@ -783,7 +786,7 @@ The manifest holds these entries, none with defines.
 | `Common/Math.hlsli` | `PI`, `TWO_PI`, `INV_PI`. |
 | `Common/Screen.hlsli` | `ScreenUvToNdc` and `NdcToScreenUv` for top-left UVs, so uv (0, 0) is NDC (-1, 1). |
 | `Common/Fullscreen.hlsli` | `FullscreenVaryings`, the `fullscreen_vs` output of `SV_Position`, top-left `Uv` at `TEXCOORD0`, and `Ndc` at `TEXCOORD1`. Pixel shaders on `fullscreen_vs` take this struct, so both backends link the same interface. |
-| `Common/Atmosphere.hlsli` | The atmosphere constants, density and phase functions, `RaySphereIntersect`, `ComputeTransmittance`, `TransmittanceToSun`, `ComputeSkyColor`, `SkyRadiance(viewDir, sunDirection, sunIlluminance, mieG, samples)`, and `NightSkyRadiance(viewDir, nightSkyLuminance)`. |
+| `Common/Atmosphere.hlsli` | The atmosphere constants, density and phase functions, `RaySphereIntersect`, `ComputeTransmittance`, `TransmittanceToSun`, `ComputeSkyColor`, `SkyRadiance(viewDir, sunDirection, sunIlluminance, mieG, samples)`, and `NightSkyRadiance(viewDir, nightSkyLuminance)`. The Hillaire model beside them: `SampleAtmosphereMedium`, the LUT parameterizations, `SampleTransmittanceLut`, `SampleMultipleScatteringLut`, `IntegrateTransmittance`, `IntegrateScatteredLuminance`, `IntegrateIsotropicScattering`, and `SampleSkyViewLut`, described in Atmosphere. |
 | `Common/Brdf.hlsli` | `DistributionGgx`, `VisibilitySmithGgxCorrelated`, `FresnelSchlick`. |
 | `Common/Lighting.hlsli` | `CalcPbrLighting` and `SpecularAntiAliasing`. |
 | `Common/Clusters.hlsli` | The cluster grid constants, `ClusterSlice`, `ClusterIndex`, `ClusterBounds`, `SphereIntersectsAabb`, `LoadPointLight`, and `PointLightRadiance`, described in Clustered lights. |
@@ -858,6 +861,19 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 40 | `Samples` | `uint` |
 
 `MoonDirection` is the direction moonlight travels. `SunIlluminance` is the extraterrestrial illuminance in lux times the pre-exposure, or 0 without a sun. The sky takes the sun's direction and color from `FrameConstants`.
+
+`AtmosphereConstants`, 48 bytes, pass constants of the three atmosphere LUT shaders, described in Atmosphere.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ToSun` | `float3` |
+| 12 | `MieG` | `float` |
+| 16 | `SunIlluminance` | `float3` |
+| 28 | `RayleighScale` | `float` |
+| 32 | `MieScale` | `float` |
+| 36 | `OzoneScale` | `float` |
+| 40 | `TransmittanceIndex` | `uint` |
+| 44 | `MultipleScatteringIndex` | `uint` |
 
 `SunConstants`, 40 bytes, pass constants of `sun_vs` and `sun_ps`.
 
@@ -1401,6 +1417,64 @@ Each `Execute` records the timed pass names under `commands.FrameNumber` in a `P
 - `PendingPassNames` is pure. `Record(frameNumber, names)` appends a frame's names in ascending frame number order. `Take(frameNumber)` returns the names recorded for that frame, or null when none were, and forgets that frame and every older one, which bounds the queue at the frames in flight.
 - `PassTimings.FromTimestamps(passNames, ticks, periodNanoseconds)` in `SharpCraft.Engine.Rendering.Gpu` returns one `PassTiming(Name, Milliseconds)` per pass, `(end - begin) * periodNanoseconds / 1e6` from ticks `2i` and `2i + 1`. An end tick below its begin tick reports 0 ms, because some GPUs resolve timestamps slightly out of order. Fewer than `2 * passNames.Count` ticks throws `ArgumentException`, and extra ticks are ignored.
 - `GpuTimingsHud` in `SharpCraft.Client.UI` is an `IHud` named "GPU Timings" over a `Func<IReadOnlyList<PassTiming>>`, which the renderer binds to `LastTimings`. Each draw shows one row per pass with its name and milliseconds to two decimals, then a separator and the total. It draws through `IGui` only, in a window first placed below the diagnostics HUD.
+
+## Atmosphere
+
+`AtmosphereLutGraphPass` in `SharpCraft.Engine.Rendering.Frame` renders the three lookup tables of Hillaire's sky and atmosphere model (Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020). The transmittance LUT holds the transmittance from a point to the top of the atmosphere. The multiple-scattering LUT holds the luminance that all scattering orders above the first add at a point, per unit of sun illuminance. The sky-view LUT holds the pre-exposed sky luminance around the viewer. No `SceneRenderer` pass calls `Add` yet, so the sky, the IBL capture, and aerial perspective still use `SkyRadiance`.
+
+| Decision | Reason |
+|---|---|
+| The transmittance LUT is 256 by 64, the multiple-scattering LUT 32 by 32, and the sky-view LUT 192 by 108, all `Rgba16Float`. | These are Hillaire's sizes. Half precision keeps the transmittance within 1/2048 relative and the pre-exposed luminance within the half-precision range, at half the bandwidth of `Rgba32Float`. |
+| The LUTs are pixel passes on `fullscreen_vs` rather than compute passes. | The executor creates only sampled views for transients and attaches only mip 0 of layer 0, so pixel passes into single-mip transients need no graph change, as the local exposure pyramid already does. |
+| All three LUTs are recomputed every frame. | They cost little, the sky view follows the sun every frame anyway, and edits to the HUD's scales apply at once with no change schedule. |
+| The viewer sits at the fixed altitude `VIEWER_ALTITUDE`, 1 m above `PLANET_RADIUS`. | World heights span 256 m, under a quarter of the 1,200 m aerosol scale height, and `ComputeSkyColor` uses the same origin. |
+| The ground albedo is 0. | The ground under the sky is the world's terrain, which the scene draws and lights itself. |
+| The sky view stores luminance times the pre-exposure. | Every texel then stays in the half-precision display range at any sun elevation. |
+| The aerosol scattering coefficient is `BETA_AEROSOL`, 4.996e-5 per meter, rather than `BETA_MIE`. | With `BETA_MIE`'s 0.005 aerosol optical depth the zenith sun outshines the sky 11.7 times, outside conformance test T7. `BETA_AEROSOL` makes the vertical optical depth in green 0.21, the `DaylightModel.ClearSkyOpticalDepth` that sets the sun's direct illuminance, so the sky and the sun describe one atmosphere. The zenith ratio is then 7.3. `BETA_MIE` stays for `ComputeSkyColor`. |
+| Every march places its samples at the midpoints of segments whose ends lie at `rayLength * (i / n)^2`. | Short segments near the start resolve the 1,200 m aerosol scale height. Uniform 40-step segments of 2.5 km underestimate the zenith aerosol optical depth by 16%. |
+| Each march segment integrates the in-scattering analytically, `S * (1 - exp(-extinction * length)) / extinction`, with the series `S * length * (1 - x / 2)` below an optical depth of 1e-4. | The analytic form conserves energy at any step length, and the series keeps a vacuum finite. |
+| Ray geometry works on the radius, the zenith cosine, and the altitude, with `r^2 - R^2` computed as `(r - R)(r + R)`. | Squared radii near 4e13 m^2 carry an absolute float error of about 4e6 m^2, a third of `r^2 - R^2` for a viewer 1 m up. |
+
+### The model
+
+`SampleAtmosphereMedium(altitude, constants)` returns the medium at an altitude, clamped at 0, from the existing profiles. Rayleigh scattering is `BETA_RAYLEIGH * DensityRayleigh * RayleighScale`. Aerosol scattering is `BETA_AEROSOL * DensityMie * MieScale`, and its extinction is that times `MIE_ABSORPTION_RATIO`. Ozone absorbs `BETA_OZONE * DensityOzone * OzoneScale` and does not scatter. The extinction is the sum of the three.
+
+`IntegrateScatteredLuminance(origin, direction, toSun, maxDistance, sampleCount, constants)` returns `ScatteredLuminance(Luminance, Transmittance)`, the in-scattered luminance per unit of sun illuminance and the transmittance of the marched segment. The march ends at the planet or the top of the atmosphere, whichever is nearer, capped at `maxDistance`. Each sample adds the sun's light through `SampleTransmittanceLut` toward the sun times the Rayleigh scattering with `PhaseRayleigh` and the aerosol scattering with `PhaseMie` at `MieG`, plus `SampleMultipleScatteringLut` times the total scattering. `IntegrateIsotropicScattering` is the variant the multiple-scattering pass uses, as in Hillaire's section 5.5. It replaces both phase functions with the isotropic `1 / (4 PI)`, drops the multiple-scattering term, marches to the end of the atmosphere, and also returns the transfer, the integral of the scattering coefficient times the transmittance. `IntegrateTransmittance(radius, cosZenith, sampleCount, constants)` returns the transmittance from a point to the top of the atmosphere. `UNBOUNDED_DISTANCE`, 1e9 m, leaves a march uncapped.
+
+### LUT parameterizations
+
+Each LUT maps its parameters to `[0, 1]` and then to texel centers, `0.5 / size + x * (1 - 1 / size)`, so a parameter at either end of its range lands on the center of an edge texel.
+
+| LUT | u | v | Sampling |
+|---|---|---|---|
+| Transmittance | `(d - dMin) / (dMax - dMin)`, where `d` is the distance to the top of the atmosphere, `dMin = Rt - r`, and `dMax = rho + H` | `rho / H`, where `rho = sqrt(r^2 - R^2)` and `H = sqrt(Rt^2 - R^2)` | `SampleTransmittanceLut(index, radius, cosZenith)` returns 0 for a ray that hits the planet. |
+| Multiple scattering | `sunCosZenith * 0.5 + 0.5` | `(r - R) / ATMOSPHERE_HEIGHT` | `SampleMultipleScatteringLut(index, radius, sunCosZenith)`. |
+| Sky view | The view azimuth relative to the sun's azimuth over `[0, PI]`, or 0 when either direction is vertical | `0.5 - 0.5 * sign(a) * sqrt(abs(a) / (PI / 2))`, where `a` is the angle above the viewer's horizon, the tangent to the planet at 1 m, so the horizon is `v = 0.5` and the zenith `v = 0` | `SampleSkyViewLut(index, direction, toSun)`. v is not remapped to texel centers. |
+
+`R` is `PLANET_RADIUS`, `Rt` is `ATMOSPHERE_RADIUS`, and `r` is the radius of the point. The transmittance mapping is the one of Bruneton and Hillaire. It covers only rays that miss the planet and gives the horizon more texels than the zenith. All three samplers use `SamplerLinearClamp` with `SampleLevel` 0, and the shader holds the LUT sizes as constants.
+
+### Atmosphere LUT passes
+
+`AtmosphereLutGraphPass.Add(ScenePass scene)` returns `AtmosphereLuts(Transmittance, MultipleScattering, SkyView)`. Each pass creates its transient with `RenderTarget` and `ShaderResource` usage, declares `ReadTexture` on the earlier LUTs it samples, writes its LUT with `LoadOp.DontCare`, resolves those LUTs' bindless indices into `AtmosphereConstants` in the execute lambda, and draws 3 vertices with `fullscreen_vs`, the pass's pixel shader, `Rgba16Float`, `CullMode.None`, `BlendMode.Opaque`, and no depth. The LUTs are transients, so the passes are culled unless a later pass reads them.
+
+| Pass | Texture | Reads | Pixel shader |
+|---|---|---|---|
+| Atmosphere transmittance | "Transmittance LUT", 256 by 64 | none | `atmosphere_transmittance_ps` integrates the transmittance in 40 steps. |
+| Atmosphere multiple scattering | "Multiple scattering LUT", 32 by 32 | transmittance | `atmosphere_multiple_scattering_ps` runs `IntegrateIsotropicScattering` in 20 steps along 64 directions on a fixed 8 by 8 grid of the sphere, uniform in azimuth and in the cosine of the zenith angle, and stores `L2 / (1 - fms)`, where `L2` and `fms` are the mean luminance and transfer. |
+| Atmosphere sky view | "Sky view LUT", 192 by 108 | transmittance, multiple scattering | `atmosphere_sky_view_ps` runs `IntegrateScatteredLuminance` in 32 steps from the viewer and stores the luminance times `SunIlluminance`, with no sun disk. |
+
+`AtmosphereLutGraphPass.CreateConstants(context)` fills `AtmosphereConstants` with both LUT indices at 0. `ToSun` is the negated normalized `FrameConstantsUpload.ResolveSunDirection`, which falls back to a straight-down sun. `SunIlluminance` is the sun's color times `DaylightModel.ExtraterrestrialIlluminanceLux` times `Lighting.PreExposure`, or 0 without a sun. `MieG` and the three scales come from `RenderContext.Atmosphere`. `AtmosphereLutRecorder` adds each pass with the indices of the LUTs it reads.
+
+### Atmosphere tests
+
+`AtmosphereLutRig` in `RhiGpu` runs one frame whose graph holds `AtmosphereLutGraphPass` over a context from `RenderContextBuilder` with a white sun in the XY plane at a given elevation, the pre-exposure the builder derives from it, and given atmosphere settings. A compute pass then runs the `AtmosphereLutProbe.hlsl` entry of each query, with `AtmosphereConstants` and the resolved LUT indices bound at `b1`, and stores each `float4` at its own offset of an imported raw buffer, which a last pass copies to a `Readback` buffer. `CSTransmittance` samples the transmittance at a radius and zenith cosine, `CSSkyView` the sky view along a direction, `CSIntegration` runs `IntegrateScatteredLuminance` in 32 steps along a direction times `SunIlluminance`, and `CSIlluminance` integrates `SampleSkyViewLut` over 4096 cosine-weighted Hammersley directions of the upper hemisphere into `PI` times the mean. The mirror is `AtmosphereLutProbeConstants(Direction, OutputIndex, Radius, CosZenith, SkyViewIndex, OutputOffset)`.
+
+| Test class | Proves | Tolerance |
+|---|---|---|
+| `AtmosphereLutTests` | From the ground toward the zenith, the transmittance equals `exp(-(betaR * HR * (1 - exp(-100000 / HR)) + betaA * 1.11 * HM * (1 - exp(-100000 / HM)) + betaO * 15000))` per channel, the closed form of the exponential and tent profiles. Toward the horizon every channel is lower than toward the zenith and blue is lower than red. With all three scales at 0, the transmittance is 1 at Faker radii and zenith cosines and the sky view is 0 in Faker directions. At 8 Faker directions 5 to 85 degrees above the horizon, under a Faker sun 5 to 80 degrees up, the sky view matches `CSIntegration` per channel. | 1%, strict, 1e-3 and 1e-6, 3% |
+| `SkyViewLutTests` | The six `SkyIlluminanceTests` cases and the two `TwilightSkyTests` cases with the same bounds, measured through the sky view with the pre-exposure divided out. The zenith sun outshines the sky 3 to 11 times, conformance test T7 in `docs/rendering/physical-units-spec.md`, and the sky matches `DaylightModel.DiffuseHorizontalIlluminance` within a factor of 2. | The stated ranges |
+
+The integration matches the pass's 32 steps, so the 3% bound measures the sky view's parameterization and filtering, whose largest deviation over 200 directions is 1.4%. The measured zenith ratio is 7.3, and the zenith sky illuminance is 14.2 klx against the model's 12.1 klx.
 
 ## Shadows
 
@@ -2485,6 +2559,7 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `CubeConvention.hlsl`, `Furnace.hlsl`, `IblSkyCaptureProbe.hlsl` | Described in IBL tests | `CubeConventionConstants`, `FurnaceConstants`, `IblSkyCaptureProbeConstants` | Described in IBL tests. |
 | `ExposureLoad.hlsl` | `CSMain` | `ExposureLoadConstants` | Described in Auto-exposure tests. |
 | `LocalExposureGain.hlsl`, `BaseLayerSample.hlsl` | `CSMain` | `LocalExposureGainConstants`, `BaseLayerSampleConstants` | Described in Local exposure tests. |
+| `AtmosphereLutProbe.hlsl` | `CSTransmittance`, `CSSkyView`, `CSIntegration`, `CSIlluminance` | `AtmosphereLutProbeConstants` | Described in Atmosphere tests. |
 
 `SkyRadiance.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits`. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
 
@@ -2519,6 +2594,7 @@ The feature GPU test classes are described with their features.
 
 | Test classes | Section |
 |---|---|
+| `AtmosphereLutTests`, `SkyViewLutTests` | Atmosphere |
 | `ShadowPenumbraShaderTests`, `ShadowPassTests`, `ShadowSamplingTests` | Shadow tests |
 | `SceneLightingTests`, `SceneShadowTests`, `SceneWaterTests`, `ScenePostProcessingTests`, `SceneExposureTests`, `SceneMaterialTests` | Scene tests |
 | `StaticMeshTests` | Static meshes |
