@@ -17,10 +17,7 @@ dotnet test SharpCraft.slnx --filter "Category!=Gpu"  # everything except the GP
 dotnet test SharpCraft.slnx --filter Category=Gpu     # RHI GPU tests on both backends
 ```
 
-- GPU tests on the RHI carry `[Trait("Category", "Gpu")]` and run on Direct3D 12 and Vulkan. `SHARPCRAFT_GPU_DEVICE=hardware` (the default) uses the first hardware adapter; `software` uses WARP and lavapipe.
-- The LunarG Vulkan SDK is a developer prerequisite: it provides `VK_LAYER_KHRONOS_validation`, which Debug builds and GPU tests enable.
-- The client takes `--renderer legacy-gl|d3d12|vulkan`. `legacy-gl` (OpenGL) is the default until the RHI reaches parity at P4. `d3d12` and `vulkan` run the RHI renderer, which draws a clear color and every HUD, and exit with the reason when that backend's device cannot be created.
-
+- GPU test setup and the `--renderer` values are in the GPU testing and Backend selection sections of `docs/rendering/rendering-architecture.md`.
 - **Do not run the game** — the user (Brandon) launches it himself. Build to verify, then hand off. Running requires Steam to be open (`SteamClient.Init(480)` in `Program.cs`) or it exits early.
 - Tests use **xUnit** + **AwesomeAssertions** (a FluentAssertions fork — use `.Should()`) + **NSubstitute** (`Substitute.For<T>()`, `.Returns()`, `.Received()`) + **Bogus**.
 
