@@ -17,7 +17,7 @@ public class ClusterGridTests
     public static TheoryData<int> SliceBoundaries { get; } = [.. Enumerable.Range(1, ClusterGrid.Slices - 1)];
 
     [Fact]
-    public void SliceOf_AtOrInsideTheNearPlane_ShouldReturnTheFirstSlice()
+    public void FindSlice_AtOrInsideTheNearPlane_ShouldReturnTheFirstSlice()
     {
         var depth = _faker.Random.Float(0f, ClusterGrid.NearDepth);
 
@@ -27,7 +27,7 @@ public class ClusterGridTests
     }
 
     [Fact]
-    public void SliceOf_AtTheFarPlane_ShouldReturnTheLastSlice()
+    public void FindSlice_AtTheFarPlane_ShouldReturnTheLastSlice()
     {
         var slice = ClusterGrid.FindSlice(-ClusterGrid.FarDepth);
 
@@ -35,7 +35,7 @@ public class ClusterGridTests
     }
 
     [Fact]
-    public void SliceOf_BeyondTheFarPlane_ShouldClampToTheLastSlice()
+    public void FindSlice_BeyondTheFarPlane_ShouldClampToTheLastSlice()
     {
         var depth = _faker.Random.Float(ClusterGrid.FarDepth, 100_000f);
 
@@ -45,7 +45,7 @@ public class ClusterGridTests
     }
 
     [Fact]
-    public void SliceOf_BehindTheCamera_ShouldReturnTheFirstSlice()
+    public void FindSlice_BehindTheCamera_ShouldReturnTheFirstSlice()
     {
         var viewZ = _faker.Random.Float(0f, 1000f);
 
@@ -56,7 +56,7 @@ public class ClusterGridTests
 
     [Theory]
     [MemberData(nameof(SliceBoundaries))]
-    public void SliceOf_AroundAnExponentialBoundary_ShouldSplitAtTheBoundary(int boundary)
+    public void FindSlice_AroundAnExponentialBoundary_ShouldSplitAtTheBoundary(int boundary)
     {
         var depth = CalculateBoundaryDepth(boundary);
 
@@ -103,7 +103,7 @@ public class ClusterGridTests
     }
 
     [Fact]
-    public void BoundsOf_ForTheClusterOfAProjectedViewSpacePoint_ShouldContainThePoint()
+    public void CalculateBounds_ForTheClusterOfAProjectedViewSpacePoint_ShouldContainThePoint()
     {
         var screen = CreateScreenSize();
         var projection = ReversedZ.InfinitePerspective(
@@ -130,7 +130,7 @@ public class ClusterGridTests
     }
 
     [Fact]
-    public void BoundsOf_ForTheTopLeftTile_ShouldLieAboveAndLeftOfTheViewAxis()
+    public void CalculateBounds_ForTheTopLeftTile_ShouldLieAboveAndLeftOfTheViewAxis()
     {
         var tanHalfFov = new Vector2(_faker.Random.Float(0.2f, 2f), _faker.Random.Float(0.2f, 2f));
         var slice = _faker.Random.Int(0, ClusterGrid.Slices - 1);
@@ -142,7 +142,7 @@ public class ClusterGridTests
     }
 
     [Fact]
-    public void BoundsOf_ForTheNextSlice_ShouldStartWhereTheClusterEnds()
+    public void CalculateBounds_ForTheNextSlice_ShouldStartWhereTheClusterEnds()
     {
         var tanHalfFov = new Vector2(_faker.Random.Float(0.2f, 2f), _faker.Random.Float(0.2f, 2f));
         var index = _faker.Random.Int(0, ClusterGrid.ClusterCount - TilesPerSlice - 1);
