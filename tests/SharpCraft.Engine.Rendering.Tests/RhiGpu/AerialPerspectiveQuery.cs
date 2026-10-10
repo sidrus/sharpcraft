@@ -20,6 +20,6 @@ public sealed record AerialPerspectiveQuery(AerialPerspectiveProbeEntry Entry, V
     /// <summary>
     /// Integrates the scattered luminance and the transmittance along a direction over a distance, without the atlas.
     /// </summary>
-    public static AerialPerspectiveQuery Integration(Vector3 direction, float distance) =>
+    public static AerialPerspectiveQuery Integrate(Vector3 direction, float distance) =>
         new(AerialPerspectiveProbeEntry.Integration, direction, Vector2.Zero, distance);
 }

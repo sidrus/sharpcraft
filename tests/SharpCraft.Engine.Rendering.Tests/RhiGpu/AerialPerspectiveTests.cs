@@ -81,7 +81,7 @@ public class AerialPerspectiveTests
             (_faker.Random.Int(0, SliceSize - 1) + 0.5f) / SliceSize,
             (_faker.Random.Int(0, SliceSize - 1) + 0.5f) / SliceSize);
 
-        var probes = ReadProbes(backend, [AerialPerspectiveQuery.Sample(uv, distance), AerialPerspectiveQuery.Integration(CalculateMarchDirection(uv), distance)]);
+        var probes = ReadProbes(backend, [AerialPerspectiveQuery.Sample(uv, distance), AerialPerspectiveQuery.Integrate(CalculateMarchDirection(uv), distance)]);
 
         var sampled = probes[0];
         var integrated = probes[1];

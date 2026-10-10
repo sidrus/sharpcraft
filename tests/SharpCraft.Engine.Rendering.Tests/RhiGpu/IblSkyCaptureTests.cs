@@ -38,7 +38,7 @@ public class IblSkyCaptureTests(GpuDeviceFixture fixture)
         var direction = Vector3.Normalize(new Vector3(viewX, viewY, viewZ));
         using var rig = new AtmosphereLutRig(device);
 
-        var values = rig.Read(context, [AtmosphereLutQuery.SkyView(direction), AtmosphereLutQuery.Capture(direction, 0.0f)]);
+        var values = rig.Read(context, [AtmosphereLutQuery.ReadSkyView(direction), AtmosphereLutQuery.CaptureSky(direction, 0.0f)]);
 
         ShouldMatch(values[1], DropAlpha(values[0]));
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
@@ -54,7 +54,7 @@ public class IblSkyCaptureTests(GpuDeviceFixture fixture)
         var nightSkyLuminance = Photometry.NightSkyLuminance * context.Lighting.PreExposure;
         using var rig = new AtmosphereLutRig(device);
 
-        var values = rig.Read(context, [AtmosphereLutQuery.SkyView(Vector3.UnitY), AtmosphereLutQuery.Capture(Vector3.UnitY, nightSkyLuminance)]);
+        var values = rig.Read(context, [AtmosphereLutQuery.ReadSkyView(Vector3.UnitY), AtmosphereLutQuery.CaptureSky(Vector3.UnitY, nightSkyLuminance)]);
 
         ShouldMatch(values[1], DropAlpha(values[0]) + (nightSkyLuminance * _nightZenithTint));
         device.Diagnostics.ValidationErrorCount.Should().Be(0);

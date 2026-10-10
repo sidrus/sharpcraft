@@ -75,7 +75,7 @@ public class SkyViewLutTests(GpuDeviceFixture fixture)
     {
         var context = AtmosphereLutRig.CreateContext(elevationDegrees, _earth);
 
-        var radiance = Read(backend, context, AtmosphereLutQuery.SkyView(ToSun(context)));
+        var radiance = Read(backend, context, AtmosphereLutQuery.ReadSkyView(ResolveToSun(context)));
 
         radiance.X.Should().BeInRange(0.0f, Photometry.HalfPrecisionMaxValue);
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
@@ -88,7 +88,7 @@ public class SkyViewLutTests(GpuDeviceFixture fixture)
         var context = AtmosphereLutRig.CreateContext(elevationDegrees, _earth);
         var illuminance = DaylightModel.DirectNormalIlluminance(float.DegreesToRadians(elevationDegrees));
 
-        var radiance = Read(backend, context, AtmosphereLutQuery.SkyView(ToSun(context)));
+        var radiance = Read(backend, context, AtmosphereLutQuery.ReadSkyView(ResolveToSun(context)));
 
         radiance.X.Should().BeLessThan(Photometry.SunDiskLuminance(illuminance) * context.Lighting.PreExposure);
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
@@ -115,7 +115,7 @@ public class SkyViewLutTests(GpuDeviceFixture fixture)
         fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
-    private static Vector3 ToSun(RenderContext context) => AtmosphereLutGraphPass.CreateConstants(context).ToSun;
+    private static Vector3 ResolveToSun(RenderContext context) => AtmosphereLutGraphPass.CreateConstants(context).ToSun;
 
     private static float CalculateLuminance(Vector4 radiance) =>
         0.2126f * radiance.X + 0.7152f * radiance.Y + 0.0722f * radiance.Z;
@@ -124,7 +124,7 @@ public class SkyViewLutTests(GpuDeviceFixture fixture)
     {
         var context = AtmosphereLutRig.CreateContext(sunElevationDegrees, _earth);
 
-        var illuminance = Read(backend, context, AtmosphereLutQuery.Illuminance()) / context.Lighting.PreExposure;
+        var illuminance = Read(backend, context, AtmosphereLutQuery.IntegrateIlluminance()) / context.Lighting.PreExposure;
 
         return (illuminance.X + illuminance.Y + illuminance.Z) / 3.0f;
     }
@@ -133,7 +133,7 @@ public class SkyViewLutTests(GpuDeviceFixture fixture)
     {
         var context = AtmosphereLutRig.CreateContext(sunElevationDegrees, _earth);
 
-        return Read(backend, context, AtmosphereLutQuery.SkyView(Vector3.UnitY)) / context.Lighting.PreExposure;
+        return Read(backend, context, AtmosphereLutQuery.ReadSkyView(Vector3.UnitY)) / context.Lighting.PreExposure;
     }
 
     private Vector4 Read(GpuBackend backend, RenderContext context, AtmosphereLutQuery query)

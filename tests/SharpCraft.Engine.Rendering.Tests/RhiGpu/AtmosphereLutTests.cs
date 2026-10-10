@@ -37,7 +37,7 @@ public class AtmosphereLutTests(GpuDeviceFixture fixture)
             + _betaOzone * OzoneLayerThickness;
         var expected = new Vector3(MathF.Exp(-opticalDepth.X), MathF.Exp(-opticalDepth.Y), MathF.Exp(-opticalDepth.Z));
 
-        var transmittance = Read(backend, _earth, [AtmosphereLutQuery.Transmittance(PlanetRadius, 1.0f)])[0];
+        var transmittance = Read(backend, _earth, [AtmosphereLutQuery.ReadTransmittance(PlanetRadius, 1.0f)])[0];
 
         transmittance.X.Should().BeApproximately(expected.X, expected.X * 0.01f);
         transmittance.Y.Should().BeApproximately(expected.Y, expected.Y * 0.01f);
@@ -50,7 +50,7 @@ public class AtmosphereLutTests(GpuDeviceFixture fixture)
     [InlineData(GpuBackend.Vulkan)]
     public void TransmittanceLut_TowardTheHorizon_ShouldBeLowerThanTowardTheZenithAndRedder(GpuBackend backend)
     {
-        var values = Read(backend, _earth, [AtmosphereLutQuery.Transmittance(PlanetRadius, 1.0f), AtmosphereLutQuery.Transmittance(PlanetRadius, 0.0f)]);
+        var values = Read(backend, _earth, [AtmosphereLutQuery.ReadTransmittance(PlanetRadius, 1.0f), AtmosphereLutQuery.ReadTransmittance(PlanetRadius, 0.0f)]);
         var zenith = values[0];
         var horizon = values[1];
 
@@ -67,7 +67,7 @@ public class AtmosphereLutTests(GpuDeviceFixture fixture)
     public void TransmittanceLut_WithoutAnAtmosphere_ShouldBeOne(GpuBackend backend)
     {
         var queries = Enumerable.Range(0, DirectionCount)
-            .Select(_ => AtmosphereLutQuery.Transmittance(PlanetRadius + _faker.Random.Float(0.0f, AtmosphereHeight), _faker.Random.Float(0.0f, 1.0f)))
+            .Select(_ => AtmosphereLutQuery.ReadTransmittance(PlanetRadius + _faker.Random.Float(0.0f, AtmosphereHeight), _faker.Random.Float(0.0f, 1.0f)))
             .ToList();
 
         var values = Read(backend, _vacuum, queries);
@@ -82,7 +82,7 @@ public class AtmosphereLutTests(GpuDeviceFixture fixture)
     public void SkyViewLut_WithoutAnAtmosphere_ShouldBeBlack(GpuBackend backend)
     {
         var queries = Enumerable.Range(0, DirectionCount)
-            .Select(_ => AtmosphereLutQuery.SkyView(CreateDirection(_faker.Random.Float(-90.0f, 90.0f))))
+            .Select(_ => AtmosphereLutQuery.ReadSkyView(CreateDirection(_faker.Random.Float(-90.0f, 90.0f))))
             .ToList();
 
         var values = Read(backend, _vacuum, queries);
@@ -102,7 +102,7 @@ public class AtmosphereLutTests(GpuDeviceFixture fixture)
         var context = AtmosphereLutRig.CreateContext(_faker.Random.Float(5.0f, 80.0f), _earth);
 
         using var rig = new AtmosphereLutRig(fixture.GetDevice(backend));
-        var values = rig.Read(context, [.. directions.Select(AtmosphereLutQuery.SkyView), .. directions.Select(AtmosphereLutQuery.Integration)]);
+        var values = rig.Read(context, [.. directions.Select(AtmosphereLutQuery.ReadSkyView), .. directions.Select(AtmosphereLutQuery.Integrate)]);
 
         var ratios = directions
             .Select((_, index) => values[index] / values[index + DirectionCount])

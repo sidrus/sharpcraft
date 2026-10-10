@@ -14,31 +14,31 @@ public sealed record AtmosphereLutQuery(AtmosphereLutProbeEntry Entry, Vector3 D
     /// <summary>
     /// Reads the transmittance LUT.
     /// </summary>
-    public static AtmosphereLutQuery Transmittance(float radius, float cosZenith) =>
+    public static AtmosphereLutQuery ReadTransmittance(float radius, float cosZenith) =>
         new(AtmosphereLutProbeEntry.Transmittance, Vector3.UnitY, radius, cosZenith);
 
     /// <summary>
     /// Reads the sky-view LUT along a direction.
     /// </summary>
-    public static AtmosphereLutQuery SkyView(Vector3 direction) =>
+    public static AtmosphereLutQuery ReadSkyView(Vector3 direction) =>
         new(AtmosphereLutProbeEntry.SkyView, direction, 0.0f, 0.0f);
 
     /// <summary>
     /// Integrates the scattered luminance along a direction without the sky-view LUT.
     /// </summary>
-    public static AtmosphereLutQuery Integration(Vector3 direction) =>
+    public static AtmosphereLutQuery Integrate(Vector3 direction) =>
         new(AtmosphereLutProbeEntry.Integration, direction, 0.0f, 0.0f);
 
     /// <summary>
     /// Integrates the sky-view LUT over the upper hemisphere into horizontal illuminance.
     /// </summary>
-    public static AtmosphereLutQuery Illuminance() =>
+    public static AtmosphereLutQuery IntegrateIlluminance() =>
         new(AtmosphereLutProbeEntry.Illuminance, Vector3.UnitY, 0.0f, 0.0f);
 
     /// <summary>
     /// Captures the image-based lighting sky along a direction, with a night sky of the given pre-exposed luminance.
     /// </summary>
-    public static AtmosphereLutQuery Capture(Vector3 direction, float nightSkyLuminance) =>
+    public static AtmosphereLutQuery CaptureSky(Vector3 direction, float nightSkyLuminance) =>
         new(AtmosphereLutProbeEntry.Capture, direction, 0.0f, 0.0f) { NightSkyLuminance = nightSkyLuminance };
 
     /// <summary>

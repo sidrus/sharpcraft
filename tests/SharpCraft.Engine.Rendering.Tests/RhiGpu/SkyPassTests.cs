@@ -144,7 +144,7 @@ public class SkyPassTests(GpuDeviceFixture fixture)
     private Vector4 ReadSkyView(GpuBackend backend, RenderContext context, Vector3 direction)
     {
         using var rig = new AtmosphereLutRig(fixture.GetDevice(backend));
-        return rig.Read(context, [AtmosphereLutQuery.SkyView(direction)])[0];
+        return rig.Read(context, [AtmosphereLutQuery.ReadSkyView(direction)])[0];
     }
 
     private Vector4[] Render(GpuBackend backend, RenderContext context)
