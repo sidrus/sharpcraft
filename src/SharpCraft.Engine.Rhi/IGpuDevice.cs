@@ -69,12 +69,20 @@ public interface IGpuDevice : IDisposable
     BindlessIndex CreateUnorderedAccessView(TextureHandle texture, TextureViewDesc view);
 
     /// <summary>
-    /// Creates a structured or raw view of a buffer in the resource heap.
+    /// Creates a read-only structured or raw view of a buffer in the resource heap.
     /// </summary>
     /// <param name="buffer">The buffer.</param>
     /// <param name="view">The view description.</param>
     /// <returns>The view's heap index.</returns>
-    BindlessIndex CreateBufferView(BufferHandle buffer, BufferViewDesc view);
+    BindlessIndex CreateShaderResourceView(BufferHandle buffer, BufferViewDesc view);
+
+    /// <summary>
+    /// Creates a read-write structured or raw view of a buffer created with <see cref="BufferUsage.UnorderedAccess"/> in the resource heap.
+    /// </summary>
+    /// <param name="buffer">The buffer.</param>
+    /// <param name="view">The view description.</param>
+    /// <returns>The view's heap index.</returns>
+    BindlessIndex CreateUnorderedAccessView(BufferHandle buffer, BufferViewDesc view);
 
     /// <summary>
     /// Releases a texture once the GPU has finished the current frame.

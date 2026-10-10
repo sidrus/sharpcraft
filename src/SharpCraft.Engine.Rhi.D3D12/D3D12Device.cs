@@ -87,7 +87,7 @@ public sealed partial class D3D12Device : IGpuDevice
 
         var ringSize = UploadSliceSize * FramesInFlight;
         _uploadBuffer = CreateBuffer(new BufferDesc(ringSize, 0, BufferUsage.ShaderResource | BufferUsage.Index, MemoryKind.Upload), "Upload ring");
-        _uploadView = CreateBufferView(_uploadBuffer, new BufferViewDesc(BufferViewKind.Raw, 0, ringSize));
+        _uploadView = CreateShaderResourceView(_uploadBuffer, new BufferViewDesc(BufferViewKind.Raw, 0, ringSize));
         _uploadAddress = _resources.Get(_uploadBuffer).MappedAddress;
 
         _queue.GetTimestampFrequency(out var timestampFrequency).CheckError();
@@ -228,20 +228,22 @@ public sealed partial class D3D12Device : IGpuDevice
     }
 
     /// <inheritdoc />
-    public BindlessIndex CreateBufferView(BufferHandle buffer, BufferViewDesc view)
+    public BindlessIndex CreateShaderResourceView(BufferHandle buffer, BufferViewDesc view)
     {
         var bound = _resources.Get(buffer);
+        var description = D3D12BufferViews.DescribeShaderResource(bound.Desc, view);
         var index = _resourceHeap.Allocate();
-        var destination = _resourceHeap.GetCpuHandle(index);
-        if (bound.Desc.Usage.HasFlag(BufferUsage.UnorderedAccess))
-        {
-            _native.Device.CreateUnorderedAccessView(bound.Resource, null, D3D12BufferViews.DescribeUnorderedAccess(bound.Desc, view), destination);
-        }
-        else
-        {
-            _native.Device.CreateShaderResourceView(bound.Resource, D3D12BufferViews.DescribeShaderResource(bound.Desc, view), destination);
-        }
+        _native.Device.CreateShaderResourceView(bound.Resource, description, _resourceHeap.GetCpuHandle(index));
+        return index;
+    }
 
+    /// <inheritdoc />
+    public BindlessIndex CreateUnorderedAccessView(BufferHandle buffer, BufferViewDesc view)
+    {
+        var bound = _resources.Get(buffer);
+        var description = D3D12BufferViews.DescribeUnorderedAccess(bound.Desc, view);
+        var index = _resourceHeap.Allocate();
+        _native.Device.CreateUnorderedAccessView(bound.Resource, null, description, _resourceHeap.GetCpuHandle(index));
         return index;
     }
 

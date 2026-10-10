@@ -75,7 +75,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
             _uploadBuffer = CreateUploadRingBuffer();
             var uploadBuffer = Resolve(_uploadBuffer);
             _uploadMapped = uploadBuffer.Mapped;
-            _uploadView = CreateBufferView(_uploadBuffer, new BufferViewDesc(BufferViewKind.Raw, 0, UploadSliceSize * FramesInFlight));
+            _uploadView = CreateShaderResourceView(_uploadBuffer, new BufferViewDesc(BufferViewKind.Raw, 0, UploadSliceSize * FramesInFlight));
             _bindingModel.WriteConstantBuffer(uploadBuffer.Buffer);
             var limits = _adapter.Properties.limits;
             Capabilities = new GpuCapabilities(
@@ -234,7 +234,12 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     }
 
     /// <inheritdoc />
-    public BindlessIndex CreateBufferView(BufferHandle buffer, BufferViewDesc view)
+    public BindlessIndex CreateShaderResourceView(BufferHandle buffer, BufferViewDesc view) => CreateStorageBufferView(buffer, view);
+
+    /// <inheritdoc />
+    public BindlessIndex CreateUnorderedAccessView(BufferHandle buffer, BufferViewDesc view) => CreateStorageBufferView(buffer, view);
+
+    private BindlessIndex CreateStorageBufferView(BufferHandle buffer, BufferViewDesc view)
     {
         var range = new VkDescriptorBufferInfo
         {

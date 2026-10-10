@@ -226,7 +226,9 @@ public interface IGpuDevice : IDisposable
 
     BindlessIndex CreateUnorderedAccessView(TextureHandle texture, TextureViewDesc view);
 
-    BindlessIndex CreateBufferView(BufferHandle buffer, BufferViewDesc view);
+    BindlessIndex CreateShaderResourceView(BufferHandle buffer, BufferViewDesc view);
+
+    BindlessIndex CreateUnorderedAccessView(BufferHandle buffer, BufferViewDesc view);
 
     void Release(TextureHandle texture);
 
@@ -389,7 +391,7 @@ Each device owns one `ReleaseQueue`. `Retire(completedFenceValue)` removes and r
 
 Graphics pipelines draw triangle lists with no input layout and no depth. `CullMode.Back` is `D3D12_CULL_MODE_BACK` with clockwise front faces. `BlendMode.AlphaBlend` blends color with `SRC_ALPHA` and `INV_SRC_ALPHA` and alpha with `ONE` and `INV_SRC_ALPHA`.
 
-**Resources.** Every resource is committed through `ID3D12Device10::CreateCommittedResource3`. Textures start in the `COMMON` layout, which is also `PRESENT`, and buffers start `UNDEFINED`. `D32Float` textures are `R32_FLOAT` resources with `R32_FLOAT` views and copy footprints, which supports comparison sampling. Upload and readback buffers stay mapped for their lifetime. A texture with `TextureUsage.RenderTarget` gets its RTV at creation. `CreateBufferView` writes a UAV when the buffer has `BufferUsage.UnorderedAccess` and an SRV otherwise, so shaders load writable buffers as `RWStructuredBuffer` or `RWByteAddressBuffer` and every other buffer as `StructuredBuffer` or `ByteAddressBuffer`. A raw view uses `R32_TYPELESS` elements, and a structured view throws `ArgumentException` for a buffer created with a zero stride. The upload ring is one 128 MB upload buffer of two 64 MB slices, created with `ShaderResource` and `Index` usage, and its raw SRV is `UploadAllocation.RawView`.
+**Resources.** Every resource is committed through `ID3D12Device10::CreateCommittedResource3`. Textures start in the `COMMON` layout, which is also `PRESENT`, and buffers start `UNDEFINED`. `D32Float` textures are `R32_FLOAT` resources with `R32_FLOAT` views and copy footprints, which supports comparison sampling. Upload and readback buffers stay mapped for their lifetime. A texture with `TextureUsage.RenderTarget` gets its RTV at creation. A buffer's `CreateShaderResourceView` writes an SRV, which shaders load as `StructuredBuffer` or `ByteAddressBuffer`, and its `CreateUnorderedAccessView` writes a UAV, which shaders load as `RWStructuredBuffer` or `RWByteAddressBuffer`. A UAV needs a buffer created with `BufferUsage.UnorderedAccess`, and such a buffer can also carry SRVs. A raw view uses `R32_TYPELESS` elements, and a structured view throws `ArgumentException` for a buffer created with a zero stride. The upload ring is one 128 MB upload buffer of two 64 MB slices, created with `ShaderResource` and `Index` usage, and its raw SRV is `UploadAllocation.RawView`.
 
 **Frames and fences.** The direct queue signals one `ID3D12Fence` with strictly increasing values.
 
@@ -473,7 +475,7 @@ The RHI expresses barriers in synchronization, access, and layout terms, which m
 | 0 | 1 | The six `SamplerSlot` samplers as immutable samplers | none |
 | 1 | 0 | One `UNIFORM_BUFFER_DYNAMIC` over the upload ring, 64 KB from the dynamic offset, capped at `maxUniformBufferRange` | none |
 
-Set 0's layout and the shared descriptor pool are created update-after-bind. One pipeline layout holds both sets and a 64-byte push-constant range for all stages, and every pipeline uses it. `CreateShaderResourceView` writes a sampled image in `SHADER_READ_ONLY_OPTIMAL`, `CreateUnorderedAccessView` a storage image in `GENERAL`, and `CreateBufferView` a storage buffer range, each at the index `DescriptorAllocator` returns, so an index names the same slot as on Direct3D 12. `AnisotropicWrap` uses 16x anisotropy capped at the device limit, and `ShadowCompare` uses point mip filtering.
+Set 0's layout and the shared descriptor pool are created update-after-bind. One pipeline layout holds both sets and a 64-byte push-constant range for all stages, and every pipeline uses it. `CreateShaderResourceView` writes a sampled image in `SHADER_READ_ONLY_OPTIMAL`, `CreateUnorderedAccessView` a storage image in `GENERAL`, and both buffer view methods a storage buffer range, each at the index `DescriptorAllocator` returns, so an index names the same slot as on Direct3D 12. `AnisotropicWrap` uses 16x anisotropy capped at the device limit, and `ShadowCompare` uses point mip filtering.
 
 **Pipelines.** Graphics pipelines have no vertex input, draw triangle lists, take `ColorFormats` through `VkPipelineRenderingCreateInfo`, and set viewport and scissor dynamically. `AlphaBlend` is `SRC_ALPHA, ONE_MINUS_SRC_ALPHA` for color and `ONE, ONE_MINUS_SRC_ALPHA` for alpha. The front face is `VK_FRONT_FACE_CLOCKWISE`, because the negative-height viewport puts framebuffer coordinates in the same top-left orientation as Direct3D, so a triangle that is clockwise on screen is front-facing on both backends.
 
@@ -727,6 +729,7 @@ The harness lives in `tests/SharpCraft.Rendering.TestSupport`. Run the GPU tests
 | `ClearReadbackTests` | A render target cleared to a random color reads back that color within 1/255. |
 | `ComputeStorageTextureTests` | A compute shader writes a function of the thread id through a storage texture's UAV index, and every texel reads back within 1e-4. |
 | `UploadRingSampleTests` | A texture filled through the upload ring and `CopyBufferToTexture` is read by a compute shader through its bindless index and returns the uploaded texels within 1e-5. |
+| `BufferViewTests` | A buffer created with `UnorderedAccess` usage reads back its uploaded values through an SRV as a `ByteAddressBuffer`, and stores a compute shader's writes through a UAV as a `RWByteAddressBuffer`, both within 1e-6. |
 | `SamplerSlotTests` | Each `SamplerSlot` filters as named, sampling a 2x1 texture with two mips through `SampleLevel` within 0.01. Point and linear filtering, clamp and wrap, and nearest versus linear mip selection have exact expected values. Anisotropic filtering blends the mips strictly between their values, because the hardware's anisotropic blend weights are implementation-defined. `ShadowCompare` samples a `D32Float` texture with `SampleCmpLevelZero` and passes only where the reference is strictly greater, with linear filtering between texels. |
 | `ReleaseQueueGpuTests` | A view released while its frame is in flight keeps its index, so a view created before the fence passes gets a different index, and the first view created after the fence passes gets the released index back. |
 
