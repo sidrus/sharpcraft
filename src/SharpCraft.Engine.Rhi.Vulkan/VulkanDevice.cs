@@ -159,7 +159,7 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
         catch (VulkanResultException exception)
         {
             LogCreationFailed(logger, exception.Result, exception);
-            throw new GpuDeviceUnavailableException(GpuDeviceUnavailableReason.CreationFailed, []);
+            throw new GpuDeviceUnavailableException(exception);
         }
     }
 

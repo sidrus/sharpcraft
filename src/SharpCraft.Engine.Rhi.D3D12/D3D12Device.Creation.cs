@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using SharpGen.Runtime;
 using Vortice.Direct3D;
 using Vortice.Direct3D12;
 using Vortice.Direct3D12.Debug;
@@ -35,10 +36,10 @@ public sealed partial class D3D12Device
                 throw;
             }
         }
-        catch (Exception exception) when (exception is not GpuDeviceUnavailableException)
+        catch (SharpGenException exception)
         {
             LogCreationFailed(logger, exception);
-            throw new GpuDeviceUnavailableException(GpuDeviceUnavailableReason.CreationFailed, []);
+            throw new GpuDeviceUnavailableException(exception);
         }
     }
 
