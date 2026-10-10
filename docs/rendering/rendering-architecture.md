@@ -30,6 +30,7 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Chunk upload cap | `GpuChunkMeshStore` uploads at most 32 MB of chunk mesh data per frame, half of the 64 MB upload slice, and always at least one queued chunk. | The rest of the slice stays free for frame constants, ImGui, and texture uploads, and the queue always advances. |
 | Terrain culling | The terrain pipeline uses `CullMode.None`. | Chunk meshes wind their front faces counterclockwise, while the RHI treats clockwise faces as front-facing. Depth testing hides the back faces of the closed voxel meshes until P10 rebuilds the meshes. |
 | Atlas filtering | Terrain samples the one-mip block atlas through `SamplerPointClamp` until P5. | Linear filtering of the packed atlas would blend neighboring tiles at their edges. P5 replaces the atlas with texture arrays, which take full linear plus 16x anisotropic filtering. |
+| Material mips | Every texel of block mip `m` is computed from its full `2^m` by `2^m` footprint in mip 0, never from mip `m - 1`. Smoothness takes the Toksvig adjustment `alpha'^2 = min(mean(alpha^2) + (1 - L) / L, 1)`, where `L` is the length of the footprint's average unit normal. The specular G channel is averaged only when every footprint texel is below 230 and otherwise takes the most frequent value, ties to the lowest. Emission counts 255 as 0, and an average of 0 writes 255. | Building from mip 0 keeps rounding error from accumulating down the chain, and Toksvig keeps distant surfaces from turning glossy as the normal detail averages away. Averaging metal codes or the 255 no-emission code would produce meaningless values. |
 | Readback | Readback goes through `MemoryKind.Readback` buffers, `CopyTextureToBuffer`, and the persistent span from `MapBuffer`. | One path serves GPU tests and later CPU-side queries, with no staging API. |
 | Copy row pitch | Every buffer-to-texture and texture-to-buffer copy lays rows out at `TextureCopy.RowPitch`, the row bytes rounded up to 256. | Direct3D 12 requires 256-byte row alignment. Vulkan accepts it, so one layout serves both backends and the readback helpers. |
 | Device creation | Each backend exposes `static Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)` on its device class. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. | The composition root and the GPU test fixture create devices the same way, and the RHI stays free of logging types. |
@@ -1631,6 +1632,31 @@ The texture is `Rgba8Unorm`, linear, sampled through `SamplerPointClamp` with ne
 ### Block atlas
 
 `TextureUploader.Upload(commands, image, format)` takes the texture and view format, `Rgba8Unorm` by default. `GpuBlockAtlas.Upload(commands, device, packedAtlas)` in `SharpCraft.Engine.Rendering.Textures` records five uploads into a caller's frame. The albedo layer (`PackedAtlas.Diffuse`) is `Rgba8UnormSrgb`, so sampling decodes it to linear. The normal, ambient occlusion, metallic, and roughness layers are `Rgba8Unorm`. The specular layer is not uploaded, because no shader reads it. `Materials` returns the five views as `TerrainMaterials(Albedo, Normal, AmbientOcclusion, Metallic, Roughness)`, and `Release` releases every texture and view through the device's release queue. The atlas has one mip.
+
+### Block texture mips
+
+`BlockMipChain` in `SharpCraft.Engine.Rendering.Textures` builds the CPU mip chains of the block texture arrays. Each array is a `TextureArrayData(Size, LayerCount, Mips)` of square RGBA8 layers, where `Mips[m]` holds every layer of mip `m` back to back, layer-major, at `max(Size >> m, 1)^2 * 4` bytes per layer. Mip 0 is the input, and every texel of mip `m` is computed from its full `2^m` by `2^m` footprint in mip 0. Bytes are rounded half away from zero.
+
+| Member | Behavior |
+|---|---|
+| `CalculateMipCount(size)` | Returns `floor(log2(size)) + 1` for a power of two of at least 1 and throws `ArgumentException` otherwise. |
+| `BuildAlbedo(size, layers)` | Takes sRGB layers of `size * size * 4` bytes. RGB is decoded to linear, averaged, and encoded back to sRGB. Alpha is averaged linearly. |
+| `BuildMaterial(size, normalLayers, specularLayers)` | Takes LabPBR 1.3 `_n` and `_s` layers of equal count and size, and returns the normal and specular arrays. |
+
+A layer of the wrong length, a size that is not a power of two, or differing normal and specular layer counts throw `ArgumentException`.
+
+`BuildMaterial` applies these rules per footprint.
+
+| Channel | Rule |
+|---|---|
+| `_n` RG | Each texel decodes to the unit vector `(x, y, sqrt(1 - x^2 - y^2))` with `x, y = channel / 255 * 2 - 1`. The vectors are averaged in double precision, `L` is the length of the average, and the normalized average's x and y are encoded back. |
+| `_n` B, A | Ambient occlusion and height are averaged linearly. |
+| `_s` R | Each texel's GGX alpha squared is `(1 - R / 255)^4`. The footprint mean goes through `Toksvig.AdjustAlphaSquared(alphaSquared, L)`, which returns `alpha'^2 = clamp(alphaSquared + (1 - L) / L, 0, 1)`. The smoothness written is `1 - (alpha'^2)^(1/4)`. |
+| `_s` G | Averaged when every footprint texel is below 230. Otherwise the most frequent value, ties to the lowest. |
+| `_s` B | Porosity and subsurface scattering are averaged linearly. |
+| `_s` A | 255 counts as 0 emission. A rounded average of 0 writes 255, and any other average is clamped to 254. |
+
+The normal average runs in double precision because the fourth root in the smoothness conversion magnifies error. A uniform footprint's `L` must convert to exactly 1.0f, or a smoothness near 255 drops by several steps.
 
 ## Chunk meshes on the RHI
 
