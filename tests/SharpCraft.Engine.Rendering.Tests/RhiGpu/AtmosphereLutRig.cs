@@ -49,7 +49,8 @@ public sealed class AtmosphereLutRig(IGpuDevice device) : IDisposable
             atmosphereRayleigh: atmosphere.RayleighScale,
             atmosphereMie: atmosphere.MieScale,
             atmosphereOzone: atmosphere.OzoneScale,
-            atmosphereMieG: atmosphere.MieG);
+            atmosphereMieG: atmosphere.MieG,
+            adaptedExposure: null);
     }
 
     /// <summary>

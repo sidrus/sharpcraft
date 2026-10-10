@@ -31,7 +31,7 @@ public static class RenderContextBuilder
         float atmosphereMie,
         float atmosphereOzone,
         float atmosphereMieG,
-        float? adaptedExposure = null)
+        float? adaptedExposure)
     {
         var fogNear = isUnderwater ? 0.0f : viewDistance * settings.FogNearFactor;
         var fogFar = isUnderwater ? 20.0f : viewDistance * settings.FogFarFactor;

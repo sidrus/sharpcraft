@@ -93,7 +93,8 @@ public sealed class GtaoScene : IDisposable
             atmosphereRayleigh: 1.0f,
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
-            atmosphereMieG: 0.8f);
+            atmosphereMieG: 0.8f,
+            adaptedExposure: null);
     }
 
     /// <summary>

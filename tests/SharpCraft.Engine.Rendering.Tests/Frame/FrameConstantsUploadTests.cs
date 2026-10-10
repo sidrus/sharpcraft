@@ -131,7 +131,8 @@ public class FrameConstantsUploadTests
             atmosphereRayleigh: 1.0f,
             atmosphereMie: 1.0f,
             atmosphereOzone: 1.0f,
-            atmosphereMieG: 0.8f);
+            atmosphereMieG: 0.8f,
+            adaptedExposure: null);
         return context with { Effects = context.Effects with { UseIbl = useIbl } };
     }
 

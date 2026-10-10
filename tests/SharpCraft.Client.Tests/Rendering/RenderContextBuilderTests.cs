@@ -27,7 +27,7 @@ public class RenderContextBuilderTests
             pointLights: [],
             isUnderwater: isUnderwater, time: 0f,
             settings: settings,
-            atmosphereRayleigh: 1f, atmosphereMie: 1f, atmosphereOzone: 1f, atmosphereMieG: 0.8f);
+            atmosphereRayleigh: 1f, atmosphereMie: 1f, atmosphereOzone: 1f, atmosphereMieG: 0.8f, adaptedExposure: null);
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class RenderContextBuilderTests
             pointLights: lights,
             isUnderwater: false, time: 0f,
             settings: settings,
-            atmosphereRayleigh: 1f, atmosphereMie: 1f, atmosphereOzone: 1f, atmosphereMieG: 0.8f);
+            atmosphereRayleigh: 1f, atmosphereMie: 1f, atmosphereOzone: 1f, atmosphereMieG: 0.8f, adaptedExposure: null);
 
         context.Lighting.PointLights.Should().HaveCount(2);
     }
@@ -83,7 +83,7 @@ public class RenderContextBuilderTests
             pointLights: lights,
             isUnderwater: false, time: 0f,
             settings: settings,
-            atmosphereRayleigh: 1f, atmosphereMie: 1f, atmosphereOzone: 1f, atmosphereMieG: 0.8f);
+            atmosphereRayleigh: 1f, atmosphereMie: 1f, atmosphereOzone: 1f, atmosphereMieG: 0.8f, adaptedExposure: null);
 
         context.Lighting.PointLights.Should().HaveCount(1);
     }
