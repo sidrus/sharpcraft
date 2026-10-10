@@ -23,7 +23,9 @@ public class VulkanBarriersTests
             new SubresourceRange(0, _faker.Random.Int(1, 12)),
             true);
 
-        var native = VulkanBarriers.ToVk(barrier, new VulkanTexture(VkImage.Null, VmaAllocation.Null, VkImageView.Null, Format.Rgba8Unorm));
+        var texture = new TextureDesc(_faker.Random.Int(1, 64), _faker.Random.Int(1, 64), 12, Format.Rgba8Unorm, TextureUsage.RenderTarget);
+
+        var native = VulkanBarriers.ToVk(barrier, new VulkanTexture(VkImage.Null, VmaAllocation.Null, [], texture));
 
         native.srcStageMask.Should().Be(VkPipelineStageFlags2.AllCommands);
     }

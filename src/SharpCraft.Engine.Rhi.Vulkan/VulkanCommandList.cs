@@ -93,7 +93,7 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
             var color = rendering.Colors[index];
             attachments[index] = new VkRenderingAttachmentInfo
             {
-                imageView = device.Resolve(color.Texture).AttachmentView,
+                imageView = GetAttachmentView(color.Texture, 0, nameof(rendering)),
                 imageLayout = VkImageLayout.ColorAttachmentOptimal,
                 loadOp = VulkanFormats.ToVk(color.Load),
                 storeOp = VulkanFormats.ToVk(color.Store),
@@ -106,7 +106,7 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
         {
             depthAttachment = new VkRenderingAttachmentInfo
             {
-                imageView = device.Resolve(depth.Texture).AttachmentView,
+                imageView = GetAttachmentView(depth.Texture, depth.Layer, nameof(rendering)),
                 imageLayout = depth.ReadOnly ? VkImageLayout.DepthReadOnlyOptimal : VkImageLayout.DepthAttachmentOptimal,
                 loadOp = VulkanFormats.ToVk(depth.Load),
                 storeOp = depth.ReadOnly ? VkAttachmentStoreOp.None : VulkanFormats.ToVk(depth.Store),
@@ -231,7 +231,7 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
     public void CopyBufferToTexture(UploadAllocation source, TextureHandle destination, TextureRegion region)
     {
         var texture = device.Resolve(destination);
-        var copy = DescribeCopy(texture.Format, region);
+        var copy = DescribeCopy(texture.Desc.Format, region);
         copy.bufferOffset = (ulong)source.Offset;
         _api.vkCmdCopyBufferToImage(Handle, device.Resolve(source.Buffer).Buffer, texture.Image, VkImageLayout.TransferDstOptimal, 1, &copy);
     }
@@ -240,7 +240,7 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
     public void CopyTextureToBuffer(TextureHandle source, TextureRegion region, BufferHandle destination)
     {
         var texture = device.Resolve(source);
-        var copy = DescribeCopy(texture.Format, region);
+        var copy = DescribeCopy(texture.Desc.Format, region);
         _api.vkCmdCopyImageToBuffer(Handle, texture.Image, VkImageLayout.TransferSrcOptimal, device.Resolve(destination).Buffer, 1, &copy);
     }
 
@@ -272,10 +272,26 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
     {
         bufferRowLength = (uint)(TextureCopy.RowPitch(format, region.Width) / TextureCopy.BytesPerPixel(format)),
         bufferImageHeight = 0,
-        imageSubresource = new VkImageSubresourceLayers(VulkanFormats.ToAspect(format), (uint)region.MipLevel, 0, 1),
+        imageSubresource = new VkImageSubresourceLayers(VulkanFormats.ToAspect(format), (uint)region.MipLevel, (uint)region.Layer, 1),
         imageOffset = new VkOffset3D(region.X, region.Y, 0),
         imageExtent = new VkExtent3D((uint)region.Width, (uint)region.Height, 1)
     };
+
+    private VkImageView GetAttachmentView(TextureHandle texture, int layer, string parameterName)
+    {
+        var views = device.Resolve(texture).AttachmentViews;
+        if (views.Count == 0)
+        {
+            throw new InvalidOperationException($"Texture {texture.Index} was not created with TextureUsage.RenderTarget or TextureUsage.DepthStencil.");
+        }
+
+        if (layer < 0 || layer >= views.Count)
+        {
+            throw new ArgumentOutOfRangeException(parameterName, layer, $"Texture {texture.Index} has {views.Count} layers.");
+        }
+
+        return views[layer];
+    }
 
     private static VkRect2D ToVk(Rectangle rectangle) =>
         new(rectangle.X, rectangle.Y, (uint)rectangle.Width, (uint)rectangle.Height);

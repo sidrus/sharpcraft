@@ -128,6 +128,11 @@ internal static class VulkanBarriers
         srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         image = texture.Image,
-        subresourceRange = new VkImageSubresourceRange(VulkanFormats.ToAspect(texture.Format), (uint)barrier.Range.FirstMip, (uint)barrier.Range.MipCount, 0, 1)
+        subresourceRange = new VkImageSubresourceRange(
+            VulkanFormats.ToAspect(texture.Desc.Format),
+            (uint)barrier.Range.FirstMip,
+            (uint)barrier.Range.MipCount,
+            (uint)barrier.Range.FirstLayer,
+            (uint)barrier.Range.LayerCount)
     };
 }

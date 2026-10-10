@@ -97,7 +97,7 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
         CpuDescriptorHandle? depthView = null;
         if (rendering.Depth is { } depth)
         {
-            var view = GetDepthStencilView(depth);
+            var view = GetDepthStencilView(depth, nameof(rendering));
             if (depth.Load == LoadOp.Clear)
             {
                 Native.ClearDepthStencilView(view, ClearFlags.Depth, depth.ClearDepth, 0);
@@ -205,7 +205,7 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
         var texture = resources.Get(destination);
         var footprint = CreateFootprint(texture.Desc.Format, region) with { Offset = (ulong)source.Offset };
         var from = new TextureCopyLocation(resources.Get(source.Buffer).Resource, footprint);
-        var to = new TextureCopyLocation(texture.Resource, (uint)region.MipLevel);
+        var to = new TextureCopyLocation(texture.Resource, GetSubresource(texture.Desc, region));
         Native.CopyTextureRegion(to, (uint)region.X, (uint)region.Y, 0, from, null);
     }
 
@@ -213,7 +213,7 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
     public void CopyTextureToBuffer(TextureHandle source, TextureRegion region, BufferHandle destination)
     {
         var texture = resources.Get(source);
-        var from = new TextureCopyLocation(texture.Resource, (uint)region.MipLevel);
+        var from = new TextureCopyLocation(texture.Resource, GetSubresource(texture.Desc, region));
         var to = new TextureCopyLocation(resources.Get(destination).Resource, CreateFootprint(texture.Desc.Format, region));
         var box = new Box(region.X, region.Y, 0, region.X + region.Width, region.Y + region.Height, 1);
         Native.CopyTextureRegion(to, 0, 0, 0, from, box);
@@ -250,12 +250,25 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
         return resources.RenderTargetViews.GetCpuHandle(view);
     }
 
-    private CpuDescriptorHandle GetDepthStencilView(DepthAttachment depth)
+    private CpuDescriptorHandle GetDepthStencilView(DepthAttachment depth, string parameterName)
     {
-        var views = resources.Get(depth.Texture).DepthStencilViews
-            ?? throw new InvalidOperationException($"Texture {depth.Texture.Index} was not created with TextureUsage.DepthStencil.");
+        var texture = resources.Get(depth.Texture);
+        if (texture.DepthStencilViews.Count == 0)
+        {
+            throw new InvalidOperationException($"Texture {depth.Texture.Index} was not created with TextureUsage.DepthStencil.");
+        }
+
+        if (depth.Layer < 0 || depth.Layer >= texture.DepthStencilViews.Count)
+        {
+            throw new ArgumentOutOfRangeException(parameterName, depth.Layer, $"Texture {depth.Texture.Index} has {texture.DepthStencilViews.Count} layers.");
+        }
+
+        var views = texture.DepthStencilViews[depth.Layer];
         return resources.DepthStencilViews.GetCpuHandle(depth.ReadOnly ? views.ReadOnly : views.Writable);
     }
+
+    private static uint GetSubresource(TextureDesc desc, TextureRegion region) =>
+        (uint)(region.MipLevel + region.Layer * desc.MipLevels);
 
     private static NativeGlobalBarrier[] ToNative(ReadOnlySpan<GlobalBarrier> barriers)
     {
@@ -313,8 +326,8 @@ internal sealed class D3D12CommandList(ID3D12GraphicsCommandList7 list, D3D12Res
                 {
                     IndexOrFirstMipLevel = (uint)barrier.Range.FirstMip,
                     NumMipLevels = (uint)barrier.Range.MipCount,
-                    FirstArraySlice = 0,
-                    NumArraySlices = 1,
+                    FirstArraySlice = (uint)barrier.Range.FirstLayer,
+                    NumArraySlices = (uint)barrier.Range.LayerCount,
                     FirstPlane = 0,
                     NumPlanes = 1
                 },

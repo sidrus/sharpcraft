@@ -45,6 +45,7 @@ internal sealed unsafe class VulkanPipelineFactory(VkDeviceApi api, VkPipelineLa
                 var viewport = new VkPipelineViewportStateCreateInfo { viewportCount = 1, scissorCount = 1 };
                 var rasterization = new VkPipelineRasterizationStateCreateInfo
                 {
+                    depthClampEnable = desc.Depth is { Clamp: true },
                     polygonMode = VkPolygonMode.Fill,
                     cullMode = desc.Cull == CullMode.Back ? VkCullModeFlags.Back : VkCullModeFlags.None,
                     frontFace = VkFrontFace.Clockwise,
