@@ -38,9 +38,9 @@ The `_s` channels:
 | Channel | Meaning |
 | :--- | :--- |
 | R | Perceptual smoothness, 1 minus perceptual roughness. |
-| G | F0 as value/255 for 0 to 229 (10 is about 0.04 for dielectrics); 255 means a metal that takes its F0 from the albedo. |
+| G | F0 as value/255 for 0 to 229, where 10 is about 0.04 for dielectrics. Codes 230 to 255 are metals that take their F0 from the albedo. |
 | B | Porosity and subsurface scattering. |
-| A | Emission, 0 to 254 linear up to 100%; 255 means no emission. |
+| A | Emission, linear from 0 to 254 up to 100%. 255 means no emission. |
 
 The core mod ships its sets under `Assets/Textures/Blocks/` and registers them in `RegisterMaterials`, before it registers its blocks.
 
