@@ -1,5 +1,4 @@
 using System.Numerics;
-using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
 
@@ -22,7 +21,7 @@ public readonly record struct IblBakeInputs(Vector3 ToSun, float NightSkyLuminan
     {
         var lighting = context.Lighting;
         return new IblBakeInputs(
-            Vector3.Normalize(-FrameConstantsUpload.ResolveSunDirection(context)),
+            Vector3.Normalize(-lighting.SunDirection),
             Photometry.NightSkyLuminance * lighting.PreExposure,
             lighting.PreExposure);
     }

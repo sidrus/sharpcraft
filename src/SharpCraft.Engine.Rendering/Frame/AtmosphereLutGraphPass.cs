@@ -52,7 +52,7 @@ public static class AtmosphereLutGraphPass
         var illuminance = DaylightModel.ExtraterrestrialIlluminanceLux * context.Lighting.PreExposure;
         return new AtmosphereConstants
         {
-            ToSun = -Vector3.Normalize(FrameConstantsUpload.ResolveSunDirection(context)),
+            ToSun = -Vector3.Normalize(context.Lighting.SunDirection),
             MieG = atmosphere.MieG,
             SunIlluminance = sun is { } light ? light.Color * illuminance : Vector3.Zero,
             RayleighScale = atmosphere.RayleighScale,

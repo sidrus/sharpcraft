@@ -14,8 +14,6 @@ public static class FrameConstantsUpload
     private const int ConstantBufferAlignment = 256;
     private const uint IblFlag = 1;
 
-    private static readonly Vector3 _fallbackSunDirection = -Vector3.UnitY;
-
     /// <summary>
     /// Writes the constants into a constant-buffer-aligned upload allocation.
     /// Call between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
@@ -46,7 +44,7 @@ public static class FrameConstantsUpload
             View = camera.View,
             CameraPosition = camera.CameraPosition,
             Time = context.Time,
-            SunDirection = ResolveSunDirection(context),
+            SunDirection = context.Lighting.SunDirection,
             SunIlluminance = sun?.IlluminanceLux ?? 0.0f,
             SunColor = sun?.Color ?? Vector3.One,
             PreExposure = context.Lighting.PreExposure,
@@ -96,9 +94,4 @@ public static class FrameConstantsUpload
         values.ElementAtOrDefault(1),
         values.ElementAtOrDefault(2),
         values.ElementAtOrDefault(3));
-
-    /// <summary>
-    /// Returns the direction sunlight travels, straight down when the frame has no sun.
-    /// </summary>
-    internal static Vector3 ResolveSunDirection(RenderContext context) => context.Lighting.Sun?.Direction ?? _fallbackSunDirection;
 }

@@ -52,7 +52,13 @@ public readonly record struct AtmosphereSettings(
 public readonly record struct SceneLighting(
     DirectionalLightData? Sun,
     PointLightData[]? PointLights,
-    float PreExposure = 1f);
+    float PreExposure = 1f)
+{
+    private static readonly Vector3 _fallbackSunDirection = -Vector3.UnitY;
+
+    /// <summary>The direction sunlight travels, straight down when the frame has no sun.</summary>
+    public Vector3 SunDirection => Sun?.Direction ?? _fallbackSunDirection;
+}
 
 /// <summary>Screen-space and image-based effect toggles/parameters.</summary>
 public readonly record struct EffectSettings(

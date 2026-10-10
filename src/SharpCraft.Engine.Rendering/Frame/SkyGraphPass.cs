@@ -56,7 +56,7 @@ public static class SkyGraphPass
         var preExposure = context.Lighting.PreExposure;
         return new SkyConstants
         {
-            MoonDirection = -FrameConstantsUpload.ResolveSunDirection(context),
+            MoonDirection = -context.Lighting.SunDirection,
             MoonLuminance = Photometry.FullMoonLuminance * preExposure,
             MoonColor = _moonColor,
             NightSkyLuminance = Photometry.NightSkyLuminance * preExposure
