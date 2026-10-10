@@ -40,11 +40,11 @@ References point downward only.
 |---|---|---|---|
 | `SharpCraft.Sdk` | none | StbImageSharp until P5 | The modding contract. |
 | `SharpCraft.Engine` | Sdk | ImGui.NET, Microsoft.Extensions.Logging | World, physics, mods. |
-| `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, `IShaderCompiler`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
+| `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
 | `SharpCraft.Engine.Rhi.D3D12` | Rhi | Vortice.Direct3D12, Vortice.DXGI, Microsoft.Direct3D.D3D12, Microsoft.Extensions.Logging.Abstractions | The Direct3D 12 device, swapchain, and command list. The Agility runtime is copied to `D3D12\` beside the executable. |
 | `SharpCraft.Engine.Rhi.Vulkan` | Rhi | Vortice.Vulkan, Vortice.VulkanMemoryAllocator, Microsoft.Extensions.Logging.Abstractions | The Vulkan device, swapchain, and command list. |
 | `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, Silk.NET.Maths, StbImageSharp, and Silk.NET.OpenGL until P4 | The render graph, passes, mesh upload, lighting, the ImGui renderer, and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
-| `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler` (implements `IShaderCompiler`) and the console entry point the build runs. |
+| `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler` and the console entry point the build runs. |
 | `SharpCraft.CoreMods` | Sdk | none | Base-game content. |
 | `SharpCraft.Client` | everything above | Silk.NET.Windowing, Silk.NET.Input, Facepunch.Steamworks | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
 
@@ -617,7 +617,7 @@ DXC validates SPIR-V with SPIRV-Tools as part of every compile, and DXIL is vali
 
 ### Offline build
 
-`SharpCraft.ShaderCompiler` is a console tool over `DxcShaderCompiler`, the `IShaderCompiler` implementation on Vortice.Dxc.
+`SharpCraft.ShaderCompiler` is a console tool over `DxcShaderCompiler`, which compiles through Vortice.Dxc.
 
 ```
 dotnet SharpCraft.ShaderCompiler.dll <manifest> <sourceRoot> <outputDir> <Debug|Release>
@@ -641,10 +641,6 @@ dotnet SharpCraft.ShaderCompiler.dll <manifest> <sourceRoot> <outputDir> <Debug|
 ### Debug hot reload
 
 In Debug, the client wires `DxcShaderCompiler` into a hot reloader that watches the source tree with a `FileSystemWatcher`. DXC's include handler records which files each entry includes, so an edit to a `.hlsli` recompiles every entry that depends on it. The reloader compiles only for the active backend. New pipelines swap in at the next frame boundary, and a failed compile logs the error through `[LoggerMessage]` and keeps the previous pipeline.
-
-### Future option
-
-Slang can replace DXC behind `IShaderCompiler` if a later feature needs it. Nothing depends on that.
 
 ## Render graph
 

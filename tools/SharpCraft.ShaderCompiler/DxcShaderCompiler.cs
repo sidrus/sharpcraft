@@ -7,7 +7,7 @@ namespace SharpCraft.ShaderCompiler;
 /// Compiles manifest entries with DXC to DXIL and to SPIR-V that is checked against the binding model.
 /// </summary>
 /// <param name="options">The source root, include directories, and configuration.</param>
-public sealed class DxcShaderCompiler(ShaderCompilerOptions options) : IShaderCompiler, IDisposable
+public sealed class DxcShaderCompiler(ShaderCompilerOptions options) : IDisposable
 {
     private static readonly string[] _commonArguments = ["-HV", "2021", "-Zpr", "-WX"];
 
@@ -31,7 +31,12 @@ public sealed class DxcShaderCompiler(ShaderCompilerOptions options) : IShaderCo
     private readonly IDxcUtils _utils = Dxc.CreateDxcUtils();
     private readonly IDxcCompiler3 _compiler = Dxc.CreateDxcCompiler<IDxcCompiler3>();
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Compiles one manifest entry.
+    /// </summary>
+    /// <param name="entry">The entry to compile.</param>
+    /// <param name="target">The bytecode format to produce.</param>
+    /// <returns>The bytecode, diagnostics, and included files.</returns>
     public ShaderCompileResult Compile(ShaderManifestEntry entry, ShaderTarget target)
     {
         var sourcePath = Path.GetFullPath(Path.Combine(options.SourceRoot, entry.Source));
