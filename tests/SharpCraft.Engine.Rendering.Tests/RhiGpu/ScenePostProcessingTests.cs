@@ -31,9 +31,11 @@ public class ScenePostProcessingTests(GpuDeviceFixture fixture)
         string[] expected =
         [
             .. _atmospherePasses,
+            "IBL bake",
             .. _ambientOcclusionPasses,
             "Sky",
             "Terrain",
+            "Sun",
             .. _volumetricPasses,
             .. _temporalPasses,
             .. _exposurePasses,

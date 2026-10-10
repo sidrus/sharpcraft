@@ -10,7 +10,7 @@ namespace SharpCraft.Engine.Rendering.Gpu;
 public struct IblSkyCaptureConstants
 {
     /// <summary>
-    /// The direction toward the sun.
+    /// The direction toward the sun the sky-view LUT is rendered for.
     /// </summary>
     public Vector3 ToSun;
 
@@ -20,19 +20,9 @@ public struct IblSkyCaptureConstants
     public uint OutputIndex;
 
     /// <summary>
-    /// The sun's color.
+    /// The heap index of the frame's sky-view LUT.
     /// </summary>
-    public Vector3 SunColor;
-
-    /// <summary>
-    /// The Mie scattering asymmetry.
-    /// </summary>
-    public float MieG;
-
-    /// <summary>
-    /// The pre-exposed extraterrestrial illuminance, or 0 without a sun.
-    /// </summary>
-    public float SunIlluminance;
+    public uint SkyViewIndex;
 
     /// <summary>
     /// The pre-exposed luminance of the moonless night sky.

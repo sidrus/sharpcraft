@@ -12,7 +12,7 @@ using SharpCraft.Sdk.UI;
 namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 /// <summary>
-/// Renders the atmosphere LUTs through <see cref="AtmosphereLutGraphPass"/> in one frame and reads values from them through the <c>AtmosphereLutProbe.hlsl</c> compute probes.
+/// Renders the atmosphere LUTs through <see cref="AtmosphereLutGraphPass"/> in one frame and reads values from them through the <c>AtmosphereLutProbe.hlsl</c> compute probes, or hands the sky-view LUT to a caller's pass.
 /// </summary>
 /// <param name="device">The device under test.</param>
 public sealed class AtmosphereLutRig(IGpuDevice device) : IDisposable
@@ -63,53 +63,47 @@ public sealed class AtmosphereLutRig(IGpuDevice device) : IDisposable
         var outputView = device.CreateUnorderedAccessView(output, new BufferViewDesc(BufferViewKind.Raw, 0, size));
         var readback = device.CreateBuffer(new BufferDesc(size, 0, BufferUsage.CopyDest, MemoryKind.Readback), "Atmosphere probe readback");
         var probes = queries.Select(query => CreateProbe(query.Entry)).ToList();
-        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, device.Backend));
-        using var executor = new RenderGraphExecutor(device);
 
-        var commands = device.BeginFrame();
-        var graph = new RenderGraph();
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), context.Camera.ViewProjection));
-        var luts = AtmosphereLutGraphPass.Add(new ScenePass(graph, pipelines, frameConstants, context));
-        var outputRef = graph.ImportBuffer("Atmosphere probe output", output, outputDesc, _untouched, null);
-        graph.AddPass(
-            "Atmosphere probe",
-            pass =>
-            {
-                pass.ReadTexture(luts.Transmittance, BarrierSync.ComputeShading);
-                pass.ReadTexture(luts.MultipleScattering, BarrierSync.ComputeShading);
-                pass.ReadTexture(luts.SkyView, BarrierSync.ComputeShading);
-                pass.WriteBuffer(outputRef);
-            },
-            passContext =>
-            {
-                var atmosphere = AtmosphereLutGraphPass.CreateConstants(context) with
+        Execute(context, (graph, luts) =>
+        {
+            var outputRef = graph.ImportBuffer("Atmosphere probe output", output, outputDesc, _untouched, null);
+            graph.AddPass(
+                "Atmosphere probe",
+                pass =>
                 {
-                    TransmittanceIndex = passContext.ResolveBindless(luts.Transmittance).Value,
-                    MultipleScatteringIndex = passContext.ResolveBindless(luts.MultipleScattering).Value
-                };
-                var skyViewIndex = passContext.ResolveBindless(luts.SkyView).Value;
-                var constants = device.AllocateUpload(Marshal.SizeOf<AtmosphereConstants>(), ConstantBufferAlignment);
-                MemoryMarshal.Write(constants.Span, in atmosphere);
-                for (var index = 0; index < queries.Count; index++)
+                    pass.ReadTexture(luts.Transmittance, BarrierSync.ComputeShading);
+                    pass.ReadTexture(luts.MultipleScattering, BarrierSync.ComputeShading);
+                    pass.ReadTexture(luts.SkyView, BarrierSync.ComputeShading);
+                    pass.WriteBuffer(outputRef);
+                },
+                passContext =>
                 {
-                    var query = queries[index];
-                    passContext.Commands.SetPipeline(probes[index]);
-                    passContext.Commands.SetConstantBuffer(constants);
-                    passContext.Commands.PushConstants(new AtmosphereLutProbeConstants(query.Direction, outputView.Value, query.Radius, query.CosZenith, skyViewIndex, (uint)(index * ElementSize)));
-                    passContext.Commands.Dispatch(1, 1, 1);
-                }
-            });
-        graph.AddPass(
-            "Atmosphere probe readback",
-            pass =>
-            {
-                pass.CopySource(outputRef);
-                pass.MarkSideEffects();
-            },
-            passContext => passContext.Commands.CopyBuffer(output, 0, readback, 0, size));
-        executor.Execute(graph, commands);
-        device.EndFrame(commands);
-        device.WaitIdle();
+                    var atmosphere = AtmosphereLutGraphPass.CreateConstants(context) with
+                    {
+                        TransmittanceIndex = passContext.ResolveBindless(luts.Transmittance).Value,
+                        MultipleScatteringIndex = passContext.ResolveBindless(luts.MultipleScattering).Value
+                    };
+                    var skyViewIndex = passContext.ResolveBindless(luts.SkyView).Value;
+                    var constants = device.AllocateUpload(Marshal.SizeOf<AtmosphereConstants>(), ConstantBufferAlignment);
+                    MemoryMarshal.Write(constants.Span, in atmosphere);
+                    for (var index = 0; index < queries.Count; index++)
+                    {
+                        var query = queries[index];
+                        passContext.Commands.SetPipeline(probes[index]);
+                        passContext.Commands.SetConstantBuffer(constants);
+                        passContext.Commands.PushConstants(new AtmosphereLutProbeConstants(query.Direction, outputView.Value, query.Radius, query.CosZenith, skyViewIndex, (uint)(index * ElementSize), query.NightSkyLuminance));
+                        passContext.Commands.Dispatch(1, 1, 1);
+                    }
+                });
+            graph.AddPass(
+                "Atmosphere probe readback",
+                pass =>
+                {
+                    pass.CopySource(outputRef);
+                    pass.MarkSideEffects();
+                },
+                passContext => passContext.Commands.CopyBuffer(output, 0, readback, 0, size));
+        });
 
         var values = MemoryMarshal.Cast<byte, Vector4>(device.MapBuffer(readback)).ToArray();
         device.Release(outputView);
@@ -117,6 +111,19 @@ public sealed class AtmosphereLutRig(IGpuDevice device) : IDisposable
         device.Release(readback);
         return values;
     }
+
+    /// <summary>
+    /// Renders the LUTs for <paramref name="context"/> and calls <paramref name="record"/> with the sky-view LUT's heap index in a compute pass that reads it. Call between frames.
+    /// </summary>
+    public void RecordWithSkyView(RenderContext context, Action<ICommandList, uint> record) =>
+        Execute(context, (graph, luts) => graph.AddPass(
+            "Sky view consumer",
+            pass =>
+            {
+                pass.ReadTexture(luts.SkyView, BarrierSync.ComputeShading);
+                pass.MarkSideEffects();
+            },
+            passContext => record(passContext.Commands, passContext.ResolveBindless(luts.SkyView).Value)));
 
     /// <summary>
     /// Releases the probe pipelines.
@@ -129,6 +136,20 @@ public sealed class AtmosphereLutRig(IGpuDevice device) : IDisposable
         }
 
         _probes.Clear();
+    }
+
+    private void Execute(RenderContext context, Action<RenderGraph, AtmosphereLuts> addPasses)
+    {
+        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, device.Backend));
+        using var executor = new RenderGraphExecutor(device);
+
+        var commands = device.BeginFrame();
+        var graph = new RenderGraph();
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, null), context.Camera.ViewProjection));
+        addPasses(graph, AtmosphereLutGraphPass.Add(new ScenePass(graph, pipelines, frameConstants, context)));
+        executor.Execute(graph, commands);
+        device.EndFrame(commands);
+        device.WaitIdle();
     }
 
     private PipelineHandle CreateProbe(AtmosphereLutProbeEntry entry)

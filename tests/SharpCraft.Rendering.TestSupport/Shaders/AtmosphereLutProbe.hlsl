@@ -10,6 +10,7 @@ struct AtmosphereLutProbeConstants
     float CosZenith;
     uint SkyViewIndex;
     uint OutputOffset;
+    float NightSkyLuminance;
 };
 
 PASS_CONSTANTS(AtmosphereLutProbeConstants, Constants);
@@ -67,4 +68,10 @@ void CSIlluminance()
     }
 
     StoreResult(PI * illuminance / float(IlluminanceSampleCount));
+}
+
+[numthreads(1, 1, 1)]
+void CSCapture()
+{
+    StoreResult(CaptureSkyRadiance(Constants.Direction, Constants.SkyViewIndex, g_Atmosphere.ToSun, Constants.NightSkyLuminance));
 }

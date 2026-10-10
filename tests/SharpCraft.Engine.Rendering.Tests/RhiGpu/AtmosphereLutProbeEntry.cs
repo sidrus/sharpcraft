@@ -23,5 +23,10 @@ public enum AtmosphereLutProbeEntry
     /// <summary>
     /// The horizontal illuminance of the sky-view LUT.
     /// </summary>
-    Illuminance
+    Illuminance,
+
+    /// <summary>
+    /// The image-based lighting sky capture along a direction.
+    /// </summary>
+    Capture
 }
