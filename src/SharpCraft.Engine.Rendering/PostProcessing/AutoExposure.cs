@@ -1,3 +1,4 @@
+using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Shaders;
 using System.Numerics;
 
@@ -12,10 +13,10 @@ namespace SharpCraft.Engine.Rendering.PostProcessing;
 public sealed class AutoExposure : IDisposable
 {
     /// <summary>Darkest pre-exposed luminance the histogram can bin, as log2.</summary>
-    public const float MinLogLuminance = -8.0f;
+    public const float MinLogLuminance = HistogramExposure.MinLogLuminance;
 
     /// <summary>Brightest pre-exposed luminance the histogram can bin, as log2.</summary>
-    public const float MaxLogLuminance = 4.0f;
+    public const float MaxLogLuminance = HistogramExposure.MaxLogLuminance;
 
     private const float LogLumRange = MaxLogLuminance - MinLogLuminance;
 
