@@ -61,7 +61,8 @@ public static class RenderContextBuilder
             Effects: new EffectSettings(
                 settings.UseIbl, settings.UseSsao, settings.SsaoRadius, settings.SsaoIntensity,
                 settings.UseSsr, settings.UseContactShadows,
-                UseSkyVisibility: settings.UseSkyVisibility),
+                UseSkyVisibility: settings.UseSkyVisibility,
+                RenderScale: settings.RenderScale),
             IsUnderwater: isUnderwater,
             Time: time);
     }

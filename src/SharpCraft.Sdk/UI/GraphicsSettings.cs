@@ -32,6 +32,7 @@ public sealed class GraphicsSettings : IGraphicsSettings
     public bool UseSkyVisibility { get; set; } = true;
     public bool UseSsr { get; set; } = true;
     public bool UseContactShadows { get; set; } = true;
+    public float RenderScale { get; set; } = 1.0f;
 
     public float FogNearFactor { get; set; } = 0.3f;
     public float FogFarFactor { get; set; } = 0.95f;
