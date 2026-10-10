@@ -915,7 +915,7 @@ dotnet SharpCraft.ShaderCompiler.dll <manifest> <sourceRoot> <outputDir> <Debug|
 
 | Key | Pipeline it creates |
 |---|---|
-| `GraphicsPipelineKey(VertexShader, PixelShader, ColorFormat, Cull, Blend, Depth)` | `GraphicsPipelineDesc` with the two shaders, the single color format, the cull mode, the blend mode, and the optional `DepthTest`. The debug name is `vertex + pixel`. |
+| `GraphicsPipelineKey(VertexShader, PixelShader, ColorFormat, Cull, Blend, Depth)` | `GraphicsPipelineDesc` with the two shaders, the single color format, the cull mode, the blend mode, and the optional `DepthTest`. A `ColorFormat` of `Format.Unknown` gives an empty `ColorFormats` list, which is a depth-only pipeline. The debug name is `vertex + pixel`. |
 | `ComputePipelineKey(ComputeShader)` | `ComputePipelineDesc` with the shader. The debug name is the shader name. |
 
 - `Get(key)` creates the pipeline on the first request and returns the cached handle for every later equal key. Keys are records, so equality is by value, and the graphics and compute caches share one dictionary.
@@ -924,6 +924,8 @@ dotnet SharpCraft.ShaderCompiler.dll <manifest> <sourceRoot> <outputDir> <Debug|
 - `ApplyPendingReplacements()` runs on the render thread at a frame boundary. It makes the queued replacements the shaders' current bytecode and rebuilds every cached pipeline whose key names a replaced shader. Each rebuilt pipeline is created before the old one is released through `IGpuDevice.Release`, so a creation failure leaves the old pipeline cached and propagates the exception. Pipelines that use no replaced shader keep their handles, and with nothing queued the call does nothing.
 - A rebuilt pipeline draws from the next frame on, because callers ask for their pipeline every frame. A frame already recording keeps drawing with the released pipeline, which the release queue destroys after that frame's fence.
 - `Dispose` releases every cached pipeline.
+
+`Format.Unknown` marks a depth-only key because no color attachment has that format, so the key needs no second field and every existing key keeps its meaning. `PipelineLibraryCacheTests` covers both arms.
 
 #### Shader hot reloader
 
@@ -1081,6 +1083,12 @@ The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The
 | Decision | Reason |
 |---|---|
 | Cascades use reversed depth, so the light's near plane maps to depth 1 and the far end of the cascade's range to 0. | The RHI then needs no conventional-depth compare or sampler. `DepthCompare` keeps only `Greater` and `GreaterEqual`, the shadow pass clears to 0 like every other depth target, and `ShadowCompare` keeps its single `GREATER` comparison. |
+| The shadow map is a persistent texture, not a graph transient. | The frame constants carry its bindless view, and `FrameConstantsUpload.Write` runs before the graph executes, so the view must exist before any pass resolves it. |
+| The graph imports the shadow map every frame with the initial state `Undefined` and no final state. | Every cascade is cleared and redrawn each frame, so the first barrier of each layer discards the previous contents instead of waiting on them. |
+| Every resident opaque mesh casts into every cascade, with no culling against the cascade. | A frustum test against the cascade would drop the casters between the light and the cascade's near plane, which depth clamping keeps in the map. The legacy pass also draws every loaded chunk. |
+| Casters render both faces. | The legacy pass disables culling, and the chunk meshes keep the OpenGL winding that Terrain culling describes. |
+| `ShadowMap.WriteViewConstants` allocates the cascade's view constants. | The execute lambda has no device, and the shadow map already holds the device that owns it. |
+| `Common/Shadows.hlsli` keeps the legacy bias constants, and the caller offsets the receiver along its normal by `CascadeSplits[layer] * 0.0016` meters before the light-space transform, as the legacy `terrain.frag` does. | `ShadowSamplingTests` measured flat ground under a 45 degree sun at up to 0.377 shadow without the offset. With it, flat ground reads 0 at 45 and 80 degrees and 0.0011 at 30 degrees, and ground under a block reads 1, so no constant needed to change. |
 
 ### Cascades
 
@@ -1113,6 +1121,30 @@ The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The
 - The reference depth is the receiver depth plus the bias, which moves it toward the light. A texel whose depth is greater than the reference is a blocker.
 - The blocker distance is `blockerDepth - receiverDepth`. With no blocker the result is 0.
 - The filter rotates the 32-sample Fibonacci disk by `ShadowNoise` of the uv and depth and averages `SampleCmpLevelZero` through `SamplerShadowCompare` at the reference depth. A sample is lit where the reference is strictly greater than the stored depth.
+- The caller picks the cascade and offsets the world position along the surface normal by `CascadeSplits[layer] * 0.0016` meters before multiplying by the cascade's matrix.
+
+### Shadow map
+
+`ShadowMap(IGpuDevice)` in `SharpCraft.Engine.Rendering.Shadows` owns the sun's cascade array for the renderer's lifetime.
+
+| Member | Contents |
+|---|---|
+| `Texture` | A `D32Float` `Texture2D` of `ShadowMapSettings.MapSize` squared with `ShadowMapSettings.CascadeCount` layers, one mip, and `DepthStencil` and `ShaderResource` usage, named "Shadow map". |
+| `Desc` | The description `Texture` was created from, which the graph import takes. |
+| `View` | A `Texture2DArray` shader resource view over every layer, which `ShadowLighting.Map` carries into `FrameConstants.ShadowMapIndex`. |
+| `WriteViewConstants(viewProjection)` | Writes one cascade's `ShadowViewConstants` into a 256-byte-aligned upload allocation of the current frame. |
+| `Dispose()` | Releases the view and the texture through the device's release queue. |
+
+### Shadow graph pass
+
+`ShadowGraphPass.Add(ScenePass scene, ShadowDraw draw)` in `SharpCraft.Engine.Rendering.Frame` returns the imported shadow map's `TextureRef`, which the shading passes declare with `ReadTexture`. `ShadowDraw(Map, Cascades, Meshes, Uploads)` holds the `ShadowMap`, the `ShadowCascades.Result` from `ComputeReversedDepth`, the resident opaque `GpuChunkMesh` collection, and this frame's `ChunkUploadBuffers`.
+
+`Add` imports `Map.Texture` as "Shadow map" with `Map.Desc`, the initial state `Undefined` with no stages and no access, and a null final state. It then adds one pass per cascade, named "Shadow cascade {i}".
+
+- The declaration reads every uploaded vertex buffer with `ReadBuffer` at `VertexShading` and every uploaded index buffer with `ReadIndexBuffer`, so the passes wait on this frame's chunk upload, and writes `SelectLayer(i)` with `WriteDepth` and `LoadOp.Clear` to 0.
+- The execute lambda sets the pipeline, binds `Map.WriteViewConstants` of cascade `i`'s matrix with `SetConstantBuffer`, and for every mesh in `Meshes` pushes `ShadowCasterConstants` with the mesh's `Origin` and `VertexView`, binds the index buffer as `UInt32`, and draws it indexed.
+
+The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes it depth-only, `CullMode.None`, `BlendMode.Opaque`, and `DepthTest(D32Float, Greater, true, Clamp: true)`. Each pass writes an imported texture, so every cascade survives culling, and each layer's first barrier discards from `Undefined`. The executor ends every layer in `DepthStencilWrite`, and a later `ReadTexture` of the whole map moves all four layers to `ShaderResource` in one barrier.
 
 ### Shadow caster pass
 
@@ -1138,6 +1170,15 @@ The RHI renderer shadows the sun with cascaded shadow maps filtered by PCSS. The
 `ShadowCascadesTests` in `tests/SharpCraft.Engine.Rendering.Tests/Shadows` run on a Faker camera, sun, and shadow distance. For `ComputeReversedDepth` they check that the cascade center maps to depth 0.5, a point moved toward the sun maps to a greater depth than the center, `center - lightDir * 2r` maps to 1 and `center + lightDir * 2r` to 0 within 1e-5, and X and Y equal `Compute`'s. For `Compute` they check that the splits ascend to the shadow distance and follow the split formula for a Faker lambda, every slice corner projects inside [-1, 1], and the world origin lies on the texel grid within 1e-3 texels.
 
 `ShadowPenumbraShaderTests` in `RhiGpu` ports the legacy test of the same name on both backends. The compute probe `Penumbra.hlsl` includes `Common/Shadows.hlsli` and stores `PenumbraRadiusTexels` through `StorageReadback`, with the mirror `PenumbraConstants(DepthDelta, DepthRange, PenumbraScale, TexelSize, OutputIndex)`. For a cascade radius of 50 meters, a depth range of 200 meters, and a 2048-texel map, blockers at 0.25, 1, 8, and 30 meters give half of `Photometry.SunPenumbraWidth` in texels within 1%, and a blocker touching the receiver gives exactly 0.
+
+`ShadowScene` in `RhiGpu` holds the scene the next two classes render. It is a 32 by 32 meter ground quad at Y 0 centered on the origin and a unit cube standing on it over the origin, uploaded as two chunk meshes through `ChunkUpload` and `ChunkUploadGraphPass`. The camera sits at (0, 6, 14) looking at the origin with a 70 degree reversed-Z infinite projection at a 16:9 aspect, the sun stands at a 30 degree azimuth, and the cascades come from `ComputeReversedDepth` with the `ShadowMapSettings` values. `AddPasses` adds the upload pass, writes the frame constants with the shadow lighting, and calls `ShadowGraphPass.Add` over a `ShadowMap`.
+
+| Test class | Proves | Tolerance |
+|---|---|---|
+| `ShadowPassTests` | Under a Faker sun elevation between 30 and 80 degrees, every layer is read back with `TextureRegion.Layer`. In each layer that contains both points, the texel under the block top's center holds the depth the cascade's matrix gives where that texel's light ray meets Y 1, the texel under a ground point 3 meters to the side of the sun's azimuth holds the depth at Y 0, and the block top is the greater. At least one layer contains both. The first and last texels of every layer, which no caster covers, hold the cleared 0. | 1e-4 for depths, exact for the clear |
+| `ShadowSamplingTests` | After the shadow pass, the compute probe `ShadowSample.hlsl` calls `CalcShadowCsm` over a square grid of ground points against the cascade the points' view depth selects, with the caller's normal offset, and stores the lowest, highest, and mean result. Under a Faker sun between 30 and 80 degrees, a 3 by 3 grid under the block reads at least 0.95 everywhere, and a 12 by 12 grid 8 meters to the side reads at most 0.05. Under a 45 degree sun, a 24 by 24 grid of flat ground 8 meters to the side reads at most 0.05, which is the acne check. A point 1,000 to 2,000 meters away, outside every cascade, reads exactly 0. | 0.05 of full shadow |
+
+`ShadowSample.hlsl` reads its `ShadowSampleConstants` (light-space matrix, grid center, layer, normal, penumbra scale, direction to the sun, depth range, texel size, grid spacing, grid count, and map view) from the constant buffer at `b1` and its output buffer index from the pass constants.
 
 ## Scene renderer
 
