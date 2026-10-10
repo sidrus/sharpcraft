@@ -25,12 +25,8 @@ public readonly record struct PbrSettings(
     float NormalStrength,
     bool UseAoMap,
     float AoMapStrength,
-    bool UseMetallicMap,
-    float MetallicStrength,
-    bool UseRoughnessMap,
-    float RoughnessStrength,
-    bool UseSpecularMap = true,
-    float SpecularMapStrength = 1f);
+    bool UseSpecularMap,
+    bool UseParallax);
 
 /// <summary>Exposure bounds in EV100, adaptation rate, local tone mapping, and display gamma.</summary>
 public readonly record struct ExposureSettings(

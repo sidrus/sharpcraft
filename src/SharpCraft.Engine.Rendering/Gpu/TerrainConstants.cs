@@ -20,55 +20,40 @@ public struct TerrainConstants
     public uint VertexBufferIndex;
 
     /// <summary>
-    /// The heap index of the atlas albedo layer.
+    /// The heap index of the block albedo array.
     /// </summary>
     public uint AlbedoIndex;
 
     /// <summary>
-    /// The heap index of the atlas normal layer.
+    /// The heap index of the block LabPBR normal array.
     /// </summary>
     public uint NormalIndex;
 
     /// <summary>
-    /// The heap index of the atlas ambient occlusion layer.
+    /// The heap index of the block LabPBR specular array.
     /// </summary>
-    public uint AmbientOcclusionIndex;
+    public uint SpecularIndex;
 
     /// <summary>
-    /// The heap index of the atlas metallic layer.
-    /// </summary>
-    public uint MetallicIndex;
-
-    /// <summary>
-    /// The heap index of the atlas roughness layer.
-    /// </summary>
-    public uint RoughnessIndex;
-
-    /// <summary>
-    /// Enables the normal (bit 0), ambient occlusion (bit 1), metallic (bit 2), and roughness (bit 3) maps, and the screen-space
-    /// ambient occlusion (bit 4).
+    /// Enables the normal map (bit 0), the normal map's ambient occlusion (bit 1), the specular map (bit 2), parallax occlusion
+    /// (bit 3), and the screen-space ambient occlusion (bit 4).
     /// </summary>
     public uint MaterialFlags;
 
     /// <summary>
-    /// Scales the tangent-space normal's XY.
+    /// Scales the decoded normal's XY.
     /// </summary>
     public float NormalStrength;
 
     /// <summary>
-    /// Blends between no occlusion and the ambient occlusion map.
+    /// Blends between no occlusion and the normal map's ambient occlusion.
     /// </summary>
     public float AmbientOcclusionStrength;
 
     /// <summary>
-    /// Scales the metallic map.
+    /// The parallax depth in blocks at a LabPBR height of 0.
     /// </summary>
-    public float MetallicStrength;
-
-    /// <summary>
-    /// Scales the roughness map.
-    /// </summary>
-    public float RoughnessStrength;
+    public float ParallaxDepth;
 
     /// <summary>
     /// The heap index of the screen-space ambient occlusion, which multiplies the ambient term.

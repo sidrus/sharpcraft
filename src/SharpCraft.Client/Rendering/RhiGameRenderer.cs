@@ -18,6 +18,7 @@ using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Sdk;
+using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using SharpCraft.Sdk.Universe;
 using Silk.NET.Maths;
@@ -93,10 +94,10 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         _avatarLoader = new AvatarLoader(_textures, sdk.LoggerFactory.CreateLogger<AvatarLoader>());
         _avatarLoader.BeginLoadSteamAvatar();
 
-        var packed = PackAtlas() ?? throw new InvalidOperationException("The RHI renderer needs at least one registered block texture.");
+        var materials = LoadMaterials() ?? throw new InvalidOperationException("The RHI renderer needs at least one registered block material.");
         RecordUploadFrame(commands =>
         {
-            UploadContent(commands, packed, setup.Hotbar);
+            UploadContent(commands, materials, setup.Hotbar);
             var (torchWidth, torchHeight, torchPixels) = TorchModel.BuildTexture();
             var torchMesh = new StaticMeshData("Torch vertices", TorchModel.BuildMesh(), new RgbaImage(torchWidth, torchHeight, torchPixels));
             var torch = new StaticMeshUploader(device).Upload(commands, torchMesh);
@@ -176,7 +177,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         {
             Atmosphere = _postProcessSettings.Atmosphere
         };
-        var sceneFrame = new SceneFrame(context, _content.Atlas.Materials, loadedChunks, _staticMeshes, (float)frame.DeltaTime, _postProcessSettings);
+        var sceneFrame = new SceneFrame(context, _content.Textures.Materials, loadedChunks, _staticMeshes, (float)frame.DeltaTime, _postProcessSettings);
         _scene.AddPasses(graph, sceneFrame, output, _swapchain.Format);
 
         ImGuiInputBridge.PrepareFrame(window, (float)frame.DeltaTime);
@@ -220,9 +221,9 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
     /// </summary>
     public void ReloadContent()
     {
-        if (_hotbar is { } hotbar && PackAtlas() is { } packed)
+        if (_hotbar is { } hotbar && LoadMaterials() is { } materials)
         {
-            RecordUploadFrame(commands => UploadContent(commands, packed, hotbar));
+            RecordUploadFrame(commands => UploadContent(commands, materials, hotbar));
         }
     }
 
@@ -251,8 +252,7 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         _staticMeshes = [];
         if (_content is { } content)
         {
-            content.Atlas.Release();
-            _textures.Release(content.HotbarTexture);
+            ReleaseContent(content);
             _content = null;
         }
 
@@ -272,10 +272,13 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         _disposed = true;
     }
 
-    private PackedAtlas? PackAtlas()
+    private List<KeyValuePair<ResourceLocation, BlockMaterialImages>>? LoadMaterials()
     {
-        var textures = session.Sdk.Assets.All.ToList();
-        return textures.Count == 0 ? null : AtlasPacker.Pack(textures);
+        var materials = session.Sdk.Materials.All
+            .Select(material => KeyValuePair.Create(material.Key, BlockMaterialLoader.Load(material.Value)))
+            .ToList();
+
+        return materials.Count == 0 ? null : materials;
     }
 
     private void RecordUploadFrame(Action<ICommandList> record)
@@ -287,26 +290,37 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : ID
         device.EndFrame(commands);
     }
 
-    private void UploadContent(ICommandList commands, PackedAtlas packed, Hotbar hotbar)
+    private void UploadContent(ICommandList commands, List<KeyValuePair<ResourceLocation, BlockMaterialImages>> materials, Hotbar hotbar)
     {
         var sdk = session.Sdk;
-        var hotbarTexture = _textures.Upload(new RgbaImage(packed.Width, packed.Height, packed.Diffuse));
-        var atlas = GpuBlockAtlas.Upload(commands, device, packed);
+        var arrays = BlockTextureArrayBuilder.Build(materials);
+        var textures = GpuBlockTextures.Upload(commands, device, arrays);
+        var icons = materials.ToDictionary(
+            material => material.Key,
+            material => _textures.Upload(new RgbaImage(material.Value.Size, material.Value.Size, material.Value.Albedo)));
 
         if (_content is { } previous)
         {
-            previous.Atlas.Release();
-            _textures.Release(previous.HotbarTexture);
+            ReleaseContent(previous);
         }
 
-        _content = new RhiBlockContent(new BlockAtlas(packed, sdk.Blocks), atlas, hotbarTexture);
-        sdk.Huds.RegisterHud(new HotbarHud(hotbar, packed, hotbarTexture, sdk.Blocks));
+        _content = new RhiBlockContent(new BlockTextureLayers(arrays.Layers, sdk.Blocks), textures, icons);
+        sdk.Huds.RegisterHud(new HotbarHud(hotbar, icons, sdk.Blocks));
+    }
+
+    private void ReleaseContent(RhiBlockContent content)
+    {
+        content.Textures.Release();
+        foreach (var icon in content.Icons.Values)
+        {
+            _textures.Release(icon);
+        }
     }
 
     private void ResolveUvs(ushort blockId, Direction direction, Span<float> uvs)
     {
         var content = _content ?? throw new InvalidOperationException("Chunks mesh only after the block content is uploaded.");
-        content.Uvs.ResolveUvs(blockId, direction, uvs);
+        content.Layers.ResolveUvs(blockId, direction, uvs);
     }
 
     private static Extent2D ToExtent(Vector2D<int> size) => new(size.X, size.Y);

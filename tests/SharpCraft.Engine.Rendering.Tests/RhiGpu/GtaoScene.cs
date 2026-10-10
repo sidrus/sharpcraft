@@ -6,8 +6,10 @@ using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rendering.Textures;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Rendering.TestSupport;
+using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 
@@ -16,7 +18,7 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 /// <summary>
 /// A 32 by 32 meter ground quad at Y 0 centered on the origin and a unit block standing on it over the origin, seen from above and in front by a
 /// reversed-Z camera, rendered through <see cref="DepthPrepassGraphPass"/> and <see cref="GtaoGraphPass"/> with the default SSAO settings.
-/// Both sample a two-texel albedo whose left texel is opaque and whose right texel is transparent.
+/// Both sample a 2 by 2 block material whose left column is opaque and whose right column is transparent.
 /// </summary>
 public sealed class GtaoScene : IDisposable
 {
@@ -35,9 +37,11 @@ public sealed class GtaoScene : IDisposable
     private const int UploadAlignment = 16;
     private const BufferUsage VertexUsage = BufferUsage.ShaderResource | BufferUsage.CopyDest;
     private const BufferUsage IndexUsage = BufferUsage.Index | BufferUsage.CopyDest;
+    private const float OpaqueU = 0.25f;
     private const float TransparentU = 0.75f;
 
-    private static readonly byte[] _albedoPixels = [255, 255, 255, 255, 0, 0, 0, 0];
+    private static readonly byte[] _albedoPixels = [255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0];
+    private static readonly ResourceLocation _material = new("test", "cutout");
 
     private static readonly Vector3 _cameraPosition = new(0.0f, 6.0f, 14.0f);
     private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
@@ -52,7 +56,7 @@ public sealed class GtaoScene : IDisposable
     private readonly PipelineHandle _capture;
     private readonly ProbeTexture _depthCapture;
     private readonly ProbeTexture _occlusionCapture;
-    private readonly UploadedTexture _albedo;
+    private readonly GpuBlockTextures _textures;
     private readonly List<GpuChunkMesh> _created = [];
 
     /// <summary>
@@ -71,8 +75,9 @@ public sealed class GtaoScene : IDisposable
         var captureDesc = new TextureDesc(Width, Height, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource);
         _depthCapture = _probe.CreateTexture(captureDesc);
         _occlusionCapture = _probe.CreateTexture(captureDesc);
+        var material = BlockMaterialImages.Create(new RgbaImage(2, 2, _albedoPixels), null, null);
         var commands = device.BeginFrame();
-        _albedo = new TextureUploader(device).Upload(commands, new RgbaImage(2, 1, _albedoPixels), Format.Rgba8UnormSrgb);
+        _textures = GpuBlockTextures.Upload(commands, device, BlockTextureArrayBuilder.Build([new(_material, material)]));
         device.EndFrame(commands);
         Context =RenderContextBuilder.Build(
             view: Matrix4x4.CreateLookAt(_cameraPosition, Vector3.Zero, Vector3.UnitY),
@@ -99,7 +104,7 @@ public sealed class GtaoScene : IDisposable
     public RenderContext Context { get; }
 
     /// <summary>
-    /// Whether the block samples the transparent albedo texel, as a cutout block such as leaves does, instead of the opaque one.
+    /// Whether the block samples the transparent albedo column, as a cutout block such as leaves does, instead of the opaque one.
     /// </summary>
     public bool CutOutBlock { get; set; }
 
@@ -115,7 +120,7 @@ public sealed class GtaoScene : IDisposable
         var buffers = ChunkUploadGraphPass.Add(graph, uploads);
         var frameConstants = FrameConstantsUpload.Write(_device, FrameConstantsUpload.Create(Context, new FrameLighting(null, null, null), Context.Camera.ViewProjection));
         var scene = new ScenePass(graph, _pipelines, frameConstants, Context);
-        var depth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw([.. uploads.Select(upload => upload.Mesh)], buffers, _albedo.View));
+        var depth = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw([.. uploads.Select(upload => upload.Mesh)], buffers, _textures.Materials.Albedo));
         var occlusion = GtaoGraphPass.Add(scene, new GtaoDraw(depth, frameIndex));
         AddCapture(depth, _depthCapture);
         AddCapture(occlusion, _occlusionCapture);
@@ -182,8 +187,7 @@ public sealed class GtaoScene : IDisposable
         _pipelines.Dispose();
         _device.Release(_depthCapture.Handle);
         _device.Release(_occlusionCapture.Handle);
-        _device.Release(_albedo.View);
-        _device.Release(_albedo.Texture);
+        _textures.Release();
         foreach (var mesh in _created)
         {
             _device.Release(mesh.VertexView);
@@ -234,7 +238,7 @@ public sealed class GtaoScene : IDisposable
         var first = (uint)(vertices.Count / VertexFloats);
         foreach (var corner in corners)
         {
-            vertices.AddRange([corner.X, corner.Y, corner.Z, 0.0f, 0.0f, normal.X, normal.Y, normal.Z]);
+            vertices.AddRange([corner.X, corner.Y, corner.Z, OpaqueU, 0.0f, normal.X, normal.Y, normal.Z]);
         }
 
         indices.AddRange([first, first + 1, first + 2, first, first + 2, first + 3]);

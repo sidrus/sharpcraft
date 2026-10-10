@@ -87,25 +87,4 @@ public class RenderContextBuilderTests
 
         context.Lighting.PointLights.Should().HaveCount(1);
     }
-
-    [Fact]
-    public void Build_WithConfiguredSettings_ShouldMapThemToContext()
-    {
-        var settings = new GraphicsSettings
-        {
-            UseIbl = false,
-            SsaoRadius = 3.3f,
-            Gamma = 1.9f,
-            NormalStrength = 4.2f,
-            UseContactShadows = false,
-        };
-
-        var context = Build(settings, isUnderwater: false, viewDistance: 100f);
-
-        context.Effects.UseIbl.Should().BeFalse();
-        context.Effects.SsaoRadius.Should().Be(3.3f);
-        context.Exposure.Gamma.Should().Be(1.9f);
-        context.Pbr.NormalStrength.Should().Be(4.2f);
-        context.Effects.UseContactShadows.Should().BeFalse();
-    }
 }

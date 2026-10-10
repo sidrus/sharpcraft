@@ -47,20 +47,14 @@ public interface IGraphicsSettings
         get; set;
     }
 
-    bool UseMetallicMap
-    {
-        get; set;
-    }
-    float MetallicStrength
+    /// <summary>Whether terrain reads roughness, F0, metalness, and emission from the LabPBR specular map.</summary>
+    bool UseSpecularMap
     {
         get; set;
     }
 
-    bool UseRoughnessMap
-    {
-        get; set;
-    }
-    float RoughnessStrength
+    /// <summary>Whether terrain traces parallax occlusion from the LabPBR height in the normal map.</summary>
+    bool UseParallax
     {
         get; set;
     }

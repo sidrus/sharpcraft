@@ -27,6 +27,7 @@ void CSMain()
         n,
         v,
         Constants.Albedo,
+        lerp(float3(0.04, 0.04, 0.04), Constants.Albedo, Constants.Metallic),
         Constants.Metallic,
         Constants.Roughness,
         1.0,

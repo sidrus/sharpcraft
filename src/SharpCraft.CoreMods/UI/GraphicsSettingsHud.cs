@@ -29,10 +29,8 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             var normalStrength = settings.NormalStrength;
             var useAoMap = settings.UseAoMap;
             var aoMapStrength = settings.AoMapStrength;
-            var useMetallicMap = settings.UseMetallicMap;
-            var metallicStrength = settings.MetallicStrength;
-            var useRoughnessMap = settings.UseRoughnessMap;
-            var roughnessStrength = settings.RoughnessStrength;
+            var useSpecularMap = settings.UseSpecularMap;
+            var useParallax = settings.UseParallax;
             var useIbl = settings.UseIbl;
             var useSsao = settings.UseSsao;
             var ssaoRadius = settings.SsaoRadius;
@@ -55,10 +53,8 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
                 gui.SliderFloat("Normal Strength", ref normalStrength, 0.0f, 10.0f);
                 gui.Checkbox("Enable Ambient Occlusion", ref useAoMap);
                 gui.SliderFloat("Ambient Occlusion Strength", ref aoMapStrength, 0.0f, 10.0f);
-                gui.Checkbox("Enable Metallic Mapping", ref useMetallicMap);
-                gui.SliderFloat("Metallic Strength", ref metallicStrength, 0.0f, 10.0f);
-                gui.Checkbox("Enable Roughness Mapping", ref useRoughnessMap);
-                gui.SliderFloat("Roughness Strength", ref roughnessStrength, 0.0f, 10.0f);
+                gui.Checkbox("Enable Specular Mapping", ref useSpecularMap);
+                gui.Checkbox("Enable Parallax Occlusion", ref useParallax);
                 gui.Checkbox("Enable IBL (Sky Lighting)", ref useIbl);
                 gui.Checkbox("Enable SSAO (Ambient Occlusion)", ref useSsao);
                 gui.SliderFloat("SSAO Radius", ref ssaoRadius, 0.2f, 4.0f);
@@ -88,10 +84,8 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             settings.NormalStrength = normalStrength;
             settings.UseAoMap = useAoMap;
             settings.AoMapStrength = aoMapStrength;
-            settings.UseMetallicMap = useMetallicMap;
-            settings.MetallicStrength = metallicStrength;
-            settings.UseRoughnessMap = useRoughnessMap;
-            settings.RoughnessStrength = roughnessStrength;
+            settings.UseSpecularMap = useSpecularMap;
+            settings.UseParallax = useParallax;
             settings.UseIbl = useIbl;
             settings.UseSsao = useSsao;
             settings.SsaoRadius = ssaoRadius;

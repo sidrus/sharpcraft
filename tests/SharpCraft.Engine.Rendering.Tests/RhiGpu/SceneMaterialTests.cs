@@ -1,0 +1,176 @@
+using System.Globalization;
+using System.Numerics;
+using AwesomeAssertions;
+using Bogus;
+using SharpCraft.Engine.Rendering.Gpu;
+using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rendering.Textures;
+using SharpCraft.Engine.Rhi;
+using SharpCraft.Rendering.TestSupport;
+using SharpCraft.Sdk.Resources;
+using Xunit.Abstractions;
+
+namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
+
+[Collection(RenderingGpuCollection.Name)]
+[Trait("Category", "Gpu")]
+public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper output)
+{
+    private const int MaterialSize = 16;
+    private const int CheckerCell = 4;
+    private const int BlockY = 1;
+    private const int BlockZ = -6;
+    private const int WallFirstX = 6;
+    private const int WallLastX = 10;
+    private const float NightElevationDegrees = -60.0f;
+    private const float BlockEmissionLuminance = 1000.0f;
+    private const float EmissionTolerance = 0.05f;
+    private const float FaceRadiusPixels = 1.5f;
+    private const float MinRelativeParallaxChange = 0.1f;
+    private const float SceneColorTolerance = 1e-3f;
+    private const byte FullEmission = 254;
+    private const byte NoEmission = 255;
+    private const byte DeepestHeight = 1;
+    private const byte SurfaceHeight = 255;
+
+    private static readonly ResourceLocation _emissive = new("test", "emissive");
+    private static readonly ResourceLocation _unlit = new("test", "unlit");
+    private static readonly ResourceLocation _recessed = new("test", "recessed");
+    private static readonly ResourceLocation _flat = new("test", "flat");
+
+    private readonly Faker _faker = new();
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void AddPasses_WhenABlockEmitsFully_ShouldRaiseItsFaceByTheBlockEmissionLuminance(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var scene = new SyntheticScene(
+            device,
+            [new(_emissive, CreateWhiteMaterial(FullEmission)), new(_unlit, CreateWhiteMaterial(NoEmission))]);
+        scene.MakeFramesRepeatable();
+        scene.SunElevationDegrees = NightElevationDegrees;
+
+        var emitting = CaptureBlock(scene, _emissive);
+        var unlit = CaptureBlock(scene, _unlit);
+
+        var face = SelectTexels(SyntheticScene.ProjectToPixel(new Vector3(WallFirstX + 0.5f, BlockY + 0.5f, BlockZ)));
+        var raise = CalculateMeanChannel(emitting, face) - CalculateMeanChannel(unlit, face);
+        var expected = BlockEmissionLuminance * DaylightModel.PreExposure(float.DegreesToRadians(NightElevationDegrees));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Emission raises the face by {raise:G6}, expected {expected:G6}."));
+        raise.Should().BeApproximately(expected, expected * EmissionTolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void AddPasses_WhenHalfTheMaterialIsRecessed_ShouldShiftTheFaceWithParallax(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var scene = new SyntheticScene(device, [new(_recessed, CreateCheckerMaterial(DeepestHeight))]);
+        BuildWall(scene, _recessed);
+
+        var (without, with) = CaptureWithAndWithoutParallax(scene);
+
+        var faces = SelectWallTexels();
+        var meanDifference = faces.Average(index => CalculateMeanAbsoluteChannel(with[index] - without[index]));
+        var relativeDifference = meanDifference / CalculateMeanChannel(without, faces);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Parallax changes the wall by {relativeDifference:P1} of its mean radiance."));
+        relativeDifference.Should().BeGreaterThan(MinRelativeParallaxChange);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void AddPasses_WhenTheMaterialIsAtTheSurfaceEverywhere_ShouldDisplayTheSameWithAndWithoutParallax(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var scene = new SyntheticScene(device, [new(_flat, CreateCheckerMaterial(SurfaceHeight))]);
+        BuildWall(scene, _flat);
+
+        var (without, with) = CaptureWithAndWithoutParallax(scene);
+
+        with.ShouldBeApproximately(without, SceneColorTolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    private static Vector4[] CaptureBlock(SyntheticScene scene, ResourceLocation block)
+    {
+        scene.World.SetBlock(WallFirstX, BlockY, BlockZ, block);
+        scene.World.GetOrCreateChunk(new(0, -1)).MarkDirty();
+        scene.RenderUntilMeshed();
+        return scene.CaptureFrame().SceneColor;
+    }
+
+    private static void BuildWall(SyntheticScene scene, ResourceLocation block)
+    {
+        scene.MakeFramesRepeatable();
+        for (var x = WallFirstX; x <= WallLastX; x++)
+        {
+            scene.World.SetBlock(x, BlockY, BlockZ, block);
+        }
+
+        scene.World.GetOrCreateChunk(new(0, -1)).MarkDirty();
+        scene.RenderUntilMeshed();
+    }
+
+    private static (Vector4[] Without, Vector4[] With) CaptureWithAndWithoutParallax(SyntheticScene scene)
+    {
+        scene.Settings.UseParallax = false;
+        var without = scene.CaptureFrame().SceneColor;
+        scene.Settings.UseParallax = true;
+        return (without, scene.CaptureFrame().SceneColor);
+    }
+
+    private BlockMaterialImages CreateCheckerMaterial(byte deepHeight)
+    {
+        var dark = CreateColor(0, 60);
+        var bright = CreateColor(190, 255);
+        var albedo = new byte[MaterialSize * MaterialSize * 4];
+        var normal = new byte[MaterialSize * MaterialSize * 4];
+        for (var y = 0; y < MaterialSize; y++)
+        {
+            for (var x = 0; x < MaterialSize; x++)
+            {
+                var texel = ((y * MaterialSize) + x) * 4;
+                var color = ((x / CheckerCell) + (y / CheckerCell)) % 2 == 0 ? dark : bright;
+                color.CopyTo(albedo, texel);
+                byte[] height = [128, 128, 255, x < MaterialSize / 2 ? deepHeight : SurfaceHeight];
+                height.CopyTo(normal, texel);
+            }
+        }
+
+        return BlockMaterialImages.Create(new RgbaImage(MaterialSize, MaterialSize, albedo), new RgbaImage(MaterialSize, MaterialSize, normal), null);
+    }
+
+    private byte[] CreateColor(byte minimum, byte maximum) =>
+        [_faker.Random.Byte(minimum, maximum), _faker.Random.Byte(minimum, maximum), _faker.Random.Byte(minimum, maximum), 255];
+
+    private static BlockMaterialImages CreateWhiteMaterial(byte emission)
+    {
+        var texels = MaterialSize * MaterialSize;
+        byte[] white = [.. Enumerable.Repeat<byte>(255, texels * 4)];
+        byte[] specular = [.. Enumerable.Range(0, texels).SelectMany(_ => new byte[] { 77, 10, 0, emission })];
+        return BlockMaterialImages.Create(
+            new RgbaImage(MaterialSize, MaterialSize, white),
+            null,
+            new RgbaImage(MaterialSize, MaterialSize, specular));
+    }
+
+    private static List<int> SelectWallTexels() =>
+        [.. Enumerable.Range(WallFirstX, WallLastX - WallFirstX + 1)
+            .SelectMany(x => SelectTexels(SyntheticScene.ProjectToPixel(new Vector3(x + 0.5f, BlockY + 0.5f, BlockZ))))
+            .Distinct()];
+
+    private static List<int> SelectTexels(Vector2 center) =>
+        [.. Enumerable.Range(0, SyntheticScene.Width * SyntheticScene.Height)
+            .Where(index => Vector2.Distance(new Vector2((index % SyntheticScene.Width) + 0.5f, (index / SyntheticScene.Width) + 0.5f), center) <= FaceRadiusPixels)];
+
+    private static float CalculateMeanChannel(IReadOnlyList<Vector4> texels, IReadOnlyList<int> indices) =>
+        indices.Average(index => CalculateMeanAbsoluteChannel(texels[index]));
+
+    private static float CalculateMeanAbsoluteChannel(Vector4 texel) => (MathF.Abs(texel.X) + MathF.Abs(texel.Y) + MathF.Abs(texel.Z)) / 3.0f;
+}

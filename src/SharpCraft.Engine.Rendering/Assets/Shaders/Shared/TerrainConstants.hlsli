@@ -6,13 +6,10 @@ struct TerrainConstants
     uint VertexBufferIndex;
     uint AlbedoIndex;
     uint NormalIndex;
-    uint AmbientOcclusionIndex;
-    uint MetallicIndex;
-    uint RoughnessIndex;
+    uint SpecularIndex;
     uint MaterialFlags;
     float NormalStrength;
     float AmbientOcclusionStrength;
-    float MetallicStrength;
-    float RoughnessStrength;
+    float ParallaxDepth;
     uint ScreenOcclusionIndex;
 };
