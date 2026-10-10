@@ -18,10 +18,7 @@
 
     <ItemGroup>
         <PackageReference Include="ImGui.NET" />
-        <PackageReference Include="Silk.NET.OpenGL" />
-        <PackageReference Include="Silk.NET.Maths" />
         <PackageReference Include="Microsoft.Extensions.Logging" />
-        <PackageReference Include="StbImageSharp" />
     </ItemGroup>
 
     <ItemGroup Label="Shaders">
