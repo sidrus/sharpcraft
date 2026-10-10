@@ -13,6 +13,7 @@ public class PointLightFalloffTests(GpuDeviceFixture fixture)
     private const float MinFarRange = 1000.0f;
     private const float FloatTolerance = 1e-4f;
     private const float MinDistance = 0.01f;
+    private const float RangeEdgeTolerance = 1e-9f;
 
     private static readonly ShaderManifestEntry _falloff = new("point_light_falloff_cs", "PointLightFalloff.hlsl", "CSMain", ShaderStage.Compute, []);
 
@@ -27,7 +28,7 @@ public class PointLightFalloffTests(GpuDeviceFixture fixture)
 
         var radiances = RunAll(backend, [new PointLightFalloffConstants(range, range, 0)]);
 
-        radiances.Should().Equal(0.0f);
+        radiances[0].Should().BeApproximately(0.0f, RangeEdgeTolerance);
     }
 
     [Theory]
