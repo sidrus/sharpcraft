@@ -1,10 +1,48 @@
-﻿# Adding a Custom Block to SharpCraft
+# Adding a Custom Block to SharpCraft
 
 This guide explains how to add a new block to the game using the SharpCraft SDK. We will use a "Smooth Stone" block as an example.
 
 ## Prerequisites
-- **Namespacing**: All block IDs must follow the `namespace:block_id` pattern (e.g., `mymod:smooth_stone`).
-- **Assets**: Texture paths are relative to the mod's `assets/` directory.
+- **Namespacing**: Block and material IDs follow the `namespace:id` pattern (e.g., `mymod:smooth_stone`) and are `ResourceLocation` values.
+- **Assets**: A mod resolves its files from `BaseDirectory`, the mod's own directory, which the loader sets before `OnEnable`.
+
+---
+
+## Block Materials
+
+A block's look comes from a `BlockMaterial`, a LabPBR 1.3 texture set registered in `ISharpCraftSdk.Materials`. LabPBR is the format Minecraft resource packs ship, so a pack's textures work unconverted.
+
+```csharp
+public sealed record BlockMaterial(string AlbedoPath, string? NormalPath = null, string? SpecularPath = null);
+```
+
+Every file in a set is a square power-of-two PNG, and all files in one set share one size. Paths are absolute, so build them from `BaseDirectory`. A set named `smooth_stone` uses these files:
+
+| File | Content |
+| :--- | :--- |
+| `smooth_stone.png` | Albedo in sRGB, with alpha. |
+| `smooth_stone_n.png` | LabPBR normal map, described below. |
+| `smooth_stone_s.png` | LabPBR specular map, described below. |
+
+The `_n` channels:
+
+| Channel | Meaning |
+| :--- | :--- |
+| R | Normal X, 0 is left and 255 is right. |
+| G | Normal Y in DirectX convention, 0 is up and 255 is down. |
+| B | Ambient occlusion, linear, 255 is unoccluded. |
+| A | Height, linear, 255 is the surface and 0 is 25% depth. Use 1 as the minimum. |
+
+The `_s` channels:
+
+| Channel | Meaning |
+| :--- | :--- |
+| R | Perceptual smoothness, 1 minus perceptual roughness. |
+| G | F0 as value/255 for 0 to 229 (10 is about 0.04 for dielectrics); 255 means a metal that takes its F0 from the albedo. |
+| B | Porosity and subsurface scattering. |
+| A | Emission, 0 to 254 linear up to 100%; 255 means no emission. |
+
+The core mod ships its sets under `Assets/Textures/Blocks/` and registers them in `RegisterMaterials`, before it registers its blocks.
 
 ---
 
@@ -12,53 +50,49 @@ This guide explains how to add a new block to the game using the SharpCraft SDK.
 Tier 1 mods are best for complex logic and high-performance features.
 
 ### 1. Implement `IMod`
-Create a class that implements the `IMod` interface. The SDK instance will be provided by the engine (typically via constructor injection).
+Create a class that implements the `IMod` interface. The engine injects the SDK through the constructor.
 
 ```csharp
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Lifecycle;
+using SharpCraft.Sdk.Resources;
 
 namespace MyStoneMod;
 
-public class StoneMod : IMod
+public sealed class StoneMod(ISharpCraftSdk sdk) : IMod
 {
-    private readonly ISharpCraftSdk _sdk;
-
-    // The SDK entry point is injected by the engine loader
-    public StoneMod(ISharpCraftSdk sdk)
-    {
-        _sdk = sdk;
-    }
-
-    public ModManifest Manifest => new ModManifest(
+    public ModManifest Manifest => new(
         Id: "my_stone_mod",
         Name: "Stone Expansion",
         Author: "Developer",
         Version: "1.0.0",
-        Dependencies: Array.Empty<string>(),
-        Capabilities: Array.Empty<string>()
-    );
+        Dependencies: [],
+        Capabilities: ["blocks"],
+        Entrypoints: ["MyStoneMod.dll"]);
+
+    public string BaseDirectory { get; set; } = string.Empty;
 
     public void OnEnable()
     {
-        // Define the block properties
-        var smoothStone = new BlockDefinition(
-            Id: "my_stone_mod:smooth_stone",
-            Name: "Smooth Stone",
-            IsSolid: true,
-            Friction: 0.6f,
-            TextureTop: "textures/blocks/smooth_stone_top.png",
-            TextureSides: "textures/blocks/smooth_stone_side.png"
-        );
+        var textures = Path.Combine(BaseDirectory, "Assets", "Textures", "Blocks");
+        var material = new ResourceLocation("my_stone_mod", "smooth_stone");
+        sdk.Materials.Register(material, new BlockMaterial(
+            Path.Combine(textures, "smooth_stone.png"),
+            Path.Combine(textures, "smooth_stone_n.png"),
+            Path.Combine(textures, "smooth_stone_s.png")));
 
-        // Register the block in the global registry
-        _sdk.Blocks.Register(smoothStone.Id, smoothStone);
+        var smoothStone = new BlockDefinition(
+            Id: new ResourceLocation("my_stone_mod", "smooth_stone"),
+            Name: "Smooth Stone",
+            Friction: 0.6f,
+            MaterialSides: material);
+
+        sdk.Blocks.Register(smoothStone.Id, smoothStone);
     }
 
     public void OnDisable()
     {
-        // Optional: Cleanup logic when mod is disabled
     }
 }
 ```
@@ -66,7 +100,7 @@ public class StoneMod : IMod
 ---
 
 ## Tier 2: Scripted Mod (.csx)
-Tier 2 mods are lightweight scripts that are perfect for quick content additions.
+Tier 2 mods are lightweight scripts for quick content additions.
 
 ### 1. Create `mod.json`
 Every mod needs a manifest file in its root directory.
@@ -86,34 +120,35 @@ The script has direct access to the `Sdk` global object.
 
 ```csharp
 using SharpCraft.Sdk.Blocks;
+using SharpCraft.Sdk.Resources;
 
-// Define the block
 var scriptedStone = new BlockDefinition(
-    Id: "script_stone_mod:magic_stone",
+    Id: new ResourceLocation("script_stone_mod", "magic_stone"),
     Name: "Magic Stone",
-    IsSolid: true,
     Friction: 0.8f
 );
 
-// Register via the global Sdk object
 Sdk.Blocks.Register(scriptedStone.Id, scriptedStone);
-
-Console.WriteLine("Magic Stone has been registered!");
 ```
 
 ---
 
-## Common Block Properties
+## Block Properties
 
-The `BlockDefinition` record supports several properties:
+The `BlockDefinition` record supports these properties:
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `Id` | `string` | *Required* | Unique ID in `namespace:id` format. |
+| `Id` | `ResourceLocation` | *Required* | Unique ID in `namespace:id` format. |
 | `Name` | `string` | *Required* | Display name in the UI. |
-| `IsSolid` | `bool` | `true` | Whether the block has collision. |
-| `IsTransparent` | `bool` | `false` | Whether light passes through and adjacent faces are rendered. |
-| `Friction` | `float` | `0.5f` | Movement friction on top of the block. |
-| `TextureTop` | `string?` | `null` | Asset path for the top face. |
-| `TextureBottom` | `string?` | `null` | Asset path for the bottom face. |
-| `TextureSides` | `string?` | `null` | Asset path for all side faces. |
+| `Flags` | `BlockFlags` | `Solid` | `Solid` collides, `Transparent` renders the faces behind it, `Fluid` is swum through. |
+| `Friction` | `float` | `0.8f` | Movement friction on top of the block. |
+| `Fluid` | `FluidProperties?` | `null` | Swimming behavior for fluid blocks. |
+| `TextureTop` | `ResourceLocation?` | `null` | Atlas texture in `ISharpCraftSdk.Assets` for the top face. Falls back to `TextureSides`. |
+| `TextureBottom` | `ResourceLocation?` | `null` | Atlas texture for the bottom face. Falls back to `TextureSides`. |
+| `TextureSides` | `ResourceLocation?` | `null` | Atlas texture for the four side faces. |
+| `MaterialTop` | `ResourceLocation?` | `null` | Material in `ISharpCraftSdk.Materials` for the top face. Falls back to `MaterialSides`. |
+| `MaterialBottom` | `ResourceLocation?` | `null` | Material for the bottom face. Falls back to `MaterialSides`. |
+| `MaterialSides` | `ResourceLocation?` | `null` | Material for the four side faces. |
+
+The renderer draws block faces from the `Texture*` atlas entries, and the `Material*` properties name the LabPBR sets that replace them. A block with only `Material*` values, such as the core mod's `sharpcraft:glowstone`, draws untextured until the renderer reads materials.
