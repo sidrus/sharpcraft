@@ -98,6 +98,7 @@ public class PipelineLibraryTests(GpuDeviceFixture fixture)
         commands.Barrier([], [], [target.TransitionTo(TextureState.RenderTarget)]);
         commands.BeginRendering(new RenderingDesc([new ColorAttachment(target.Handle, LoadOp.Clear, StoreOp.Store, Vector4.Zero)], new Rectangle(0, 0, width, height)));
         commands.SetPipeline(pipeline);
+        commands.PushConstants(Vector4.One);
         commands.Draw(3, 1, 0, 0);
         commands.EndRendering();
         device.EndFrame(commands);

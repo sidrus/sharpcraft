@@ -1,4 +1,14 @@
-float4 PSMain() : SV_Target
+#include "Common/Bindless.hlsli"
+#include "Common/Fullscreen.hlsli"
+
+struct DefinedColorConstants
 {
-    return FILL_COLOR;
+    float4 Scale;
+};
+
+PASS_CONSTANTS(DefinedColorConstants, Constants);
+
+float4 PSMain(FullscreenVaryings input) : SV_Target
+{
+    return FILL_COLOR * Constants.Scale;
 }
