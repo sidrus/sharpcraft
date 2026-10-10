@@ -1,1 +1,0 @@
-#include "Passes/StaticMesh.hlsl"

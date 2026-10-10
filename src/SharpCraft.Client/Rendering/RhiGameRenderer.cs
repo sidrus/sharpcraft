@@ -88,7 +88,8 @@ public sealed class RhiGameRenderer(GameSession session, IGpuDevice device) : IG
         {
             UploadContent(commands, packed, setup.Hotbar);
             var (torchWidth, torchHeight, torchPixels) = TorchModel.BuildTexture();
-            var torch = GpuStaticMesh.Upload(commands, device, TorchModel.BuildMesh(), new RgbaImage(torchWidth, torchHeight, torchPixels), "Torch vertices");
+            var torchMesh = new StaticMeshData("Torch vertices", TorchModel.BuildMesh(), new RgbaImage(torchWidth, torchHeight, torchPixels));
+            var torch = new StaticMeshUploader(device).Upload(commands, torchMesh);
             _torch = torch;
             _staticMeshes = [torch];
         });

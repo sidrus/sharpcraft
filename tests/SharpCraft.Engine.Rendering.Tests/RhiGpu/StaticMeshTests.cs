@@ -25,8 +25,14 @@ public class StaticMeshTests
     private const int ConstantBufferAlignment = 256;
     private const float NearPlane = 0.1f;
 
-    private static readonly ShaderManifestEntry _vertexShader = new("static_mesh_probe_vs", "StaticMeshProbe.hlsl", "VSMain", ShaderStage.Vertex, []);
-    private static readonly ShaderManifestEntry _pixelShader = new("static_mesh_probe_ps", "StaticMeshProbe.hlsl", "PSMain", ShaderStage.Pixel, []);
+    private static readonly string _shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
+    private static readonly GraphicsPipelineKey _pipeline = new(
+        "static_mesh_vs",
+        "static_mesh_ps",
+        Format.Rgba16Float,
+        CullMode.None,
+        BlendMode.Opaque,
+        new DepthTest(Format.D32Float, DepthCompare.Greater, true));
     private static readonly Vector3 _quadNormal = -Vector3.UnitZ;
     private static readonly Vector3 _firstOffset = new(-0.7f, 0f, 3f);
     private static readonly Vector3 _secondOffset = new(0.7f, 0f, 3f);
@@ -69,7 +75,7 @@ public class StaticMeshTests
 
         var texels = Render(backend, [placement]);
 
-        ShouldMatch(texels[PixelOf(placement, _handleUv)], Shade(_handleColor, 0f));
+        ShouldMatch(texels[ProjectToPixel(placement, _handleUv)], Shade(_handleColor, 0f));
         _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -82,7 +88,7 @@ public class StaticMeshTests
 
         var texels = Render(backend, [placement]);
 
-        ShouldMatch(texels[PixelOf(placement, _glowUv)], Shade(_glowColor, 1f));
+        ShouldMatch(texels[ProjectToPixel(placement, _glowUv)], Shade(_glowColor, 1f));
         _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -95,7 +101,7 @@ public class StaticMeshTests
 
         var texels = Render(backend, [placement]);
 
-        new[] { texels[PixelOf(placement, _transparentUv)] }.ShouldBeApproximately([_clearColor], ClearTolerance);
+        new[] { texels[ProjectToPixel(placement, _transparentUv)] }.ShouldBeApproximately([_clearColor], ClearTolerance);
         _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -109,8 +115,8 @@ public class StaticMeshTests
 
         var texels = Render(backend, [first, second]);
 
-        ShouldMatch(texels[PixelOf(first, _handleUv)], Shade(_handleColor, 0f));
-        ShouldMatch(texels[PixelOf(second, _handleUv)], Shade(_handleColor, 0f));
+        ShouldMatch(texels[ProjectToPixel(first, _handleUv)], Shade(_handleColor, 0f));
+        ShouldMatch(texels[ProjectToPixel(second, _handleUv)], Shade(_handleColor, 0f));
         _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -183,7 +189,7 @@ public class StaticMeshTests
         return new Vector4(lit + (albedo * 4f * glow), 1f);
     }
 
-    private int PixelOf(Vector3 placement, Vector2 uv)
+    private int ProjectToPixel(Vector3 placement, Vector2 uv)
     {
         var world = placement + new Vector3(((uv.X * 2f) - 1f) * HalfExtent, ((uv.Y * 2f) - 1f) * HalfExtent, 0f);
         var clip = Vector4.Transform(new Vector4(world, 1f), ViewProjection);
@@ -198,19 +204,11 @@ public class StaticMeshTests
         var probe = new GpuProbe(device);
         var color = probe.CreateTexture(new TextureDesc(TargetSize, TargetSize, 1, Format.Rgba16Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
         var depth = probe.CreateTexture(new TextureDesc(TargetSize, TargetSize, 1, Format.D32Float, TextureUsage.DepthStencil));
-        var pipeline = device.CreateGraphicsPipeline(
-            new GraphicsPipelineDesc(
-                probe.CompileShader(_vertexShader),
-                probe.CompileShader(_pixelShader),
-                [Format.Rgba16Float],
-                CullMode.None,
-                BlendMode.Opaque,
-                new DepthTest(Format.D32Float, DepthCompare.Greater, true)),
-            "Static mesh probe");
+        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
         var area = new Rectangle(0, 0, TargetSize, TargetSize);
 
         var commands = device.BeginFrame();
-        var mesh = GpuStaticMesh.Upload(commands, device, CreateQuad(), CreateTexture(), "Static mesh probe");
+        var mesh = new StaticMeshUploader(device).Upload(commands, new StaticMeshData("Static mesh probe", CreateQuad(), CreateTexture()));
         foreach (var placement in placements)
         {
             mesh.Place(placement);
@@ -223,7 +221,7 @@ public class StaticMeshTests
             [new ColorAttachment(color.Handle, LoadOp.Clear, StoreOp.Store, _clearColor)],
             area,
             new DepthAttachment(depth.Handle, LoadOp.Clear, StoreOp.Store, 0f, false)));
-        commands.SetPipeline(pipeline);
+        commands.SetPipeline(pipelines.Get(_pipeline));
         commands.SetConstantBuffer(frame);
         mesh.Record(commands);
         commands.EndRendering();
@@ -231,7 +229,6 @@ public class StaticMeshTests
 
         var texels = probe.ReadTexture(color, new TextureRegion(0, 0, 0, TargetSize, TargetSize));
         mesh.Release();
-        device.Release(pipeline);
         device.Release(color.Handle);
         device.Release(depth.Handle);
         return texels;

@@ -270,7 +270,7 @@ public class WaterPassTests
 
     private static GpuStaticMesh UploadOpaque(ICommandList commands, IGpuDevice device, OpaqueQuad quad)
     {
-        var mesh = GpuStaticMesh.Upload(commands, device, quad.Vertices, new RgbaImage(1, 1, [.. quad.Color, 255]), "Water test opaque quad");
+        var mesh = new StaticMeshUploader(device).Upload(commands, new StaticMeshData("Water test opaque quad", quad.Vertices, new RgbaImage(1, 1, [.. quad.Color, 255])));
         mesh.Place(quad.Position);
         return mesh;
     }

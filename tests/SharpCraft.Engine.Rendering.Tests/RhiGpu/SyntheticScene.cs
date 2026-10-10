@@ -168,7 +168,7 @@ public sealed class SyntheticScene : IDisposable
     public GpuStaticMesh AddStaticMesh(float[] vertices, RgbaImage texture)
     {
         var commands = _device.BeginFrame();
-        var mesh = GpuStaticMesh.Upload(commands, _device, vertices, texture, "Test static mesh");
+        var mesh = new StaticMeshUploader(_device).Upload(commands, new StaticMeshData("Test static mesh", vertices, texture));
         _device.EndFrame(commands);
         _staticMeshes.Add(mesh);
         return mesh;
