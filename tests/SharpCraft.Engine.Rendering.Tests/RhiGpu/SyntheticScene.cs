@@ -29,7 +29,8 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 /// <summary>
 /// A fixed block world of three by three chunks, with a ground layer and a few pillars under a sun at a settable elevation,
-/// rendered through <see cref="SceneRenderer"/> into an offscreen <see cref="Format.Rgba8Unorm"/> target from a fixed camera.
+/// rendered through <see cref="SceneRenderer"/> into an offscreen <see cref="Format.Rgba8Unorm"/> target from a fixed camera,
+/// or built for one of the <see cref="SyntheticPreset"/> scenes.
 /// </summary>
 public sealed class SyntheticScene : IDisposable
 {
@@ -63,6 +64,9 @@ public sealed class SyntheticScene : IDisposable
     private const byte TextureShade = 16;
     private const float InstantAdaptationSpeed = 1000.0f;
     private const float ConvergedChange = 1.0f / 255.0f;
+    private const float Noon = 12.0f;
+    private const float Dawn = 5.5f;
+    private const float Night = 22.0f;
 
     private static readonly TimeSpan _meshingTimeout = TimeSpan.FromSeconds(30);
     private static readonly ResourceLocation _ground = new("test", "ground");
@@ -70,9 +74,15 @@ public sealed class SyntheticScene : IDisposable
     private static readonly ResourceLocation _dirtTexture = new("test", "dirt");
     private static readonly ResourceLocation _stoneTexture = new("test", "stone");
     private static readonly (int X, int Z, int Height)[] _pillars = [(4, 6, 5), (12, 10, 3), (-6, 14, 7), (20, 4, 4), (2, 24, 9)];
-    private static readonly Vector3 _cameraPosition = new(8.0f, 6.0f, -14.0f);
-    private static readonly Vector3 _cameraTarget = new(8.0f, 3.5f, 0.0f);
-    private static readonly Matrix4x4 _view = Matrix4x4.CreateLookAt(_cameraPosition, _cameraTarget, Vector3.UnitY);
+    private static readonly Vector3 _defaultCameraPosition = new(8.0f, 6.0f, -14.0f);
+    private static readonly Matrix4x4 _defaultView = Matrix4x4.CreateLookAt(_defaultCameraPosition, new Vector3(8.0f, 3.5f, 0.0f), Vector3.UnitY);
+    private static readonly BlockBox _caveShell = new((2, 1, -4), (14, 6, 4));
+    private static readonly Vector3 _caveCameraPosition = new(4.0f, 3.0f, 0.5f);
+    private static readonly Vector3 _caveCameraTarget = new(13.0f, 2.0f, 0.5f);
+    private static readonly PointLightData _caveTorch = new(new Vector3(8.5f, 1.55f, 0.5f), new Vector3(1.0f, 0.55f, 0.2f), 3.0f, 1.0f, 0.18f, 0.10f);
+    private static readonly BlockBox _pool = new((-4, 1, -16), (20, 4, 12));
+    private static readonly Vector3 _underwaterCameraPosition = new(8.0f, 3.0f, -12.0f);
+    private static readonly Vector3 _underwaterCameraTarget = new(8.0f, 2.0f, 0.0f);
     private static readonly Matrix4x4 _projection = ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), (float)Width / Height, 0.1f);
     private static readonly float _sunAzimuth = float.DegreesToRadians(30.0f);
     private static readonly TextureAccess _undefined = new(BarrierSync.None, BarrierAccess.NoAccess, TextureLayout.Undefined);
@@ -95,6 +105,8 @@ public sealed class SyntheticScene : IDisposable
     private readonly HistogramExposure _exposure;
     private readonly SceneRenderer _renderer;
     private readonly List<GpuStaticMesh> _staticMeshes = [];
+    private Vector3 _cameraPosition = _defaultCameraPosition;
+    private Matrix4x4 _view = _defaultView;
 
     /// <summary>
     /// Builds the world and uploads the atlas on <paramref name="device"/>.
@@ -135,6 +147,28 @@ public sealed class SyntheticScene : IDisposable
     }
 
     /// <summary>
+    /// Builds the world for <paramref name="preset"/>, with the sun at the elevation the game's sun has at the preset's hour.
+    /// </summary>
+    public SyntheticScene(IGpuDevice device, SyntheticPreset preset)
+        : this(device)
+    {
+        SunElevationDegrees = GameSun.CalculateElevationDegrees(preset switch
+        {
+            SyntheticPreset.Dawn => Dawn,
+            SyntheticPreset.Night => Night,
+            _ => Noon
+        });
+        if (preset == SyntheticPreset.Cave)
+        {
+            BuildCave();
+        }
+        else if (preset == SyntheticPreset.Underwater)
+        {
+            FillPool();
+        }
+    }
+
+    /// <summary>
     /// The sun's elevation above the horizon in degrees that every later frame is built with, 45 by default.
     /// </summary>
     public float SunElevationDegrees { get; set; } = 45.0f;
@@ -155,6 +189,11 @@ public sealed class SyntheticScene : IDisposable
             return new Vector3(MathF.Cos(elevation) * MathF.Cos(_sunAzimuth), MathF.Sin(elevation), MathF.Cos(elevation) * MathF.Sin(_sunAzimuth));
         }
     }
+
+    /// <summary>
+    /// Whether the camera stands in a fluid block, as the game decides it, which every frame's context reports.
+    /// </summary>
+    public bool IsUnderwater => World.GetBlock((int)MathF.Floor(_cameraPosition.X), (int)MathF.Floor(_cameraPosition.Y), (int)MathF.Floor(_cameraPosition.Z)).IsFluid;
 
     /// <summary>
     /// The scene's world.
@@ -216,11 +255,12 @@ public sealed class SyntheticScene : IDisposable
     }
 
     /// <summary>
-    /// Returns the pixel position, from the top-left corner of the target, that a world position projects to.
+    /// Returns the pixel position, from the top-left corner of the target, that a world position projects to under the default
+    /// camera, which every preset but <see cref="SyntheticPreset.Cave"/> and <see cref="SyntheticPreset.Underwater"/> keeps.
     /// </summary>
     public static Vector2 ProjectToPixel(Vector3 world)
     {
-        var clip = Vector4.Transform(new Vector4(world, 1.0f), _view * _projection);
+        var clip = Vector4.Transform(new Vector4(world, 1.0f), _defaultView * _projection);
         var ndc = new Vector2(clip.X, clip.Y) / clip.W;
         return new Vector2((ndc.X + 1.0f) * 0.5f * Width, (1.0f - ndc.Y) * 0.5f * Height);
     }
@@ -390,6 +430,55 @@ public sealed class SyntheticScene : IDisposable
         return new TextureData(TextureSize, TextureSize, pixels);
     }
 
+    private static void VisitBlocks(BlockBox box, Action<int, int, int> visit)
+    {
+        for (var x = box.Min.X; x <= box.Max.X; x++)
+        {
+            for (var y = box.Min.Y; y <= box.Max.Y; y++)
+            {
+                for (var z = box.Min.Z; z <= box.Max.Z; z++)
+                {
+                    visit(x, y, z);
+                }
+            }
+        }
+    }
+
+    private void BuildCave()
+    {
+        VisitBlocks(
+            _caveShell,
+            (x, y, z) =>
+            {
+                if (x == _caveShell.Min.X || x == _caveShell.Max.X || z == _caveShell.Min.Z || z == _caveShell.Max.Z || y == _caveShell.Max.Y)
+                {
+                    World.SetBlock(x, y, z, Stone);
+                }
+            });
+        PointLights = [_caveTorch];
+        MoveCamera(_caveCameraPosition, _caveCameraTarget);
+    }
+
+    private void FillPool()
+    {
+        VisitBlocks(
+            _pool,
+            (x, y, z) =>
+            {
+                if (!World.GetBlock(x, y, z).IsSolid)
+                {
+                    World.SetBlock(x, y, z, Water);
+                }
+            });
+        MoveCamera(_underwaterCameraPosition, _underwaterCameraTarget);
+    }
+
+    private void MoveCamera(Vector3 position, Vector3 target)
+    {
+        _cameraPosition = position;
+        _view = Matrix4x4.CreateLookAt(position, target, Vector3.UnitY);
+    }
+
     private Vector4[] ReadDisplay()
     {
         _ = _target.TransitionTo(TextureState.CopySource);
@@ -410,7 +499,7 @@ public sealed class SyntheticScene : IDisposable
             screenHeight: Height,
             sun: new DirectionalLightData(-ToSun, Vector3.One, SunIlluminance),
             pointLights: PointLights,
-            isUnderwater: false,
+            isUnderwater: IsUnderwater,
             time: 0.0f,
             settings: Settings,
             atmosphereRayleigh: 1.0f,
