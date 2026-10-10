@@ -92,6 +92,12 @@ public interface IGraphicsSettings
         get; set;
     }// screen-space contact shadows
 
+    /// <summary>The fraction of the output resolution the scene renders at before temporal upsampling.</summary>
+    float RenderScale
+    {
+        get; set;
+    }
+
     float FogNearFactor
     {
         get; set;

@@ -38,6 +38,7 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             var useSkyVisibility = settings.UseSkyVisibility;
             var useSsr = settings.UseSsr;
             var useContactShadows = settings.UseContactShadows;
+            var renderScale = settings.RenderScale;
             var vSync = settings.VSync;
             var gamma = settings.Gamma;
             var exposure = settings.Exposure;
@@ -62,6 +63,7 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
                 gui.SliderFloat("SSAO Intensity", ref ssaoIntensity, 0.0f, 8.0f);
                 gui.Checkbox("Sky visibility", ref useSkyVisibility);
                 gui.Checkbox("Enable SSR (Water Reflections)", ref useSsr);
+                gui.SliderFloat("Render scale", ref renderScale, 0.5f, 1.0f);
                 gui.Checkbox("Enable Contact Shadows", ref useContactShadows);
                 gui.SliderInt("Max Point Lights", ref maxPointLights, 1, 256);
                 gui.Checkbox("VSync", ref vSync);
@@ -95,6 +97,7 @@ public sealed class GraphicsSettingsHud(IGraphicsSettings settings) : Interactiv
             settings.UseSkyVisibility = useSkyVisibility;
             settings.UseSsr = useSsr;
             settings.UseContactShadows = useContactShadows;
+            settings.RenderScale = renderScale;
             settings.VSync = vSync;
             settings.Gamma = gamma;
             settings.Exposure = exposure;
