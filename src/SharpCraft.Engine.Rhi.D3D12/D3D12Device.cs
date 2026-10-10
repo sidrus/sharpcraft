@@ -53,7 +53,8 @@ public sealed partial class D3D12Device : IGpuDevice
     private readonly BindlessIndex _uploadView;
     private readonly nint _uploadAddress;
     private readonly ID3D12InfoQueue1? _infoQueue;
-    private readonly ID3D12InfoQueue1.MessageCallback _messageCallback;
+    private GCHandle _self;
+    private uint _callbackCookie;
     private ulong _lastSignaledValue;
     private int _frameIndex;
     private bool _recording;
@@ -63,7 +64,6 @@ public sealed partial class D3D12Device : IGpuDevice
     {
         _native = native;
         _logger = logger;
-        _messageCallback = RouteValidationMessage;
         var device = native.Device;
         if (native.Options.EnableValidation)
         {
@@ -411,6 +411,7 @@ public sealed partial class D3D12Device : IGpuDevice
         _resourceHeap.Dispose();
         _fence.Dispose();
         _queue.Dispose();
+        UnregisterValidationCallback();
         _infoQueue?.Dispose();
         _native.Dispose();
     }
@@ -522,11 +523,24 @@ public sealed partial class D3D12Device : IGpuDevice
         }
 
         infoQueue.PushStorageFilter(_ignoredMessages);
-        infoQueue.RegisterMessageCallback(_messageCallback, MessageCallbackFlags.FlagNone);
+        _self = GCHandle.Alloc(this);
+        _callbackCookie = D3D12MessageCallback.Register(infoQueue, GCHandle.ToIntPtr(_self));
         return infoQueue;
     }
 
-    private void RouteValidationMessage(MessageCategory category, MessageSeverity severity, MessageId id, string description)
+    private void UnregisterValidationCallback()
+    {
+        if (_infoQueue is not null && _self.IsAllocated)
+        {
+            D3D12MessageCallback.Unregister(_infoQueue, _callbackCookie);
+            _self.Free();
+        }
+    }
+
+    /// <summary>
+    /// Logs a debug layer message at its severity and counts errors and corruption in <see cref="Diagnostics"/>.
+    /// </summary>
+    internal void RouteValidationMessage(MessageSeverity severity, MessageId id, string description)
     {
         switch (severity)
         {
