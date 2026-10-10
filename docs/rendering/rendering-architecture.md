@@ -1932,7 +1932,7 @@ The trace works in the canonical tangent frame of Common/LabPbr.hlsli, so moving
 
 **PrepareUploads.** `PrepareUploads()` runs between `BeginFrame` and `EndFrame`, because it allocates from the frame's upload slice. It calls `ChunkMeshManager.Process`, moves every completed chunk into the store's meshed queue unless the chunk is already queued, and reads each queued chunk's `OpaqueMesh` and `TransparentMesh` together under one `lock (chunk)`, so both meshes come from the same read. `ChunkUploadBudget` then picks the leading chunks whose opaque and water vertex and index bytes together fit in 32 MB, and the rest stay queued for the next frame. Budgeting per chunk rather than per mesh keeps a chunk's opaque and water meshes in the same frame, so a remesh never draws new ground under old water. For each picked chunk the store handles each kind independently. A non-empty mesh is staged in 16-byte-aligned upload allocations, gets new buffers and a view, replaces the previous mesh of that kind, and releases it. An empty mesh removes and releases that kind's entry. The returned list holds the opaque and water uploads, so the frame's upload pass copies both and the terrain pass's buffer reads move both to their read states. Release is deferred by the device's release queue, so a frame in flight keeps drawing the old buffers.
 
-**Counters.** `Meshes` holds every resident opaque `GpuChunkMesh` and `WaterMeshes` every resident water `GpuChunkMesh`. A chunk with only water appears in `WaterMeshes` alone. `PendingMeshes` is `ChunkMeshManager.ProcessingChunksCount`, which already includes the dirty chunks, plus the meshed chunks waiting for upload. A chunk that finishes meshing after a `PrepareUploads` call is counted again at the next call, because `ChunkMeshManager` does not expose its completed queue.
+**Counters.** `Meshes` holds every resident opaque `GpuChunkMesh` and `WaterMeshes` every resident water `GpuChunkMesh`. A chunk with only water appears in `WaterMeshes` alone. `MeshedChunks` lists, in order, the chunks the latest `PrepareUploads` call took into the store, whether their meshes were empty or not, and is empty before the first call and after a call that took none. `PendingMeshes` is `ChunkMeshManager.ProcessingChunksCount`, which already includes the dirty chunks, plus the meshed chunks waiting for upload. A chunk that finishes meshing after a `PrepareUploads` call is counted again at the next call, because `ChunkMeshManager` does not expose its completed queue.
 
 `Dispose` releases every buffer and view the store holds.
 
@@ -2290,11 +2290,11 @@ The origin of level L on each axis is `(floorDiv(floor(p / c), 8) * 8 - 32) * c`
 
 | Member | Behavior |
 |---|---|
-| `Enqueue(chunks)` | Starts a build for each chunk. |
-| `TakeCompleted()` | Returns the finished builds, at most one per chunk, which is the newest finished build of that chunk. |
-| `PendingCount` | The builds that are not yet taken. |
+| `Enqueue(chunks)` | Starts a `Task.Run` build for each chunk and stamps it with an increasing sequence number. |
+| `TakeCompleted()` | Returns the builds finished since the previous call, at most one per chunk, which is the newest finished build of that chunk. A build that finishes after a newer build of the same chunk is dropped, so a stale result never replaces a newer one. |
+| `PendingCount` | The builds that are not yet finished. |
 
-A build that throws is logged and dropped.
+A build that throws is logged as a warning with the chunk's coordinates and the exception, and counts as finished with no result.
 
 ### GPU buffer and upload pass
 
@@ -2351,7 +2351,7 @@ The pure tests live in `tests/SharpCraft.Engine.Rendering.Tests/SkyVisibility`, 
 | `ChunkOccupancyTests` | pure | Each mip marks a cell occupied exactly when an occluding block lies in its footprint, so air and transparent blocks leave it clear, at the documented bit index. |
 | `OccupancyClipmapLayoutTests` | pure | Each level's origin snaps to 8-cell steps around the camera, the Y origin clamps to the world, and cells map to the documented bit index. |
 | `OccupancyClipmapTests` | pure | `SetChunk`, `Retain`, and `Recenter` set and clear the right cells of every level, `Tops` follows the highest occupied cell, and `TakeDirtyLevels` returns exactly the levels that changed. |
-| `ChunkOccupancyStoreTests` | pure | `TakeCompleted` returns the newest finished build once per chunk, `PendingCount` counts the builds not yet taken, and a failed build is dropped. |
+| `ChunkOccupancyStoreTests` | pure | `TakeCompleted` returns the newest finished build once per chunk, a re-enqueued edited chunk ends on the build that holds the edit, and a failed build finishes with no result. |
 | `SkyVisibilityTraceTests` | GPU | `TraceOccupancy` returns the entry distance of the first occupied cell across levels, hits the world floor, and escapes otherwise, and `EvaluateSkyVisibility` returns 1 in the open and 0 inside a sealed box. |
 | `GpuOccupancyClipmapTests` | GPU | The staged levels, copied by the upload pass, read back from the buffer as the clipmap's words. |
 | `SceneSkyVisibilityTests` | GPU | The cave preset's chamber loses its sky ambient with sky visibility on, open ground keeps it, and a block edit changes the darkening within a few frames. |
