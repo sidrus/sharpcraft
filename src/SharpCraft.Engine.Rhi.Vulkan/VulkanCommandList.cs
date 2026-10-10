@@ -8,7 +8,8 @@ namespace SharpCraft.Engine.Rhi.Vulkan;
 /// </summary>
 /// <param name="device">The device that owns the resources the commands reference.</param>
 /// <param name="handle">The command buffer.</param>
-internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuffer handle) : ICommandList
+/// <param name="timestamps">The frame slot's timestamp queries.</param>
+internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuffer handle, VulkanFrameTimestamps timestamps) : ICommandList
 {
     private readonly VkDeviceApi _api = device.Api;
 
@@ -16,6 +17,29 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
     /// The command buffer.
     /// </summary>
     public VkCommandBuffer Handle { get; } = handle;
+
+    /// <summary>
+    /// The frame slot's timestamp queries.
+    /// </summary>
+    public VulkanFrameTimestamps Timestamps { get; } = timestamps;
+
+    /// <inheritdoc />
+    public ulong FrameNumber => Timestamps.FrameNumber;
+
+    /// <summary>
+    /// Records the reset of every timestamp query, which must precede the frame's first write.
+    /// </summary>
+    public void ResetTimestamps()
+    {
+        _api.vkCmdResetQueryPool(Handle, Timestamps.Pool, 0, TimestampQueries.Capacity);
+    }
+
+    /// <inheritdoc />
+    public void WriteTimestamp(int index)
+    {
+        Timestamps.Writes.Add(index);
+        _api.vkCmdWriteTimestamp2(Handle, VkPipelineStageFlags2.BottomOfPipe, Timestamps.Pool, (uint)index);
+    }
 
     /// <inheritdoc />
     public void Barrier(ReadOnlySpan<GlobalBarrier> global, ReadOnlySpan<BufferBarrier> buffers, ReadOnlySpan<TextureBarrier> textures)

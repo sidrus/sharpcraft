@@ -21,6 +21,7 @@ internal sealed unsafe class VulkanAdapter
 
     private readonly VkInstanceApi _api;
     private readonly HashSet<string> _extensions;
+    private readonly VkQueueFamilyProperties[] _families;
 
     /// <summary>
     /// Reads the properties and extensions of a physical device.
@@ -35,6 +36,7 @@ internal sealed unsafe class VulkanAdapter
         Properties = properties;
         Name = NullTerminatedUtf8.Decode(properties.deviceName);
         _extensions = ReadExtensions(api, handle);
+        _families = ReadQueueFamilies(api, handle);
     }
 
     /// <summary>
@@ -100,9 +102,14 @@ internal sealed unsafe class VulkanAdapter
             missing.Add(SwapchainExtension);
         }
 
-        if (FindQueueFamily(surface) is null)
+        var family = FindQueueFamily(surface);
+        if (family is null)
         {
             missing.Add(surface.IsNotNull ? "graphics and compute queue that can present" : "graphics and compute queue");
+        }
+        else if (GetTimestampValidBits(family.Value) == 0)
+        {
+            missing.Add("timestampValidBits");
         }
 
         return missing;
@@ -114,17 +121,9 @@ internal sealed unsafe class VulkanAdapter
     /// <param name="surface">The presentation surface, or a null handle for a headless device.</param>
     public uint? FindQueueFamily(VkSurfaceKHR surface)
     {
-        uint count = 0;
-        _api.vkGetPhysicalDeviceQueueFamilyProperties(Handle, &count, null);
-        var families = new VkQueueFamilyProperties[count];
-        fixed (VkQueueFamilyProperties* familiesPointer = families)
+        for (uint index = 0; index < _families.Length; index++)
         {
-            _api.vkGetPhysicalDeviceQueueFamilyProperties(Handle, &count, familiesPointer);
-        }
-
-        for (uint index = 0; index < count; index++)
-        {
-            if ((families[index].queueFlags & RequiredQueueFlags) == RequiredQueueFlags && CanPresent(index, surface))
+            if ((_families[index].queueFlags & RequiredQueueFlags) == RequiredQueueFlags && CanPresent(index, surface))
             {
                 return index;
             }
@@ -132,6 +131,12 @@ internal sealed unsafe class VulkanAdapter
 
         return null;
     }
+
+    /// <summary>
+    /// Returns how many low bits of a timestamp the queue family writes, 0 when it does not support timestamps.
+    /// </summary>
+    /// <param name="family">The queue family index.</param>
+    public int GetTimestampValidBits(uint family) => (int)_families[family].timestampValidBits;
 
     private bool CanPresent(uint family, VkSurfaceKHR surface)
     {
@@ -142,6 +147,19 @@ internal sealed unsafe class VulkanAdapter
 
         _api.vkGetPhysicalDeviceSurfaceSupportKHR(Handle, family, surface, out VkBool32 supported).Check();
         return supported;
+    }
+
+    private static VkQueueFamilyProperties[] ReadQueueFamilies(VkInstanceApi api, VkPhysicalDevice handle)
+    {
+        uint count = 0;
+        api.vkGetPhysicalDeviceQueueFamilyProperties(handle, &count, null);
+        var families = new VkQueueFamilyProperties[count];
+        fixed (VkQueueFamilyProperties* familiesPointer = families)
+        {
+            api.vkGetPhysicalDeviceQueueFamilyProperties(handle, &count, familiesPointer);
+        }
+
+        return families;
     }
 
     private static HashSet<string> ReadExtensions(VkInstanceApi api, VkPhysicalDevice handle)

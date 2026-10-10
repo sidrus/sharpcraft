@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using SharpGen.Runtime;
 using Vortice.Direct3D12;
@@ -21,6 +22,7 @@ public sealed partial class D3D12Device : IGpuDevice
     private const long UploadSliceSize = 64L * 1024 * 1024;
     private const int MaxAnisotropy = 16;
     private const double NanosecondsPerSecond = 1_000_000_000d;
+    private const int TimestampValidBits = 64;
 
     private static readonly BlendDescription _alphaBlend = new(Blend.SourceAlpha, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha);
     private static readonly RasterizerDescription _cullBack = RasterizerDescription.CullNone with { CullMode = NativeCullMode.Back };
@@ -35,6 +37,7 @@ public sealed partial class D3D12Device : IGpuDevice
     private readonly ID3D12Fence _fence;
     private readonly ID3D12CommandAllocator[] _allocators = new ID3D12CommandAllocator[FramesInFlight];
     private readonly ulong[] _frameFenceValues = new ulong[FramesInFlight];
+    private readonly D3D12FrameTimestamps[] _timestamps = new D3D12FrameTimestamps[FramesInFlight];
     private readonly D3D12CommandList _commands;
     private readonly ID3D12RootSignature _rootSignature;
     private readonly D3D12DescriptorHeap _resourceHeap;
@@ -93,6 +96,10 @@ public sealed partial class D3D12Device : IGpuDevice
         _uploadBuffer = CreateBuffer(new BufferDesc(ringSize, 0, BufferUsage.ShaderResource | BufferUsage.Index, MemoryKind.Upload), "Upload ring");
         _uploadView = CreateShaderResourceView(_uploadBuffer, new BufferViewDesc(BufferViewKind.Raw, 0, ringSize));
         _uploadAddress = _resources.Get(_uploadBuffer).MappedAddress;
+        for (var i = 0; i < FramesInFlight; i++)
+        {
+            _timestamps[i] = CreateFrameTimestamps(i);
+        }
 
         _queue.GetTimestampFrequency(out var timestampFrequency).CheckError();
         var adapter = native.Adapter.Description1;
@@ -108,6 +115,9 @@ public sealed partial class D3D12Device : IGpuDevice
 
     /// <inheritdoc />
     public GpuDiagnostics Diagnostics { get; } = new();
+
+    /// <inheritdoc />
+    public GpuTimestamps CompletedTimestamps { get; private set; } = new(0, new ulong[TimestampQueries.Capacity]);
 
     /// <summary>
     /// The DXGI factory that creates swapchains.
@@ -313,8 +323,11 @@ public sealed partial class D3D12Device : IGpuDevice
         }
 
         _uploadRing.BeginFrame(PendingFenceValue, completed);
+        var timestamps = _timestamps[slot];
+        PublishTimestamps(timestamps);
+        timestamps.FrameNumber = PendingFenceValue;
         _allocators[slot].Reset();
-        _commands.Reset(_allocators[slot]);
+        _commands.Reset(_allocators[slot], timestamps);
         _commands.Native.SetDescriptorHeaps([_resourceHeap.Heap, _samplerHeap]);
         _commands.Native.SetGraphicsRootSignature(_rootSignature);
         _commands.Native.SetComputeRootSignature(_rootSignature);
@@ -331,6 +344,7 @@ public sealed partial class D3D12Device : IGpuDevice
         }
 
         _recording = false;
+        _commands.ResolveTimestamps();
         try
         {
             _commands.Native.Close();
@@ -385,6 +399,11 @@ public sealed partial class D3D12Device : IGpuDevice
         }
 
         _resources.DestroyAll();
+        foreach (var timestamps in _timestamps)
+        {
+            timestamps.Heap.Dispose();
+        }
+
         _commands.Native.Dispose();
         foreach (var allocator in _allocators)
         {
@@ -519,6 +538,25 @@ public sealed partial class D3D12Device : IGpuDevice
                 LogValidationInfo(id, description);
                 break;
         }
+    }
+
+    private D3D12FrameTimestamps CreateFrameTimestamps(int slot)
+    {
+        var heap = _native.Device.CreateQueryHeap<ID3D12QueryHeap>(new QueryHeapDescription(QueryHeapType.Timestamp, TimestampQueries.Capacity));
+        heap.Name = $"Frame {slot} timestamp queries";
+        var readback = CreateBuffer(new BufferDesc(TimestampQueries.Capacity * sizeof(ulong), 0, BufferUsage.CopyDest, MemoryKind.Readback), $"Frame {slot} timestamp readback");
+        return new D3D12FrameTimestamps(heap, readback);
+    }
+
+    private void PublishTimestamps(D3D12FrameTimestamps timestamps)
+    {
+        if (timestamps.FrameNumber != 0)
+        {
+            var values = MemoryMarshal.Cast<byte, ulong>(MapBuffer(timestamps.Readback));
+            CompletedTimestamps = new GpuTimestamps(timestamps.FrameNumber, timestamps.Writes.Collect(values, TimestampValidBits));
+        }
+
+        timestamps.Writes.Clear();
     }
 
     private void WaitForFence(ulong value)
