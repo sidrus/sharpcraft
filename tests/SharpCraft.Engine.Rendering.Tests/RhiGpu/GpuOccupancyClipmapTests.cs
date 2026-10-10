@@ -22,11 +22,8 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 public sealed class GpuOccupancyClipmapTests(GpuDeviceFixture fixture) : IDisposable
 {
     private const float DistanceTolerance = 1e-3f;
-    private const int ConstantBufferAlignment = 256;
 
     private static readonly ResourceLocation _stone = new("test", "stone");
-    private static readonly BufferAccess _untouched = new(BarrierSync.None, BarrierAccess.NoAccess);
-    private static readonly ShaderManifestEntry _trace = new("sky_visibility_probe_Trace", "SkyVisibilityProbe.hlsl", "CSTrace", ShaderStage.Compute, []);
 
     private readonly Faker _faker = new();
     private readonly World _world = CreateWorld();
@@ -147,30 +144,19 @@ public sealed class GpuOccupancyClipmapTests(GpuDeviceFixture fixture) : IDispos
 
     private static float Trace(IGpuDevice device, OccupancyLighting lighting, Vector3 origin, Vector3 direction)
     {
-        var pipeline = device.CreateComputePipeline(new ComputePipelineDesc(new GpuProbe(device).CompileShader(_trace)), _trace.Name);
-        var constants = new SkyVisibilityProbeConstants(
+        using var rig = new SkyVisibilityProbeRig(device, lighting.View);
+        return rig.Trace(new SkyVisibilityProbeConstants(
             lighting.Levels[0],
             lighting.Levels[1],
             lighting.Levels[2],
             origin,
-            lighting.View.Value,
+            0,
             direction,
             (uint)lighting.Levels.Count,
             0,
             0,
             0,
-            0);
-        var stored = new StorageReadback(device).Read((commands, output) =>
-        {
-            var upload = device.AllocateUpload(Marshal.SizeOf<SkyVisibilityProbeConstants>(), ConstantBufferAlignment);
-            var bound = constants with { OutputIndex = output };
-            MemoryMarshal.Write(upload.Span, in bound);
-            commands.SetPipeline(pipeline);
-            commands.SetConstantBuffer(upload);
-            commands.Dispatch(1, 1, 1);
-        });
-        device.Release(pipeline);
-        return stored.X;
+            0));
     }
 
     private static float CalculateEntryDistance(Vector3 origin, Vector3 direction, Vector3 block)

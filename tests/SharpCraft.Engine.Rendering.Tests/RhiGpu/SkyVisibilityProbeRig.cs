@@ -5,15 +5,15 @@ using SharpCraft.Rendering.TestSupport;
 namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 /// <summary>
-/// Uploads an occupancy clipmap, then dispatches the entries of <c>SkyVisibilityProbe.hlsl</c> against it with their constants
-/// bound at <c>b1</c>.
+/// Dispatches the entries of <c>SkyVisibilityProbe.hlsl</c> against an occupancy clipmap with their constants bound at <c>b1</c>.
 /// </summary>
 public sealed class SkyVisibilityProbeRig : IDisposable
 {
     private const int ConstantBufferAlignment = 256;
 
     private readonly IGpuDevice _device;
-    private readonly OccupancyBuffer _occupancy;
+    private readonly OccupancyBuffer? _ownedOccupancy;
+    private readonly uint _occupancyIndex;
     private readonly Dictionary<SkyVisibilityProbeEntry, PipelineHandle> _pipelines = [];
 
     /// <summary>
@@ -22,7 +22,17 @@ public sealed class SkyVisibilityProbeRig : IDisposable
     public SkyVisibilityProbeRig(IGpuDevice device, OccupancyClipmapWords words)
     {
         _device = device;
-        _occupancy = words.Upload(device);
+        _ownedOccupancy = words.Upload(device);
+        _occupancyIndex = _ownedOccupancy.Index;
+    }
+
+    /// <summary>
+    /// Traces the clipmap already uploaded behind <paramref name="occupancy"/>, which the caller keeps owning.
+    /// </summary>
+    public SkyVisibilityProbeRig(IGpuDevice device, BindlessIndex occupancy)
+    {
+        _device = device;
+        _occupancyIndex = occupancy.Value;
     }
 
     /// <summary>
@@ -36,7 +46,7 @@ public sealed class SkyVisibilityProbeRig : IDisposable
     public float EvaluateVisibility(SkyVisibilityProbeConstants constants) => Run(SkyVisibilityProbeEntry.Visibility, constants);
 
     /// <summary>
-    /// Releases the probe pipelines and the clipmap.
+    /// Releases the probe pipelines and the clipmap the rig uploaded.
     /// </summary>
     public void Dispose()
     {
@@ -46,7 +56,7 @@ public sealed class SkyVisibilityProbeRig : IDisposable
         }
 
         _pipelines.Clear();
-        _occupancy.Dispose();
+        _ownedOccupancy?.Dispose();
     }
 
     private float Run(SkyVisibilityProbeEntry entry, SkyVisibilityProbeConstants constants)
@@ -55,7 +65,7 @@ public sealed class SkyVisibilityProbeRig : IDisposable
         var stored = new StorageReadback(_device).Read((commands, output) =>
         {
             var upload = _device.AllocateUpload(Marshal.SizeOf<SkyVisibilityProbeConstants>(), ConstantBufferAlignment);
-            var bound = constants with { BufferIndex = _occupancy.Index, OutputIndex = output };
+            var bound = constants with { BufferIndex = _occupancyIndex, OutputIndex = output };
             MemoryMarshal.Write(upload.Span, in bound);
             commands.SetPipeline(pipeline);
             commands.SetConstantBuffer(upload);
