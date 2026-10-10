@@ -28,7 +28,7 @@ public sealed class AtmosphereControlHud : InteractiveHud
         var post = clientContext.PostProcessing;
         var worldTime = clientContext.Lighting?.WorldTime;
 
-        if (worldTime == null || post == null)
+        if (worldTime is null || post is null)
         {
             return;
         }
@@ -39,9 +39,6 @@ public sealed class AtmosphereControlHud : InteractiveHud
         {
             IsVisible = open;
 
-            // ================================================================
-            // TIME OF DAY
-            // ================================================================
             if (gui.CollapsingHeader("Time of Day"))
             {
                 var time = worldTime.Time;
@@ -139,58 +136,23 @@ public sealed class AtmosphereControlHud : InteractiveHud
 
             gui.Spacing();
 
-            // ================================================================
-            // ATMOSPHERIC SCATTERING
-            // ================================================================
             if (gui.CollapsingHeader("Atmospheric Scattering"))
             {
-                gui.Text("Scattering Parameters:");
-
-                var scatteringG = post.ScatteringG;
-                var density = post.DensityMultiplier;
-                var extinction = post.ExtinctionMultiplier;
-
-                gui.SliderFloat("Mie Anisotropy (G)", ref scatteringG, 0.0f, 0.99f);
-                gui.SliderFloat("Density", ref density, 0.0f, 0.1f);
-                gui.SliderFloat("Extinction", ref extinction, 0.0f, 0.05f);
-
-                post.ScatteringG = scatteringG;
-                post.DensityMultiplier = density;
-                post.ExtinctionMultiplier = extinction;
-
-                gui.Spacing();
-                gui.Text("Atmosphere Composition:");
-
+                var mieG = post.MieG;
                 var rayleigh = post.RayleighScale;
                 var mie = post.MieScale;
                 var ozone = post.OzoneScale;
 
+                gui.SliderFloat("Mie Anisotropy (G)", ref mieG, 0.0f, 0.99f);
                 gui.SliderFloat("Rayleigh Scale", ref rayleigh, 0.0f, 3.0f);
                 gui.SliderFloat("Mie Scale", ref mie, 0.0f, 3.0f);
                 gui.SliderFloat("Ozone Scale", ref ozone, 0.0f, 3.0f);
 
+                post.MieG = mieG;
                 post.RayleighScale = rayleigh;
                 post.MieScale = mie;
                 post.OzoneScale = ozone;
 
-                gui.Spacing();
-                gui.Text("Volumetric Lighting:");
-
-                var volumetricEnabled = post.VolumetricEnabled;
-                var volumetricIntensity = post.VolumetricIntensity;
-                var samples = post.VolumetricSamples;
-
-                gui.Checkbox("Enable Volumetrics", ref volumetricEnabled);
-                // "##vol" keeps the visible label "Intensity" but gives a unique ImGui ID (Bloom also
-                // has an "Intensity" slider; identical labels collide on ImGui's label-derived IDs).
-                gui.SliderFloat("Intensity##vol", ref volumetricIntensity, 0.0f, 3.0f);
-                gui.SliderInt("Samples##vol", ref samples, 8, 128);
-
-                post.VolumetricEnabled = volumetricEnabled;
-                post.VolumetricIntensity = volumetricIntensity;
-                post.VolumetricSamples = samples;
-
-                // Presets
                 gui.Spacing();
                 gui.Text("Atmosphere Presets:");
                 if (gui.Button("Earth"))
@@ -198,97 +160,75 @@ public sealed class AtmosphereControlHud : InteractiveHud
                     post.RayleighScale = 1.0f;
                     post.MieScale = 1.0f;
                     post.OzoneScale = 1.0f;
-                    post.ScatteringG = 0.8f;
+                    post.MieG = 0.8f;
                 }
+
                 gui.SameLine();
                 if (gui.Button("Mars"))
                 {
                     post.RayleighScale = 0.2f;
                     post.MieScale = 2.5f;
                     post.OzoneScale = 0.0f;
-                    post.ScatteringG = 0.65f;
+                    post.MieG = 0.65f;
                 }
+
                 gui.SameLine();
                 if (gui.Button("Hazy"))
                 {
                     post.RayleighScale = 1.0f;
                     post.MieScale = 3.0f;
                     post.OzoneScale = 0.5f;
-                    post.ScatteringG = 0.9f;
+                    post.MieG = 0.9f;
                 }
+
                 gui.SameLine();
                 if (gui.Button("Clear"))
                 {
                     post.RayleighScale = 1.2f;
                     post.MieScale = 0.3f;
                     post.OzoneScale = 1.5f;
-                    post.ScatteringG = 0.76f;
+                    post.MieG = 0.76f;
                 }
             }
 
             gui.Spacing();
 
-            // ================================================================
-            // TONE MAPPING & EXPOSURE
-            // ================================================================
-            if (gui.CollapsingHeader("Tone Mapping"))
+            if (gui.CollapsingHeader("Volumetrics"))
             {
-                var toneMapMode = post.ToneMapMode;
+                var volumetricEnabled = post.VolumetricEnabled;
+                var density = post.VolumetricDensity;
+                var extinction = post.VolumetricExtinction;
+                var volumetricIntensity = post.VolumetricIntensity;
+                var samples = post.VolumetricSamples;
 
-                gui.Text($"Current: {GetToneMapName(toneMapMode)}");
+                gui.Checkbox("Enable Volumetrics", ref volumetricEnabled);
+                gui.SliderFloat("Density", ref density, 0.0f, 0.1f);
+                gui.SliderFloat("Extinction", ref extinction, 0.0f, 0.05f);
+                gui.SliderFloat("Intensity##vol", ref volumetricIntensity, 0.0f, 3.0f);
+                gui.SliderInt("Samples##vol", ref samples, 8, 128);
 
-                if (gui.Button("ACES Filmic"))
-                {
-                    toneMapMode = 0;
-                }
-
-                gui.SameLine();
-                if (gui.Button("Cinematic"))
-                {
-                    toneMapMode = 1;
-                }
-
-                gui.SameLine();
-                if (gui.Button("Reinhard"))
-                {
-                    toneMapMode = 2;
-                }
-
-                post.ToneMapMode = toneMapMode;
+                post.VolumetricEnabled = volumetricEnabled;
+                post.VolumetricDensity = density;
+                post.VolumetricExtinction = extinction;
+                post.VolumetricIntensity = volumetricIntensity;
+                post.VolumetricSamples = samples;
             }
 
             gui.Spacing();
 
-            // ================================================================
-            // BLOOM
-            // ================================================================
             if (gui.CollapsingHeader("Bloom"))
             {
                 var bloomIntensity = post.BloomIntensity;
                 var bloomThreshold = post.BloomThreshold;
+                var bloomMaxLuminance = post.BloomMaxLuminance;
 
-                gui.SliderFloat("Intensity", ref bloomIntensity, 0.0f, 1.0f);
+                gui.SliderFloat("Intensity##bloom", ref bloomIntensity, 0.0f, 1.0f);
                 gui.SliderFloat("Threshold", ref bloomThreshold, 0.0f, 5.0f);
+                gui.SliderFloat("Max Luminance", ref bloomMaxLuminance, 1.0f, 16.0f);
 
                 post.BloomIntensity = bloomIntensity;
                 post.BloomThreshold = bloomThreshold;
-            }
-
-            gui.Spacing();
-
-            // ================================================================
-            // POST-PROCESSING EFFECTS
-            // ================================================================
-            if (gui.CollapsingHeader("Post-Processing Effects"))
-            {
-                var vignette = post.VignetteIntensity;
-                var chromatic = post.ChromaticAberration;
-
-                gui.SliderFloat("Vignette", ref vignette, 0.0f, 1.0f);
-                gui.SliderFloat("Chromatic Aberration", ref chromatic, 0.0f, 0.02f);
-
-                post.VignetteIntensity = vignette;
-                post.ChromaticAberration = chromatic;
+                post.BloomMaxLuminance = bloomMaxLuminance;
             }
 
             gui.End();
@@ -346,17 +286,6 @@ public sealed class AtmosphereControlHud : InteractiveHud
             "Astronomical Twilight" => new Vector4(0.3f, 0.3f, 0.6f, 1.0f),
             "Night" => new Vector4(0.2f, 0.2f, 0.4f, 1.0f),
             _ => new Vector4(1.0f, 1.0f, 1.0f, 1.0f)
-        };
-    }
-
-    private static string GetToneMapName(int mode)
-    {
-        return mode switch
-        {
-            0 => "ACES Filmic",
-            1 => "Cinematic",
-            2 => "Reinhard",
-            _ => "Unknown"
         };
     }
 }
