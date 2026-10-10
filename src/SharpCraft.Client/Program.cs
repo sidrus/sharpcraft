@@ -154,7 +154,8 @@ var windowOptions = WindowOptions.Default with
     VSync = false,
     UpdatesPerSecond = 0.0,
     FramesPerSecond = 0.0,
-    API = candidates.Contains(GpuBackend.Vulkan) ? GraphicsAPI.DefaultVulkan : GraphicsAPI.None
+    API = candidates.Contains(GpuBackend.Vulkan) ? GraphicsAPI.DefaultVulkan : GraphicsAPI.None,
+    IsVisible = smokeFrames is null
 };
 
 ProgramLog.CreatingWindow(logger);

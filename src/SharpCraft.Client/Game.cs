@@ -280,7 +280,7 @@ public sealed partial class Game : IDisposable
 
     private void RegisterInputHandlers()
     {
-        if (_input == null)
+        if (_input == null || _smokeFrames is not null)
         {
             return;
         }
