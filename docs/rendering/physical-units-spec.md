@@ -120,8 +120,8 @@ cd/m² for the sun disk. An fp16 render target saturates at 65,504, so **physica
 stored directly in the scene buffer.**
 
 Pre-exposure is therefore mandatory. Shading multiplies outgoing luminance by the adapted exposure of
-the latest completed frame, which the exposure buffer copies back to the CPU and the renderer reads
-two frames later, before writing to the scene target. Until the first copy exists, shading uses the
+the latest completed frame before writing to the scene target. The exposure buffer copies that
+exposure back to the CPU, and the renderer reads it two frames later. Until the first copy exists, shading uses the
 daylight model's exposure at the sun's elevation. The output pass multiplies by the current adapted
 exposure over the frame's pre-exposure, which is close to 1 once the meter settles. Any pass needing
 absolute luminance divides the pre-exposure back out. The opaque, water, sky, and sun passes clamp
