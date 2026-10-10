@@ -11,6 +11,7 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 public class ScenePostProcessingTests(GpuDeviceFixture fixture)
 {
     private static readonly string[] _ambientOcclusionPasses = ["Depth prepass", "GTAO"];
+    private static readonly string[] _atmospherePasses = ["Atmosphere transmittance", "Atmosphere multiple scattering", "Atmosphere sky view"];
     private static readonly string[] _volumetricPasses = ["Volumetric march", "Volumetric composite"];
     private static readonly string[] _temporalPasses = ["TAA resolve"];
     private static readonly string[] _exposurePasses = ["Exposure histogram", "Exposure average"];
@@ -29,6 +30,7 @@ public class ScenePostProcessingTests(GpuDeviceFixture fixture)
 
         string[] expected =
         [
+            .. _atmospherePasses,
             .. _ambientOcclusionPasses,
             "Sky",
             "Terrain",

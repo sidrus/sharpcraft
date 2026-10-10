@@ -263,7 +263,7 @@ T1, T2, T3, T7, T8, T9, and T10 are arithmetic over the lighting model and run a
 T4, T5, T6, and the GPU halves of T1 and T7 run as GPU tests on Direct3D 12 and Vulkan through
 `GpuProbe`, which compiles probe shaders against the shipped HLSL headers and reads back
 floating-point values. They are `FurnaceTests`, `SunDiskTests`, `AutoExposureConvergenceTests`, and
-`SkyIlluminanceTests`.
+`SkyViewLutTests`.
 
 | ID | Test | Expected |
 |---|---|---|

@@ -70,15 +70,14 @@ float4 PSMain(FullscreenVaryings input) : SV_Target
 {
     float4 worldH = mul(float4(input.Ndc, 0.5, 1.0), g_Frame.InverseViewProjection);
     float3 v = normalize(worldH.xyz / worldH.w - g_Frame.CameraPosition);
-    float3 sunDirection = -normalize(g_Frame.SunDirection);
-    float sunElevation = sunDirection.y;
+    float3 toSun = -normalize(g_Frame.SunDirection);
 
-    float3 sky = SkyRadiance(v, sunDirection, g_Frame.SunColor * g_Sky.SunIlluminance, g_Sky.MieG, int(g_Sky.Samples));
+    float3 sky = SampleSkyViewLut(g_Sky.SkyViewIndex, v, toSun);
 
-    float nightFactor = 1.0 - smoothstep(-0.14, 0.0, sunElevation);
+    float nightFactor = 1.0 - smoothstep(-0.14, 0.0, toSun.y);
     sky += NightSkyRadiance(v, g_Sky.NightSkyLuminance);
     sky += ComputeStars(v, nightFactor) * g_Sky.NightSkyLuminance;
     sky += ComputeMoon(v, nightFactor);
 
-    return float4(sky, 1.0);
+    return float4(min(sky, HalfPrecisionSceneCeiling), 1.0);
 }

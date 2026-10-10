@@ -5,12 +5,10 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Creates the scene targets and fills the scene color with the atmosphere, the night sky, and the moon.
+/// Creates the scene targets and fills the scene color with the sky-view LUT, the night sky, and the moon.
 /// </summary>
 public static class SkyGraphPass
 {
-    private const uint AtmosphereSamples = 16;
-
     private static readonly Vector3 _moonColor = new(0.5f, 0.6f, 1.0f);
     private static readonly Vector4 _black = new(0.0f, 0.0f, 0.0f, 1.0f);
     private static readonly GraphicsPipelineKey _pipeline = new(
@@ -24,8 +22,10 @@ public static class SkyGraphPass
     /// <summary>
     /// Adds the sky pass, which clears the new scene color to black and the new depth to 0 and draws the sky at the far plane.
     /// </summary>
+    /// <param name="scene">The frame's scene inputs.</param>
+    /// <param name="luts">The frame's atmosphere LUTs, of which the pass samples the sky view.</param>
     /// <returns>The scene color and depth.</returns>
-    public static SceneTargets Add(ScenePass scene)
+    public static SceneTargets Add(ScenePass scene, AtmosphereLuts luts)
     {
         var camera = scene.Context.Camera;
         var colorDesc = new TextureDesc(camera.ScreenWidth, camera.ScreenHeight, 1, Format.Rgba16Float, TextureUsage.RenderTarget | TextureUsage.ShaderResource);
@@ -37,6 +37,7 @@ public static class SkyGraphPass
             pass =>
             {
                 targets = new SceneTargets(pass.CreateTexture("Scene color", colorDesc), pass.CreateTexture("Scene depth", depthDesc));
+                pass.ReadTexture(luts.SkyView);
                 pass.WriteColor(targets.Color, LoadOp.Clear, _black);
                 pass.WriteDepth(targets.Depth, LoadOp.Clear);
             },
@@ -44,7 +45,7 @@ public static class SkyGraphPass
             {
                 context.Commands.SetPipeline(scene.Pipelines.Get(_pipeline));
                 context.Commands.SetConstantBuffer(scene.FrameConstants);
-                context.Commands.PushConstants(constants);
+                context.Commands.PushConstants(constants with { SkyViewIndex = context.ResolveBindless(luts.SkyView).Value });
                 context.Commands.Draw(3, 1, 0, 0);
             });
         return targets ?? throw new InvalidOperationException("The sky pass declared no targets.");
@@ -58,10 +59,7 @@ public static class SkyGraphPass
             MoonDirection = -FrameConstantsUpload.ResolveSunDirection(context),
             MoonLuminance = Photometry.FullMoonLuminance * preExposure,
             MoonColor = _moonColor,
-            NightSkyLuminance = Photometry.NightSkyLuminance * preExposure,
-            SunIlluminance = context.Lighting.Sun is null ? 0.0f : DaylightModel.ExtraterrestrialIlluminanceLux * preExposure,
-            MieG = context.Atmosphere.MieG,
-            Samples = AtmosphereSamples
+            NightSkyLuminance = Photometry.NightSkyLuminance * preExposure
         };
     }
 }

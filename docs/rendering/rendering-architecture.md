@@ -786,7 +786,7 @@ The manifest holds these entries, none with defines.
 |---|---|
 | `Common/Bindless.hlsli` | The macros in Binding macros. |
 | `Common/Samplers.hlsli` | A `static const uint` per `SamplerSlot`, named `SamplerPointClamp` through `SamplerTrilinearClamp`. |
-| `Common/Math.hlsli` | `PI`, `TWO_PI`, `INV_PI`. |
+| `Common/Math.hlsli` | `PI`, `TWO_PI`, `INV_PI`, and `HalfPrecisionSceneCeiling`, 32752, the twin of `Photometry.HalfPrecisionSceneCeiling`. |
 | `Common/Screen.hlsli` | `ScreenUvToNdc` and `NdcToScreenUv` for top-left UVs, so uv (0, 0) is NDC (-1, 1). |
 | `Common/Fullscreen.hlsli` | `FullscreenVaryings`, the `fullscreen_vs` output of `SV_Position`, top-left `Uv` at `TEXCOORD0`, and `Ndc` at `TEXCOORD1`. Pixel shaders on `fullscreen_vs` take this struct, so both backends link the same interface. |
 | `Common/Atmosphere.hlsli` | The atmosphere constants, density and phase functions, `RaySphereIntersect`, `ComputeTransmittance`, `TransmittanceToSun`, `ComputeSkyColor`, `SkyRadiance(viewDir, sunDirection, sunIlluminance, mieG, samples)`, and `NightSkyRadiance(viewDir, nightSkyLuminance)`. The Hillaire model beside them: `SampleAtmosphereMedium`, the LUT parameterizations, `SampleTransmittanceLut`, `SampleMultipleScatteringLut`, `IntegrateTransmittance`, `IntegrateScatteredLuminance`, `IntegrateIsotropicScattering`, and `SampleSkyViewLut`, described in Atmosphere. |
@@ -852,7 +852,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 
 `SunDirection` is the direction sunlight travels, as `DirectionalLightData.Direction`. `SunIlluminance` is pre-exposed lux, so the terrain's sun radiance is `SunColor * SunIlluminance`. The members from offset 256 carry every frame-wide lighting resource, because a pass's push constants hold at most 64 bytes and `TerrainConstants` already uses 60. The shadow matrices are the reversed-depth cascades from `ShadowCascades.ComputeReversedDepth`, and the `float4` members hold one value per cascade. `CascadeCount` 0 means the frame has no shadow map and receivers are fully lit. Bit 0 of `LightingFlags` means the IBL maps are valid and enabled, and `IblExposureScale` takes the baked maps from their bake's pre-exposure to the frame's. The cluster members are the views from `ClusterLightViews`, read as Clustered lights describes.
 
-`SkyConstants`, 44 bytes, pass constants of `sky_ps`.
+`SkyConstants`, 36 bytes, pass constants of `sky_ps`.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -860,11 +860,9 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 12 | `MoonLuminance` | `float` |
 | 16 | `MoonColor` | `float3` |
 | 28 | `NightSkyLuminance` | `float` |
-| 32 | `SunIlluminance` | `float` |
-| 36 | `MieG` | `float` |
-| 40 | `Samples` | `uint` |
+| 32 | `SkyViewIndex` | `uint` |
 
-`MoonDirection` is the direction moonlight travels. `SunIlluminance` is the extraterrestrial illuminance in lux times the pre-exposure, or 0 without a sun. The sky takes the sun's direction and color from `FrameConstants`.
+`MoonDirection` is the direction moonlight travels. `SkyViewIndex` is the bindless index of the sky-view LUT. The sky takes the sun's direction from `FrameConstants`.
 
 `AtmosphereConstants`, 48 bytes, pass constants of the three atmosphere LUT shaders, described in Atmosphere.
 
@@ -1136,7 +1134,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 
 - `imgui_vs` pulls the 20-byte `ImDrawVert` (position `float2`, uv `float2`, RGBA8 color with red in the low byte) from the `ByteAddressBuffer` at `VertexBufferIndex`, at `VertexByteOffset + SV_VertexID * 20`, and outputs `position * Scale + Translate`. `imgui_ps` multiplies the vertex color by the `Texture2D<float4>` at `TextureIndex`, sampled with `SamplerLinearClamp`.
 - `fullscreen_vs` emits one triangle from `SV_VertexID` with uv (0, 0), (2, 0), and (0, 2), at clip depth 0, the reversed-Z far plane.
-- `sky_ps` reconstructs the view ray as `mul(float4(Ndc, 0.5, 1), InverseViewProjection)` minus `CameraPosition`, then adds the scattered sky radiance, the night sky, the stars scaled by `NightSkyLuminance`, and the moon.
+- `sky_ps` reconstructs the view ray as `mul(float4(Ndc, 0.5, 1), InverseViewProjection)` minus `CameraPosition`, then adds `SampleSkyViewLut` along the view ray toward the negated `SunDirection`, the night sky, the stars scaled by `NightSkyLuminance`, and the moon, and returns the sum clamped per channel at `HalfPrecisionSceneCeiling` from `Common/Math.hlsli`, the HLSL twin of `Photometry.HalfPrecisionSceneCeiling`.
 - `sun_vs` builds the six billboard corners (-1, 1), (-1, -1), (1, -1), (-1, 1), (1, -1), (1, 1) from `SV_VertexID`, places the billboard at `ToSun * 100` around `CameraPosition`, and writes clip depth 0. `sun_ps` clips at the horizon, discards outside the disk, softens the edge, tints toward orange near the horizon, and outputs alpha for `AlphaBlend`. The billboard has no consistent winding, so its pipeline uses `CullMode.None`.
 - `terrain_vs` pulls the 32-byte vertex from the `ByteAddressBuffer` at `VertexBufferIndex`, at `SV_VertexID * 32`, with position at byte 0, uv at 12, and normal at 20. The world position is the vertex position plus `ChunkOrigin`. It passes the world position, the normal, and the encoded uv as interpolants.
 - `terrain_ps` decodes the layer as `floor(u / 2)` and the local u as `u - 2 * layer`, and samples the `Texture2DArray` views at `AlbedoIndex`, `NormalIndex`, and `SpecularIndex` through `SamplerAnisotropicWrap` with `SampleGrad` and the screen derivatives of the unshifted local uv. The albedo array uses an sRGB format, so sampling decodes it and the shader applies no conversion. The shading runs in this order.
@@ -1427,7 +1425,7 @@ Each `Execute` records the timed pass names under `commands.FrameNumber` in a `P
 
 ## Atmosphere
 
-`AtmosphereLutGraphPass` in `SharpCraft.Engine.Rendering.Frame` renders the three lookup tables of Hillaire's sky and atmosphere model (Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020). The transmittance LUT holds the transmittance from a point to the top of the atmosphere. The multiple-scattering LUT holds the luminance that all scattering orders above the first add at a point, per unit of sun illuminance. The sky-view LUT holds the pre-exposed sky luminance around the viewer. No `SceneRenderer` pass calls `Add` yet, so the sky, the IBL capture, and aerial perspective still use `SkyRadiance`.
+`AtmosphereLutGraphPass` in `SharpCraft.Engine.Rendering.Frame` renders the three lookup tables of Hillaire's sky and atmosphere model (Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020). The transmittance LUT holds the transmittance from a point to the top of the atmosphere. The multiple-scattering LUT holds the luminance that all scattering orders above the first add at a point, per unit of sun illuminance. The sky-view LUT holds the pre-exposed sky luminance around the viewer. `SceneRenderer` adds the LUT passes, and the sky pass reads the sky-view LUT and clamps every channel at `HalfPrecisionSceneCeiling`, because the pre-exposure follows the adapted exposure and a dark-adapted view can push the bright sky past half precision. The IBL capture and aerial perspective use `SkyRadiance`.
 
 | Decision | Reason |
 |---|---|
@@ -1479,7 +1477,8 @@ Each LUT maps its parameters to `[0, 1]` and then to texel centers, `0.5 / size 
 | Test class | Proves | Tolerance |
 |---|---|---|
 | `AtmosphereLutTests` | From the ground toward the zenith, the transmittance equals `exp(-(betaR * HR * (1 - exp(-100000 / HR)) + betaA * 1.11 * HM * (1 - exp(-100000 / HM)) + betaO * 15000))` per channel, the closed form of the exponential and tent profiles. Toward the horizon every channel is lower than toward the zenith and blue is lower than red. With all three scales at 0, the transmittance is 1 at Faker radii and zenith cosines and the sky view is 0 in Faker directions. At 8 Faker directions 5 to 85 degrees above the horizon, under a Faker sun 5 to 80 degrees up, the sky view matches `CSIntegration` per channel. | 1%, strict, 1e-3 and 1e-6, 3% |
-| `SkyViewLutTests` | The six `SkyIlluminanceTests` cases and the two `TwilightSkyTests` cases with the same bounds, measured through the sky view with the pre-exposure divided out. The zenith sun outshines the sky 3 to 11 times, conformance test T7 in `docs/rendering/physical-units-spec.md`, and the sky matches `DaylightModel.DiffuseHorizontalIlluminance` within a factor of 2. | The stated ranges |
+| `SkyViewLutTests` | Measured through the sky view with the pre-exposure divided out. The zenith sun outshines the sky's illuminance 3 to 11 times, conformance test T7 in `docs/rendering/physical-units-spec.md`, and the sky matches `DaylightModel.DiffuseHorizontalIlluminance` within a factor of 2. At the horizon the sky outshines the direct beam, and the sky's illuminance falls from 60 to 10 degrees. Looking at the sun, the pre-exposed sky stays within half precision at 0.5, 5, 20, 45, and 90 degrees and is dimmer than the pre-exposed solar disk at 5, 20, 45, and 90 degrees. The zenith stays blue dominant at 0, -3, and -6 degrees, and its luminance never rises as the sun sets from 10 to -12 degrees. | The stated ranges, strict ordering |
+| `SkyPassTests` | Rendered through `AtmosphereLutGraphPass` and `SkyGraphPass` into an imported 33 by 33 `Rgba16Float` target, with a camera at the origin and a white sun in the XY plane. With all three scales at 0, a Faker sun 10 to 80 degrees up, and a Faker adapted exposure of 1 to 100, every texel equals `NightSkyRadiance` along its view ray. With the sun at the zenith, the camera looking at it, and an adapted exposure 1e4 times `DaylightModel.PreExposure`, every channel of every texel lies in [0, `HalfPrecisionSceneCeiling`]. Looking along a Faker direction 5 to 85 degrees up under a Faker sun 10 to 80 degrees up, the center texel equals `AtmosphereLutRig`'s sky view along that direction plus `NightSkyRadiance`. | 1e-3 relative, the stated range, 2% |
 
 The integration matches the pass's 32 steps, so the 3% bound measures the sky view's parameterization and filtering, whose largest deviation over 200 directions is 1.4%. The measured zenith ratio is 7.3, and the zenith sky illuminance is 14.2 klx against the model's 12.1 klx.
 
@@ -1616,9 +1615,10 @@ It adds the auto-exposure passes through `HistogramExposure.AddPasses` with the 
 | IBL bake | None, with `MarkSideEffects`. | Set by `EnvironmentLighting.Record` | `EnvironmentLighting.Record`, which bakes the DFG table on its first call and the cubes when `ScheduleBake` scheduled a bake this frame, which it does whenever the sun has moved about 1 degree. |
 | Chunk upload | Imports every buffer `PrepareUploads` returned, with no access and no stages as the initial state and a null final state, and declares each `CopyDest`. | none | `ChunkUpload.Record` for each upload. |
 | Light clusters | Imports the cluster count and index buffers and declares `WriteBuffer` on both, as described in LightClusters. | `cluster_cull_cs` | 54 thread groups with `ClusterCullConstants`. |
+| Atmosphere transmittance, Atmosphere multiple scattering, and Atmosphere sky view | As Atmosphere LUT passes describes. | `fullscreen_vs`, `atmosphere_transmittance_ps`, `atmosphere_multiple_scattering_ps`, then `atmosphere_sky_view_ps`, no depth | One full-screen triangle into each LUT with `AtmosphereConstants`. |
 | Shadow cascade 0 to 3 | As Shadow graph pass describes, only in a frame with sun shadows. | `shadow_vs`, `shadow_ps`, depth-only | Every resident opaque mesh into the cascade's layer. |
 | Depth prepass and GTAO | As Ambient occlusion describes, only with `Effects.UseSsao`. | `terrain_vs`, `depth_prepass_ps`, depth-only, then `fullscreen_vs`, `gtao_ps` | Every resident opaque mesh into the prepass depth, then the occlusion. |
-| Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` and `ShaderResource` usage, because the water, volumetric, and resolve passes sample it). `WriteColor` with `Clear` to (0, 0, 0, 1) and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`. |
+| Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` and `ShaderResource` usage, because the water, volumetric, and resolve passes sample it). `ReadTexture` on the sky-view LUT, `WriteColor` with `Clear` to (0, 0, 0, 1), and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`, whose `SkyViewIndex` is the sky-view LUT's view, resolved in the execute lambda. |
 | Terrain | `ReadBuffer` at `VertexShading` on each uploaded vertex buffer and `ReadIndexBuffer` on each uploaded index buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` at `PixelShading` on `ShadowMap` and on `AmbientOcclusion` when each is set, then `WriteColor` and `WriteDepth` with `Load`. | `terrain_vs`, `terrain_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, Greater, true)`, then `static_mesh_vs`, `static_mesh_ps` with the same target, cull, blend, and depth state | Per visible chunk, `TerrainConstants`, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. Then the static mesh pipeline, the frame constants again, and `GpuStaticMesh.Record` for each static mesh. |
 | Sun | `WriteColor` with `Load` and `ReadDepth`. | `sun_vs`, `sun_ps`, `CullMode.None`, `AlphaBlend`, `DepthTest(D32Float, GreaterEqual, false)` | Six billboard vertices with `SunConstants`, or nothing when `SunDiskConstants.Compute` returns null. |
 | Opaque snapshot and Water | As the Water section's Graph passes describes, only when a water mesh is in the frustum. The snapshot needs `Effects.UseSsr`. | `fullscreen_vs`, `copy_ps`, then `water_vs`, `water_ps` | The scene color copy, then every visible water mesh. |
@@ -1636,20 +1636,21 @@ The passes run in declaration order.
 1. IBL bake.
 2. Chunk upload.
 3. Light clusters.
-4. Shadow cascades 0 to 3, in a frame with sun shadows.
-5. Depth prepass and GTAO, with SSAO.
-6. Sky.
-7. Terrain, with the static meshes after the chunks.
-8. Sun.
-9. Opaque snapshot, with SSR and a visible water mesh.
-10. Water, with a visible water mesh.
-11. Volumetric march and Volumetric composite, with the volumetrics enabled and an intensity above 0.
-12. TAA resolve, with TAA.
-13. Exposure histogram and Exposure average.
-14. Log luminance and its levels, with a local exposure strength above 0.
-15. Bloom down and Bloom up, with bloom and a bloom intensity above 0.
-16. Output.
-17. ImGui, added by the caller in the game.
+4. Atmosphere transmittance, Atmosphere multiple scattering, and Atmosphere sky view.
+5. Shadow cascades 0 to 3, in a frame with sun shadows.
+6. Depth prepass and GTAO, with SSAO.
+7. Sky.
+8. Terrain, with the static meshes after the chunks.
+9. Sun.
+10. Opaque snapshot, with SSR and a visible water mesh.
+11. Water, with a visible water mesh.
+12. Volumetric march and Volumetric composite, with the volumetrics enabled and an intensity above 0.
+13. TAA resolve, with TAA.
+14. Exposure histogram and Exposure average.
+15. Log luminance and its levels, with a local exposure strength above 0.
+16. Bloom down and Bloom up, with bloom and a bloom intensity above 0.
+17. Output.
+18. ImGui, added by the caller in the game.
 
 ### Frame and pass constants
 
@@ -1663,7 +1664,7 @@ The passes run in declaration order.
 
 `Create` is public rather than internal, because `SharpCraft.Engine.Rendering` grants no `InternalsVisibleTo`, and it matches the other tested pure frame functions, `SunDiskConstants.Compute` and `ChunkVisibility.SelectVisible`. `FrameConstantsUploadTests` cover only its decisions, which are a frame without shadows leaving receivers fully lit, the IBL flag with the maps and the effect, without the effect, and without the maps, the IBL exposure scale as the ratio of Faker pre-exposures within 1e-6 relative and as 0 without the effect, without the maps, and before the first bake, and a jittered view-projection written with its inverse.
 
-- In `SkyConstants`, `MoonDirection` is the negated sun direction, `MoonColor` is (0.5, 0.6, 1.0), and `MoonLuminance` and `NightSkyLuminance` are `Photometry.FullMoonLuminance` and `Photometry.NightSkyLuminance` times the pre-exposure. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `MieG` is `AtmosphereSettings.MieG` and `Samples` is 16.
+- In `SkyConstants`, `MoonDirection` is the negated sun direction, `MoonColor` is (0.5, 0.6, 1.0), and `MoonLuminance` and `NightSkyLuminance` are `Photometry.FullMoonLuminance` and `Photometry.NightSkyLuminance` times the pre-exposure. `SkyViewIndex` is the sky-view LUT's view, resolved in the execute lambda.
 - `TerrainConstants` take the chunk's `Origin`, its vertex view, the three array views, `PbrSettings.NormalStrength` and `AoMapStrength`, and a `ParallaxDepth` of 0.25. `MaterialFlags` sets bit 0 for `UseNormalMap`, bit 1 for `UseAoMap`, bit 2 for `UseSpecularMap`, and bit 3 for `UseParallax`. With an occlusion texture it sets bit 4, and `ScreenOcclusionIndex` is the occlusion's view, resolved in the execute lambda. `PbrSettings(UseNormalMap, NormalStrength, UseAoMap, AoMapStrength, UseSpecularMap, UseParallax)` comes from the `GraphicsSettings` members of the same names, where `UseSpecularMap` and `UseParallax` default to true.
 - `SunDiskConstants.Compute(sun)` returns null for no sun, an illuminance of 0 or less, or a sun more than 0.03 below the horizon in the sine of its elevation. Otherwise `ToSun` is the normalized negated direction, `Elevation` is its Y component, `ElevationFade` rises linearly from 0 at -0.03 to 1 at the horizon, `Luminance` is `Photometry.SunDiskLuminance` of the pre-exposed illuminance capped at `Photometry.HalfPrecisionSceneCeiling`, and `Size` is `100 * tan(SunAngularRadiusRadians)`.
 - `OutputConstants.Exposure` is `ExposureSettings.Exposure / Lighting.PreExposure`, the compensation times the inverse pre-exposure, so `output_ps` multiplies the pre-exposed scene by the adapted absolute exposure, the compensation, and the inverse pre-exposure. `Underwater` is 1 when `IsUnderwater` is set, `Time` is `RenderContext.Time`, and `InverseScreenSize` is the reciprocal of the camera's screen size. `ExposureIndex` is the exposure buffer's raw SRV, `BloomStrength` is `PostProcessSettings.BloomIntensity`, and `LocalStrength` is `ExposureSettings.LocalExposureStrength`. `Flags` sets bit 0 with a bloom result and bit 1 with local exposure levels, and `BloomIndex`, `LocalRegionIndex`, and `LocalFrameIndex` are their views, resolved in the execute lambda, or 0 without them.
@@ -2603,8 +2604,6 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `MatrixOrderTests` | A Faker matrix with entries in [-1, 1], uploaded as `FrameConstants.ViewProjection` through a 256-byte-aligned upload allocation and `SetConstantBuffer`, transforms a Faker vector in [-1, 1] as `Vector4.Transform` does. | 1e-4 per component |
 | `ScreenOrientationTests` | A triangle over (-1, 0), (3, 0), (-1, 2) with `CullMode.None` fills exactly the top half of an `Rgba8Unorm` target of Faker width and even Faker height with the Faker color, from row 0, and leaves the bottom half at the Faker clear color. `NdcToScreenUv(ScreenUvToNdc(uv))` returns a Faker uv, and `ScreenUvToNdc(0, 0)` is (-1, 1). | 1/255 for colors, 1e-6 for the mapping |
 | `WindingTests` | With `CullMode.Back`, the full-screen triangle (-1, -1), (-1, 3), (3, -1), which is clockwise on screen, covers every texel in its Faker color, and the same vertices in counterclockwise order leave every texel at the clear color. | 1/255 |
-| `SkyIlluminanceTests` | Six cases through `SkyProbe`. At the zenith the direct beam outshines the sky's illuminance 3 to 11 times and the sky matches `DaylightModel.DiffuseHorizontalIlluminance` within a factor of 2. At the horizon the sky outshines the direct beam. The sky's illuminance falls from 60 to 10 degrees. Looking at the sun, the pre-exposed sky radiance stays within half precision at 0.5, 5, 20, 45, and 90 degrees and is dimmer than the pre-exposed solar disk at 5, 20, 45, and 90 degrees. | The stated ranges |
-| `TwilightSkyTests` | The zenith radiance stays blue dominant at 0, -3, and -6 degrees, and its luminance never rises as the sun sets from 10 to -12 degrees. | Strict ordering |
 | `SunDiskTests` | The built `sun_ps`, sampled at the disk center into a 1x1 `Rgba32Float` target with `Color` (1, 1, 1), `Elevation` 1, and `ElevationFade` 1, renders the zenith disk at 1.469467e9 nits once the pre-exposure is divided out, keeps the pre-exposed zenith disk in [1, 65504], and is dimmer at 5 degrees than at 60 degrees. | 5% for the absolute luminance |
 | `SunPassTests` | Three cases rendered through `SunGraphPass` into an imported `Rgba16Float` target over a cleared depth, with a camera at the origin looking at the sun and `RenderContextBuilder` inputs. The pre-exposed disk luminance at 45 and 90 degrees, the half-precision headroom at 0.5, 5, 15, 20, 30, 45, and 90 degrees, and the solar angular diameter at zenith. | 1% for the luminance, 10% for the diameter |
 | `OutputTransformTests` | Through `OutputTransformProbe`, infinity, NaN, 100, 33000, and 65504 at a gain of 1 render white, and negative infinity, -1000, and -0.5 render black. Middle gray metered by `PhysicalCamera.ExposureFromAverageLuminance` renders strictly between black and white. A middle-gray scene under a bloom of 4 renders brighter on average by more than 0.05 at a bloom strength of 0.5 than at 0.02. Every color channel of every texel is checked. | 2/255 from white or black |
@@ -2612,14 +2611,14 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `ExecutorTimingTests` | After four frames of a two-pass graph, `LastTimings` holds exactly the two pass names in order, each with milliseconds at or above 0 and below 1000. With different pass names every frame and one device frame without an `Execute`, `LastTimings` holds the names of the frame two device frames back. | none |
 | `PipelineLibraryTests` | Equal keys return the same handle, and an apply with nothing pending keeps the handle. A `fullscreen_vs` and `output_ps` pipeline whose pixel shader is replaced twice by `DefinedColor.hlsl` variants draws each variant's color across the whole target. | 1/255 |
 | `GpuChunkMeshStoreTests` | A dirty chunk goes through `Update` and `PrepareUploads`, polled across frames until the background meshing completes, and its recorded uploads leave the vertex and index buffers holding exactly the mesh's floats and indices. After `Update` without the chunk, `Meshes` is empty and validation stays clean across two more frames. A chunk that completes meshing twice before one `PrepareUploads` yields one upload, whose mesh is the resident one. | exact |
-| `CrossBackendEquivalenceTests` | For each of the five `SyntheticPreset` scenes with repeatable frames, the display on Direct3D 12 and on Vulkan differs by more than 4/255 in some color channel in at most 0.5% of texels. On each backend, for noon, dawn, and night, the top row's mean color is more than 0.1 from the bottom row's, so the image holds both sky and terrain. Each preset shows its feature on each backend. The noon top row's mean blue radiance is more than 2 times its red. The dawn mean luminance is more than 100 times below noon's. The night mean luminance is more than 30 times below dawn's. The cave top row's mean luminance is more than 10 times below the noon top row's. The underwater display's mean blue is more than 3 times its red. | 4/255 per channel, 0.5% of texels. The feature bounds sit at least 1.7 times below the measured ratios, which are noon 3.45, dawn 2160, night 357, cave 19.1, and underwater 5.44. |
+| `CrossBackendEquivalenceTests` | For each of the five `SyntheticPreset` scenes with repeatable frames, the display on Direct3D 12 and on Vulkan differs by more than 4/255 in some color channel in at most 0.5% of texels. On each backend, for noon, dawn, and night, the top row's mean color is more than 0.1 from the bottom row's, so the image holds both sky and terrain. Each preset shows its feature on each backend. The noon top row's mean blue radiance is more than 2 times its red. The dawn mean luminance is more than 100 times below noon's. The night mean luminance is more than 30 times below dawn's. The cave top row's mean luminance is more than 5 times below the noon top row's. The underwater display's mean blue is more than 3 times its red. | 4/255 per channel, 0.5% of texels. The feature bounds sit at least 1.7 times below the measured ratios, which are noon 3.60, dawn 4539, night 133.5, cave 8.88, and underwater 5.80. The cave ceiling is lit by the IBL, whose capture evaluates `SkyRadiance`, 1.2 to 1.7 times brighter than the sky-view LUT the sky pass draws between 10 and 45 degrees above the horizon, so the cave bound is 5. |
 | `BlockEditRemeshTests` | With repeatable frames, after three stone blocks are set in front of the camera and the chunk is marked dirty, every frame before the chunk's new mesh is resident matches the frame before the edit, the frame whose upload lands changes more than 1% of texels, and the next frame matches it. | 1/255 per channel |
 
 The feature GPU test classes are described with their features.
 
 | Test classes | Section |
 |---|---|
-| `AtmosphereLutTests`, `SkyViewLutTests` | Atmosphere |
+| `AtmosphereLutTests`, `SkyViewLutTests`, `SkyPassTests` | Atmosphere |
 | `ShadowPenumbraShaderTests`, `ShadowPassTests`, `ShadowSamplingTests` | Shadow tests |
 | `SceneLightingTests`, `SceneShadowTests`, `SceneWaterTests`, `ScenePostProcessingTests`, `SceneExposureTests`, `SceneMaterialTests` | Scene tests |
 | `StaticMeshTests` | Static meshes |
@@ -2635,7 +2634,7 @@ The feature GPU test classes are described with their features.
 
 `output_ps` adds a TPDF dither of at most 1.5/255, and the `Rgba8Unorm` write rounds to the nearest of 255 steps, so a clipped channel lands at most 2/255 from 0 or 1. `OutputTransformTests` therefore takes white as at least 1 - 2/255 and black as at most 2/255. Its middle-gray case asserts the range between those bounds, so it fails when the metered middle gray clips to either end. Its bloom case compares two bloom strengths with the scene and bloom textures uniform, so the comparison depends on the composite alone.
 
-The equivalence tolerance absorbs rasterization and transcendental differences between drivers, while a Y flip, a winding error, or a wrong exposure on one backend moves far more than 0.5% of the texels by more than 4/255. One tolerance serves all five presets on hardware devices and on WARP against lavapipe. Noon, dawn, and cave differ by at most 4/255 everywhere. Night and underwater differ by up to 46/255 in isolated texels, which make up 0.02% of the image, a 25-fold margin under the 0.5% bound.
+The equivalence tolerance absorbs rasterization and transcendental differences between drivers, while a Y flip, a winding error, or a wrong exposure on one backend moves far more than 0.5% of the texels by more than 4/255. One tolerance serves all five presets on hardware devices and on WARP against lavapipe. Noon, dawn, cave, and underwater differ by at most 4/255 everywhere. Night differs by up to 21/255 in isolated texels, which make up 0.02% of the image, a 25-fold margin under the 0.5% bound.
 
 The GPU-free tests over the RHI renderer's pure pieces are `RenderGraphCompilerTests`, `RenderGraphCompilerBarrierTests`, `RenderGraphCompilerImportTests`, `PassBuilderTests`, `GraphResourceTableTests`, `TransientPoolTests`, `PendingPassNamesTests`, `RenderGraphExecutorAttachmentTests`, `ClipRectScissorTests`, `PassTimingsTests`, `PipelineLibraryCacheTests`, `ChunkResidencyTests`, `ChunkUploadBudgetTests`, `ChunkVisibilityTests`, `SunDiskConstantsTests`, `FrameConstantsUploadTests`, `SunShadowCascadesTests`, `WaterGraphPassTests`, `BloomPyramidTests` in `Frame`, `ShadowCascadesTests`, `ClusterGridTests`, `ClusterLightAssignmentTests`, `ExposureAdaptationTests`, `AutoExposureWindowTests`, `LocalExposurePyramidTests`, `TemporalJitterTests`, `TemporalHistoryTests`, `IblBakeScheduleTests`, `IblBakeInputsTests`, `ShaderDependencyIndexTests`, `ShaderStructReflectorTests`, `SharedStructLayoutTests`, `GameSunTests` in `RhiGpu`, plus `SwapchainImageStatesTests`, `SmokeArgumentsTests`, and `GameRenderContextBuilderTests` in the client tests. `RenderGraphExecutorAttachmentTests` records into `RecordingCommandList`, a command list that keeps only its rendering scopes, because NSubstitute cannot proxy the span parameters of `ICommandList.Barrier`.
 
