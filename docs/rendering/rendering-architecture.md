@@ -1639,6 +1639,50 @@ The pipeline is `shadow_vs` and `shadow_ps` with `Format.Unknown`, which makes i
 
 `ShadowSample.hlsl` reads its `ShadowSampleConstants` (light-space matrix, grid center, layer, normal, penumbra scale, direction to the sun, depth range, texel size, grid spacing, grid count, and map view) from the constant buffer at `b1` and its output buffer index from the pass constants.
 
+## Contact shadows
+
+`ContactShadowGraphPass` in `SharpCraft.Engine.Rendering.Frame` marches a short ray from every pixel toward the sun over the scene depth and writes 0 where a nearby surface blocks it and 1 elsewhere. It catches the contact shadows under small details that the cascades are too coarse to resolve. The scene renderer adds the pass only in a frame with sun shadows, so the pass assumes a sun.
+
+| Type | Contents |
+|---|---|
+| `ContactShadowDraw(Depth, FrameIndex)` | The scene depth the rays are marched over, which needs `ShaderResource` usage, and the frame counter that shifts the start dither. |
+| `ContactShadowConstants(DepthIndex, StepCount, RayLength, Thickness, FrameJitter)` | The pass constants, 20 bytes, in Shared structs. |
+
+`ContactShadowGraphPass.Add(scene, draw)` returns the contact shadow texture.
+
+| Pass | Uses | Pipeline | Draw |
+|---|---|---|---|
+| Contact shadows | Creates "Contact shadows", an `R16Float` texture at the camera's screen size with `RenderTarget` and `ShaderResource` usage. `ReadTexture` on the depth and `WriteColor` on the contact shadows with `DontCare`. | `fullscreen_vs`, `contact_shadows_ps`, `R16Float`, `CullMode.None`, `Opaque`, no depth | The frame constants at `b1` and one full-screen triangle with `ContactShadowConstants`, where `StepCount` is 16, `RayLength` 0.4, `Thickness` 0.1, and `FrameJitter` `(FrameIndex % 8) / 8`. |
+
+`Passes/ContactShadows.hlsl`'s `PSMain` takes `FullscreenVaryings` and returns one float.
+
+- It `Load`s the depth at `SV_Position`. A depth of 0 or less is the sky and returns exactly 1.
+- The origin is `mul(float4(Ndc, depth, 1), InverseViewProjection)` divided by w, as the volumetric march reconstructs the opaque surface.
+- The dither is `frac(CalculateInterleavedGradientNoise(SV_Position.xy) + FrameJitter)`, with the noise from `Common/Math.hlsli`.
+- Step `s` from 1 to `StepCount` lies at `(s + dither) * RayLength / (StepCount + 1)` meters from the origin toward `-SunDirection`.
+- Each step projects through `ViewProjection`. A step with a clip w of 0 or less or a `NdcToScreenUv` uv outside [0, 1] ends the march. The depth at the uv is sampled through `SamplerPointClamp` with `SampleLevel`, and a sampled depth of 0 or less is sky and skips the step.
+- The view distances are `Near / depth` for the step's NDC depth and for the sampled depth. The first step whose scene surface lies in front of it by more than `0.01 * stepDistance` and by at most `Thickness` returns 0. A march that finds none returns 1.
+
+| Decision | Reason |
+|---|---|
+| The ray is 0.4 meters long. | It covers the contact region under blocks, torches, and small props, which the 2048-texel cascades blur over, and stays short enough that the cascades own every longer shadow. |
+| The march takes 16 steps of 0.4 / 17 meters, and the first step lies at least one step from the surface. | A step of about 2.4 centimeters is a quarter of the thickness, so the march cannot step across an occluder's 0.1 meter band. Starting a full step out lifts the first sample off the receiver, so point sampling the receiver's own depth cannot shadow it. |
+| A surface occludes a step only when it lies at most 0.1 meters in front of it in view distance. | The depth buffer holds only front surfaces, so a thicker test would treat the space behind every silhouette as solid and cast long false shadows behind thin objects. |
+| The bias is 1% of the step's view distance. | Point sampling returns the depth at the nearest texel center, which differs from the step's own depth by up to half a texel's footprint along the surface's slope. That footprint grows linearly with distance, so the bias does too. |
+| The start is dithered by interleaved gradient noise of the pixel plus `(FrameIndex % 8) / 8`. | The noise spreads the step positions between neighboring pixels, and the frame offset moves them each frame, so TAA averages the banding of 16 steps away. |
+| The march reads the full-resolution depth linearly, with no Hi-Z. | A 0.4 meter ray crosses only a few dozen texels on screen, so 16 linear samples cover it, and a hierarchical traversal saves nothing over so short a ray. |
+
+`ContactShadowScene` in `RhiGpu` draws, in an "Opaque" pass, a 5 by 5 meter ground quad at Y 0 centered on the origin and a 0.2 meter cube standing on it over the origin as one `GpuStaticMesh` through the `static_mesh_vs` and `static_mesh_ps` pipeline, into an `Rgba16Float` color and a `D32Float` depth with `ShaderResource` usage. The camera sits at (0, 1.2, 1) looking at the origin with a 70 degree reversed-Z infinite projection at 256 by 144, and the frame constants come from `FrameConstantsUpload.Create` with a sun shining along +X at a Faker elevation of 20 to 40 degrees, so the cube's shadow falls toward +X. `Render(frameIndex)` adds `ContactShadowGraphPass` and reads the depth and the contact shadows back through `GraphProbe.hlsl`'s `PSSample`.
+
+`ContactShadowTests` run on both backends with a Faker frame index.
+
+| Case | Proves | Tolerance |
+|---|---|---|
+| Shadow side | Ground 0.01 to 0.05 meters from the cube's +X face, at a Faker Z of 0.05 to 0.08, reads 0. | exact |
+| Far ground | Ground 2 meters behind the cube's -Z face reads 1. | exact |
+| Sun side | Ground 0.01 to 0.05 meters from the cube's -X face, at a Faker Z of 0.05 to 0.08, reads 1. | exact |
+| Sky | Every texel whose depth is 0 reads 1. | exact |
+
 ## Scene renderer
 
 `SceneRenderer(device, pipelines, chunks, clusters, environment, shadowMap, history, exposure, skyVisibility)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. `clusters` is the `LightClusters` that culls the frame's point lights, `environment` is the `EnvironmentLighting` that bakes the IBL maps, `shadowMap` is the `ShadowMap` the sun's cascades render into, `history` is the `TemporalHistory` the TAA resolve reads and writes, `exposure` is the `HistogramExposure` that meters the scene, and `skyVisibility` is the `SkyVisibilityClipmap` the terrain and water trace. The caller creates and disposes all six. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size. `AddPasses` returns the `SceneTargets`, so a caller can add passes that read the scene color or depth after the scene, as the GPU tests do to read back the scene radiance. The returned color is the scene before the TAA resolve.
