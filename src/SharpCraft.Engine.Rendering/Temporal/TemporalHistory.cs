@@ -41,9 +41,9 @@ public sealed class TemporalHistory(IGpuDevice device) : IDisposable
     public Matrix4x4 PreviousViewProjection { get; private set; }
 
     /// <summary>
-    /// Whether <see cref="ReadTexture"/> holds a resolved frame.
+    /// What <see cref="ReadTexture"/> holds.
     /// </summary>
-    public bool IsValid { get; private set; }
+    public TemporalHistoryState State { get; private set; }
 
     /// <summary>
     /// Creates both textures at the size on the first call. A later call at another size releases them through the device's release
@@ -62,7 +62,7 @@ public sealed class TemporalHistory(IGpuDevice device) : IDisposable
         _textures = [device.CreateTexture(desc, _names[0]), device.CreateTexture(desc, _names[1])];
         _desc = desc;
         _writeIndex = 0;
-        IsValid = false;
+        State = TemporalHistoryState.Empty;
     }
 
     /// <summary>
@@ -73,8 +73,13 @@ public sealed class TemporalHistory(IGpuDevice device) : IDisposable
     {
         _writeIndex = 1 - _writeIndex;
         PreviousViewProjection = viewProjection;
-        IsValid = true;
+        State = TemporalHistoryState.Resolved;
     }
+
+    /// <summary>
+    /// Empties the history, so the next resolve passes its frame through instead of blending a frame that is no longer the previous one.
+    /// </summary>
+    public void Invalidate() => State = TemporalHistoryState.Empty;
 
     /// <summary>
     /// Writes the resolve's constants into a constant-buffer-aligned upload allocation of the current frame.

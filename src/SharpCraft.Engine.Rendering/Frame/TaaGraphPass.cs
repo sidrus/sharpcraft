@@ -1,6 +1,7 @@
 using System.Numerics;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
+using SharpCraft.Engine.Rendering.Temporal;
 using SharpCraft.Engine.Rhi;
 using TextureLayout = SharpCraft.Engine.Rhi.TextureLayout;
 
@@ -31,16 +32,17 @@ public static class TaaGraphPass
             throw new ArgumentException("The TAA view-projection has no inverse.", nameof(draw));
         }
 
+        var hasHistory = history.State == TemporalHistoryState.Resolved;
         var constants = new TaaConstants
         {
             InverseViewProjection = inverseViewProjection,
             PreviousViewProjection = history.PreviousViewProjection,
-            HistoryValid = history.IsValid ? 1u : 0u,
+            HistoryValid = hasHistory ? 1u : 0u,
             TexelSize = new Vector2(1.0f / camera.ScreenWidth, 1.0f / camera.ScreenHeight),
             BlendFactor = BlendFactor
         };
         var graph = scene.Graph;
-        var read = graph.ImportTexture("TAA history", history.ReadTexture, history.Desc, history.IsValid ? _resolved : _undefined, _resolved);
+        var read = graph.ImportTexture("TAA history", history.ReadTexture, history.Desc, hasHistory ? _resolved : _undefined, _resolved);
         var target = graph.ImportTexture("TAA resolved", history.WriteTexture, history.Desc, _undefined, _resolved);
         graph.AddPass(
             "TAA resolve",

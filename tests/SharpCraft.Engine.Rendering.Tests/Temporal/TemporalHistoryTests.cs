@@ -28,7 +28,7 @@ public class TemporalHistoryTests
 
         history.Desc.Should().Be(new TextureDesc(size.Width, size.Height, 1, Format.Rgba16Float, TextureUsage.RenderTarget | TextureUsage.ShaderResource));
         history.ReadTexture.Should().NotBe(history.WriteTexture);
-        history.IsValid.Should().BeFalse();
+        history.State.Should().Be(TemporalHistoryState.Empty);
     }
 
     [Fact]
@@ -44,7 +44,21 @@ public class TemporalHistoryTests
 
         new[] { history.ReadTexture, history.WriteTexture }.Should().Equal(written, read);
         history.PreviousViewProjection.Should().Be(viewProjection);
-        history.IsValid.Should().BeTrue();
+        history.State.Should().Be(TemporalHistoryState.Resolved);
+    }
+
+    [Fact]
+    public void Invalidate_AfterAResolve_ShouldEmptyTheHistoryAndKeepTheTextures()
+    {
+        using var history = new TemporalHistory(_device);
+        history.Prepare(CreateSize());
+        history.Advance(CreateMatrix());
+        var textures = new[] { history.ReadTexture, history.WriteTexture };
+
+        history.Invalidate();
+
+        new[] { history.ReadTexture, history.WriteTexture }.Should().Equal(textures);
+        history.State.Should().Be(TemporalHistoryState.Empty);
     }
 
     [Fact]
@@ -59,7 +73,7 @@ public class TemporalHistoryTests
         history.Prepare(size);
 
         new[] { history.ReadTexture, history.WriteTexture }.Should().Equal(textures);
-        history.IsValid.Should().BeTrue();
+        history.State.Should().Be(TemporalHistoryState.Resolved);
     }
 
     [Fact]
@@ -78,7 +92,7 @@ public class TemporalHistoryTests
         _device.Received(1).Release(replaced[1]);
         new[] { history.ReadTexture, history.WriteTexture }.Should().NotIntersectWith(replaced);
         history.Desc.Width.Should().Be(newSize.Width);
-        history.IsValid.Should().BeFalse();
+        history.State.Should().Be(TemporalHistoryState.Empty);
     }
 
     private Extent2D CreateSize() => new(_faker.Random.Int(1, 3840), _faker.Random.Int(1, 2160));

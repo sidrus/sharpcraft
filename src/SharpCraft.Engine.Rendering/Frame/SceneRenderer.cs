@@ -93,7 +93,16 @@ public sealed class SceneRenderer(
                     frameIndex));
         }
 
-        var resolved = effects.UseTaa ? TaaGraphPass.Add(scene, new TaaDraw(targets.Color, targets.Depth, history, viewProjection)) : targets.Color;
+        var resolved = targets.Color;
+        if (effects.UseTaa)
+        {
+            resolved = TaaGraphPass.Add(scene, new TaaDraw(targets.Color, targets.Depth, history, viewProjection));
+        }
+        else
+        {
+            history.Invalidate();
+        }
+
         var exposureViews = exposure.AddPasses(
             graph,
             new ExposureFrame(
