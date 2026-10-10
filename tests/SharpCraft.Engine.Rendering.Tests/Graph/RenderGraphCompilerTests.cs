@@ -1,3 +1,4 @@
+using System.Numerics;
 using AwesomeAssertions;
 using Bogus;
 using SharpCraft.Engine.Rendering.Graph;
@@ -240,6 +241,131 @@ public class RenderGraphCompilerTests
         var compile = () => RenderGraphCompiler.Compile(graph.Describe());
 
         compile.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Compile_WhenGraphicsPassDeclaresAttachments_ShouldCarryLoadOpsAndClearValues()
+    {
+        var graph = new RenderGraph();
+        var desc = GraphFakes.TextureDescs.Generate();
+        var clearColor = new Vector4(_faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float(), _faker.Random.Float());
+        var clearDepth = _faker.Random.Float();
+        var (cleared, loaded, depth) = (default(TextureRef), default(TextureRef), default(TextureRef));
+        graph.AddPass(
+            Name(),
+            pass =>
+            {
+                cleared = pass.CreateTexture(Name(), desc);
+                loaded = pass.CreateTexture(Name(), desc);
+                depth = pass.CreateTexture(Name(), desc with { Format = Format.D32Float });
+                pass.WriteColor(cleared, LoadOp.Clear, clearColor);
+                pass.WriteColor(loaded, LoadOp.Load);
+                pass.WriteDepth(depth, LoadOp.Clear, clearDepth);
+                pass.HasSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[0].Attachments.Should().BeEquivalentTo(
+            new PassAttachments(
+                [new GraphColorAttachment(cleared.Index, 0, LoadOp.Clear, clearColor), new GraphColorAttachment(loaded.Index, 0, LoadOp.Load, Vector4.Zero)],
+                new GraphDepthAttachment(depth.Index, LoadOp.Clear, clearDepth, false),
+                new Extent2D(desc.Width, desc.Height)));
+    }
+
+    [Fact]
+    public void Compile_WhenPassOnlyTestsDepth_ShouldAttachReadOnlyDepth()
+    {
+        var graph = new RenderGraph();
+        var desc = GraphFakes.TextureDescs.Generate() with { Format = Format.D32Float };
+        var depth = default(TextureRef);
+        graph.AddPass(
+            Name(),
+            pass =>
+            {
+                depth = pass.CreateTexture(Name(), desc);
+                pass.WriteDepth(depth, LoadOp.Clear);
+            },
+            _noop);
+        graph.AddPass(
+            Name(),
+            pass =>
+            {
+                pass.ReadDepth(depth);
+                pass.HasSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[1].Attachments.Should().BeEquivalentTo(
+            new PassAttachments([], new GraphDepthAttachment(depth.Index, LoadOp.Load, 0, true), new Extent2D(desc.Width, desc.Height)));
+    }
+
+    [Fact]
+    public void Compile_WhenColorTargetsAMip_ShouldSizeAttachmentsToTheMip()
+    {
+        var graph = new RenderGraph();
+        var mip = _faker.Random.Int(1, 4);
+        var desc = GraphFakes.TextureDescs.Generate() with { MipLevels = mip + 1 };
+        graph.AddPass(
+            Name(),
+            pass =>
+            {
+                pass.WriteColor(pass.CreateTexture(Name(), desc).Mip(mip), LoadOp.DontCare);
+                pass.HasSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.Passes[0].Attachments.Should().BeEquivalentTo(new { Size = new Extent2D(Math.Max(1, desc.Width >> mip), Math.Max(1, desc.Height >> mip)) });
+    }
+
+    [Fact]
+    public void Compile_WhenTransientsAreUsed_ShouldReportFirstAndLastUseOfTheSurvivingPasses()
+    {
+        var graph = new RenderGraph();
+        var (textureName, outputName, bufferName) = (Name(), Name(), Name());
+        var (textureDesc, outputDesc, bufferDesc) = (GraphFakes.TextureDescs.Generate(), GraphFakes.TextureDescs.Generate(), GraphFakes.BufferDescs.Generate());
+        var (texture, output, buffer) = (default(TextureRef), default(TextureRef), default(BufferRef));
+        graph.AddPass(Name(), pass => pass.WriteColor(pass.CreateTexture(Name(), GraphFakes.TextureDescs.Generate()), LoadOp.Clear), _noop);
+        graph.AddPass(
+            Name(),
+            pass =>
+            {
+                texture = pass.CreateTexture(textureName, textureDesc);
+                buffer = pass.CreateBuffer(bufferName, bufferDesc);
+                pass.WriteColor(texture, LoadOp.Clear);
+                pass.WriteBuffer(buffer);
+            },
+            _noop);
+        graph.AddPass(
+            Name(),
+            pass =>
+            {
+                output = pass.CreateTexture(outputName, outputDesc);
+                pass.ReadTexture(texture);
+                pass.WriteColor(output, LoadOp.Clear);
+            },
+            _noop);
+        graph.AddPass(
+            Name(),
+            pass =>
+            {
+                pass.ReadTexture(output);
+                pass.ReadBuffer(buffer, BarrierSync.PixelShading);
+                pass.HasSideEffects();
+            },
+            _noop);
+
+        var compiled = RenderGraphCompiler.Compile(graph.Describe());
+
+        compiled.TransientTextures.Should().BeEquivalentTo(
+            [new TransientTexture(texture.Index, textureName, textureDesc, 0, 1), new TransientTexture(output.Index, outputName, outputDesc, 1, 2)],
+            options => options.WithStrictOrdering());
+        compiled.TransientBuffers.Should().BeEquivalentTo([new TransientBuffer(buffer.Index, bufferName, bufferDesc, 0, 2)]);
     }
 
     private TextureRef ImportShaderResource(RenderGraph graph)

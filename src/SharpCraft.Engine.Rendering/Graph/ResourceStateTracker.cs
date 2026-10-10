@@ -55,7 +55,63 @@ internal sealed class ResourceStateTracker
     /// <summary>
     /// Brings every import into its final state, or into one common state when it has none.
     /// </summary>
-    public GraphEnd Finish() => new(new GraphBarriers([], []), [], []);
+    public GraphEnd Finish()
+    {
+        var textureBarriers = new List<GraphTextureBarrier>();
+        var textureEnds = new List<TextureEndState>();
+        var bufferBarriers = new List<GraphBufferBarrier>();
+        var bufferEnds = new List<BufferEndState>();
+
+        for (var index = 0; index < _textures.Length; index++)
+        {
+            if (_description.Textures[index].Import is not { } import)
+            {
+                continue;
+            }
+
+            var whole = new TextureRef(index, TextureRef.AllMips);
+
+            if (import.Final is { } final)
+            {
+                textureBarriers.AddRange(TransitionTexture(new GraphTextureUse(whole, final), SubresourceTransitions.ApplyFinal));
+                continue;
+            }
+
+            var states = _textures[index]
+                .Select(SubresourceTransitions.Current)
+                .Distinct()
+                .ToList();
+
+            if (states.Count == 1)
+            {
+                textureEnds.Add(new TextureEndState(index, states[0]));
+                continue;
+            }
+
+            var lastUse = _lastTextureUses[index];
+            textureBarriers.AddRange(TransitionTexture(new GraphTextureUse(whole, lastUse), SubresourceTransitions.ApplyFinal));
+            textureEnds.Add(new TextureEndState(index, lastUse));
+        }
+
+        for (var index = 0; index < _buffers.Length; index++)
+        {
+            if (_description.Buffers[index].Import is not { } import)
+            {
+                continue;
+            }
+
+            if (import.Final is { } final)
+            {
+                bufferBarriers.AddRange(TransitionBuffer(new GraphBufferUse(new BufferRef(index), final), SubresourceTransitions.ApplyFinal));
+                continue;
+            }
+
+            var current = SubresourceTransitions.Current(_buffers[index]);
+            bufferEnds.Add(new BufferEndState(index, new BufferAccess(current.Sync, current.Access)));
+        }
+
+        return new GraphEnd(new GraphBarriers(textureBarriers, bufferBarriers), textureEnds, bufferEnds);
+    }
 
     private List<GraphTextureBarrier> TransitionTexture(GraphTextureUse use, Func<SubresourceState, TextureAccess, StateChange> rule)
     {
