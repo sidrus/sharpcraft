@@ -756,6 +756,8 @@ The manifest holds these entries, none with defines.
 | `atmosphere_transmittance_ps` | `Passes/AtmosphereLut.hlsl` | `PSTransmittance` | Pixel |
 | `atmosphere_multiple_scattering_ps` | `Passes/AtmosphereLut.hlsl` | `PSMultipleScattering` | Pixel |
 | `atmosphere_sky_view_ps` | `Passes/AtmosphereLut.hlsl` | `PSSkyView` | Pixel |
+| `aerial_perspective_lut_ps` | `Passes/AerialPerspectiveLut.hlsl` | `PSMain` | Pixel |
+| `aerial_perspective_ps` | `Passes/AerialPerspective.hlsl` | `PSMain` | Pixel |
 | `sun_vs`, `sun_ps` | `Passes/Sun.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `terrain_vs`, `terrain_ps` | `Passes/Terrain.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
 | `depth_prepass_ps` | `Passes/Terrain.hlsl` | `PSDepthPrepass` | Pixel |
@@ -780,7 +782,7 @@ The manifest holds these entries, none with defines.
 | `bloom_down_ps` | `Passes/BloomDown.hlsl` | `PSMain` | Pixel |
 | `bloom_up_ps` | `Passes/BloomUp.hlsl` | `PSMain` | Pixel |
 
-`sky_ps`, `output_ps`, `copy_ps`, `gtao_ps`, both volumetric shaders, `taa_resolve_ps`, both log-luminance shaders, and both bloom shaders run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`, which are the sky, sun, terrain, static mesh, water, GTAO, and volumetric march shaders. `Shadow.hlsl` binds `ShadowViewConstants`, `cluster_cull_cs` binds `ClusterCullConstants`, and `taa_resolve_ps` binds `TaaConstants` at `b1` instead. `output_ps`, `copy_ps`, `volumetric_composite_ps`, the log-luminance and bloom shaders, `imgui_*`, the IBL compute shaders, and the auto-exposure compute shaders read only their pass constants.
+`sky_ps`, `output_ps`, `copy_ps`, `gtao_ps`, both volumetric shaders, `taa_resolve_ps`, both log-luminance shaders, both bloom shaders, and both aerial perspective shaders run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`, which are the sky, sun, terrain, static mesh, water, GTAO, volumetric march, and aerial perspective shaders. `Shadow.hlsl` binds `ShadowViewConstants`, `cluster_cull_cs` binds `ClusterCullConstants`, and `taa_resolve_ps` binds `TaaConstants` at `b1` instead. `output_ps`, `copy_ps`, `volumetric_composite_ps`, the log-luminance and bloom shaders, `imgui_*`, the IBL compute shaders, and the auto-exposure compute shaders read only their pass constants.
 
 | Header | Contents |
 |---|---|
@@ -864,7 +866,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 
 `MoonDirection` is the direction moonlight travels. `SkyViewIndex` is the bindless index of the sky-view LUT. The sky takes the sun's direction from `FrameConstants`.
 
-`AtmosphereConstants`, 48 bytes, pass constants of the three atmosphere LUT shaders, described in Atmosphere.
+`AtmosphereConstants`, 48 bytes, pass constants of the three atmosphere LUT shaders and `aerial_perspective_lut_ps`, described in Atmosphere.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -876,6 +878,13 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 36 | `OzoneScale` | `float` |
 | 40 | `TransmittanceIndex` | `uint` |
 | 44 | `MultipleScatteringIndex` | `uint` |
+
+`AerialPerspectiveConstants`, 8 bytes, pass constants of `aerial_perspective_ps`, described in Atmosphere.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `AtlasIndex` | `uint` |
+| 4 | `DepthIndex` | `uint` |
 
 `SunConstants`, 40 bytes, pass constants of `sun_vs` and `sun_ps`.
 
@@ -1014,7 +1023,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 0 | `OutputIndex` | `uint` |
 | 4 | `Size` | `uint` |
 
-`WaterConstants`, 32 bytes, pass constants of `water_vs` and `water_ps`. `SceneColorIndex` is the opaque snapshot's view, or 0 without SSR. Bit 0 of `Flags` enables SSR and the bed depth.
+`WaterConstants`, 36 bytes, pass constants of `water_vs` and `water_ps`. `SceneColorIndex` is the opaque snapshot's view, or 0 without SSR. Bit 0 of `Flags` enables SSR and the bed depth. Bit 1 enables aerial perspective, and `AerialPerspectiveIndex` is then the aerial perspective atlas's view, or 0 without it.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -1024,6 +1033,7 @@ No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-
 | 20 | `SceneDepthIndex` | `uint` |
 | 24 | `NormalStrength` | `float` |
 | 28 | `Flags` | `uint` |
+| 32 | `AerialPerspectiveIndex` | `uint` |
 
 `CopyConstants`, 4 bytes, pass constants of `copy_ps`.
 
@@ -1425,7 +1435,7 @@ Each `Execute` records the timed pass names under `commands.FrameNumber` in a `P
 
 ## Atmosphere
 
-`AtmosphereLutGraphPass` in `SharpCraft.Engine.Rendering.Frame` renders the three lookup tables of Hillaire's sky and atmosphere model (Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020). The transmittance LUT holds the transmittance from a point to the top of the atmosphere. The multiple-scattering LUT holds the luminance that all scattering orders above the first add at a point, per unit of sun illuminance. The sky-view LUT holds the pre-exposed sky luminance around the viewer. `SceneRenderer` adds the LUT passes, and the sky pass reads the sky-view LUT and clamps every channel at `HalfPrecisionSceneCeiling`, because the pre-exposure follows the adapted exposure and a dark-adapted view can push the bright sky past half precision. The IBL capture and aerial perspective use `SkyRadiance`.
+`AtmosphereLutGraphPass` in `SharpCraft.Engine.Rendering.Frame` renders the three lookup tables of Hillaire's sky and atmosphere model (Hillaire, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique", EGSR 2020). The transmittance LUT holds the transmittance from a point to the top of the atmosphere. The multiple-scattering LUT holds the luminance that all scattering orders above the first add at a point, per unit of sun illuminance. The sky-view LUT holds the pre-exposed sky luminance around the viewer. `SceneRenderer` adds the LUT passes, and the sky pass reads the sky-view LUT and clamps every channel at `HalfPrecisionSceneCeiling`, because the pre-exposure follows the adapted exposure and a dark-adapted view can push the bright sky past half precision. The IBL capture uses `SkyRadiance`.
 
 | Decision | Reason |
 |---|---|
@@ -1481,6 +1491,53 @@ Each LUT maps its parameters to `[0, 1]` and then to texel centers, `0.5 / size 
 | `SkyPassTests` | Rendered through `AtmosphereLutGraphPass` and `SkyGraphPass` into an imported 33 by 33 `Rgba16Float` target, with a camera at the origin and a white sun in the XY plane. With all three scales at 0, a Faker sun 10 to 80 degrees up, and a Faker adapted exposure of 1 to 100, every texel equals `NightSkyRadiance` along its view ray. With the sun at the zenith, the camera looking at it, and an adapted exposure 1e4 times `DaylightModel.PreExposure`, every channel of every texel lies in [0, `HalfPrecisionSceneCeiling`]. Looking along a Faker direction 5 to 85 degrees up under a Faker sun 10 to 80 degrees up, the center texel equals `AtmosphereLutRig`'s sky view along that direction plus `NightSkyRadiance`. | 1e-3 relative, the stated range, 2% |
 
 The integration matches the pass's 32 steps, so the 3% bound measures the sky view's parameterization and filtering, whose largest deviation over 200 directions is 1.4%. The measured zenith ratio is 7.3, and the zenith sky illuminance is 14.2 klx against the model's 12.1 klx.
+
+### Aerial perspective
+
+`AerialPerspectiveGraphPass` in `SharpCraft.Engine.Rendering.Frame` hazes the scene with Hillaire's aerial perspective volume, stored as a 2D atlas. The atlas is a 1024 by 32 `Rgba16Float` transient named "Aerial perspective" that holds 32 depth slices of 32 by 32 texels side by side. Texel (x, y) belongs to slice `s = x / 32` and to the screen uv `((x % 32 + 0.5) / 32, (y + 0.5) / 32)`. Slice `s` stores the in-scattered luminance, single plus multiple scattering, times `AtmosphereConstants.SunIlluminance` in rgb and the mean of the rgb transmittance in alpha, both from the camera to `(s + 1) * 128` m along the view ray through that uv. No `SceneRenderer` pass calls `Add` yet.
+
+The view ray points from `CameraPosition` to the point that `FrameConstants.InverseViewProjection` maps the uv's NDC at depth 0.5 to, as the volumetric march builds it. The march starts at the viewer origin `(0, VIEWER_RADIUS, 0)` and runs `IntegrateScatteredLuminance` in 32 steps with the slice distance as its maximum distance. A ray below the horizon has its y component clamped to 0 and is renormalized, and a ray straight down marches along +X.
+
+| Decision | Reason |
+|---|---|
+| The volume is a 2D atlas rather than a 3D texture or a texture array. | The RHI has no 3D textures, and the executor attaches only layer 0 of an array as a color target. |
+| 32 slices of 128 m reach 4096 m. | The render distance slider tops out at 32 chunks, 512 m, so every visible surface lies inside the volume. |
+| One full-screen composite hazes the scene instead of code in every opaque shader. | It hazes terrain, static meshes, and anything else in the scene depth in one pass. |
+| `water_ps` applies aerial perspective to its own color. | The water binds no depth and blends over a scene whose opaque texels the composite has already hazed, so the composite cannot reach the water. |
+| Each atlas texel integrates from the camera to its slice distance on its own. | Every slice then equals the direct integration over its distance, at 32 steps for each of the 32,768 texels. |
+| A ray below the horizon marches horizontally. | The viewer sits 1 m above the planet, so a downward ray hits the planet within meters and would leave every surface below the camera unhazed. The world's 256 m of height is under a quarter of the 1,200 m aerosol scale height. |
+| The atlas pass and the composite are separate sources, `Passes/AerialPerspectiveLut.hlsl` and `Passes/AerialPerspective.hlsl`. | SPIR-V allows one push-constant block per module, and the two passes push different constants. |
+
+`Common/AerialPerspective.hlsli` reads the atlas.
+
+- `SampleAerialPerspective(atlasIndex, uv, distance)` takes `w = distance / 128 - 1`. A `w` below 0 lerps from `(0, 0, 0, 1)` at `w = -1` to slice 0. Otherwise it lerps slices `floor(w)` and `floor(w) + 1`, both clamped to slice 31, so any distance past 4096 m reads slice 31. Inside a slice the uv is clamped half a texel from the slice's edges, so bilinear filtering never reads the neighboring slice, and the sample goes through `SamplerLinearClamp` with `SampleLevel` 0.
+- `ApplyAerialPerspective(color, sample)` returns `color * sample.a + sample.rgb`.
+
+`AerialPerspectiveDraw(Targets, Luts)` holds the scene targets and the frame's `AtmosphereLuts`. `AerialPerspectiveGraphPass.Add(scene, draw)` adds two passes and returns the atlas, which `WaterDraw` takes.
+
+| Pass | Uses | Pipeline | Draw |
+|---|---|---|---|
+| Aerial perspective LUT | Creates the atlas with `RenderTarget` and `ShaderResource` usage, `ReadTexture` on the transmittance and multiple-scattering LUTs, and `WriteColor` on the atlas with `DontCare`. | `fullscreen_vs`, `aerial_perspective_lut_ps`, `Rgba16Float`, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with the frame constants at `b1` and `AtmosphereLutGraphPass.CreateConstants` with both LUT indices resolved. |
+| Aerial perspective | `ReadTexture` on the atlas and the scene depth, and `WriteColor` on the scene color with `Load`. | `fullscreen_vs`, `aerial_perspective_ps`, `Rgba16Float`, `CullMode.None`, `Transmittance`, no depth | One full-screen triangle with the frame constants at `b1` and `AerialPerspectiveConstants` with the atlas and depth views. |
+
+`aerial_perspective_lut_ps` derives its slice and uv from `SV_Position`. `aerial_perspective_ps` loads the scene depth at `SV_Position` and returns `(0, 0, 0, 1)` for a sky texel at depth 0. Otherwise it reconstructs the world position from the pixel's NDC and depth through `InverseViewProjection`, takes its distance from `CameraPosition`, and returns `SampleAerialPerspective` at the pixel's uv, which the `Transmittance` blend turns into `scene * T + S`.
+
+#### Aerial perspective tests
+
+`AerialPerspectiveRig` in `RhiGpu` runs one frame over an `AerialPerspectiveScene(Context, ClearColor, ClearDepth, Queries)`. A "Scene" pass clears an imported `Rgba16Float` scene color at the camera's screen size and a `D32Float` depth with `ShaderResource` usage, then the frame adds `AtmosphereLutGraphPass` and `AerialPerspectiveGraphPass`. A compute pass runs the `AerialPerspectiveProbe.hlsl` entry of each query with `AtmosphereConstants` and the resolved LUT indices bound at `b1`, and the rig returns the scene texels and the probe values. `CSSample` stores `SampleAerialPerspective` at a uv and distance. `CSIntegration` stores `IntegrateScatteredLuminance` in 32 steps from the viewer along a direction over a distance, times `SunIlluminance`, with the mean transmittance in alpha. The mirror is `AerialPerspectiveProbeConstants(Direction, OutputIndex, Uv, Distance, AtlasIndex, OutputOffset)`.
+
+`AerialPerspectiveTests` uses a 64 by 64 reversed-Z camera at a Faker position 60 to 70 m up with a Faker heading and a pitch of -20 to 20 degrees, a Faker sun 10 to 60 degrees up, and a Faker pre-exposure of 2e-5 to 5e-5. The test computes each expected ray direction in C# from the camera's inverse view-projection with the same horizon clamp.
+
+| Case | Proves | Tolerance |
+|---|---|---|
+| A sample at distance 0 at a Faker uv | It returns `(0, 0, 0, 1)`. | 1e-3 |
+| A sample at `(s + 1) * 128` m for a Faker slice and a Faker texel-center uv | Its rgb matches `CSIntegration` along the texel's ray over that distance, and its alpha matches the mean transmittance. | 3% per channel, 1e-3 |
+| Samples along one ray from 0 to 4096 m in 64 m steps | The in-scatter never decreases in any channel and the transmittance never increases. | Non-strict ordering |
+| A scene color cleared to a Faker color `c` over a depth cleared to a Faker depth 200 to 3000 m away | Every texel's color equals `c * T + S`, with `S` and `T` sampled through the probe at that texel's uv and distance. | 3e-3 |
+| The same scene over a depth cleared to 0 | Every texel keeps `c`. | 1e-3 |
+| The scene over depth with the Rayleigh, Mie, and ozone scales at 0 | Every texel keeps `c`. | 1e-3 |
+
+The composite cases compare color only, because the `Transmittance` blend also applies to the scene color's alpha.
 
 ## Shadows
 
@@ -2068,6 +2125,7 @@ The top Decisions table holds the shader depth test and the opaque snapshot.
 - When bit 0 of `LightingFlags` is set, the reflection samples the prefiltered cube at `PrefilterIndex` through `SamplerTrilinearClamp` at LOD 1 and mixes in 25% of a sample along the direction distorted by 0.05 of the normal. Otherwise it is an analytic sky with the sun glint and the horizon glow.
 - With the SSR flag, `TraceSsr` runs a world-space march of 48 steps growing from 0.4 by 1.2 up to 8, skipping sky texels, with a 5-step binary refine. It compares camera distances, reconstructing the opaque surface from the depth through `InverseViewProjection`, reads the snapshot at the hit, and mixes it over the sky reflection by the screen-edge fade.
 - With the SSR flag and an opaque depth above 0, the bed depth is the distance from the water to the opaque surface reconstructed at the pixel, and it darkens and thickens the water. Without the SSR flag the shader computes no bed depth.
+- With bit 1 of `Flags`, the color becomes `ApplyAerialPerspective(color, SampleAerialPerspective(AerialPerspectiveIndex, uv, d))`, where `uv` is `SV_Position.xy * InverseScreenSize` and `d` is the fragment's distance from `CameraPosition`. The alpha is unchanged.
 - The output alpha is clamped to [0.4, 0.97].
 
 `Copy.hlsl`'s `PSMain` takes `FullscreenVaryings` and returns the texel of the texture at `SourceIndex` loaded at `SV_Position`. The two shaders take `WaterConstants` and `CopyConstants` from Shared structs.
@@ -2083,26 +2141,28 @@ The top Decisions table holds the shader depth test and the opaque snapshot.
 
 ### Graph passes
 
-`WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap)` holds the scene targets, every resident water mesh, this frame's uploaded chunk buffers, the frame's `ClusterLightViews`, and the cascade array the frame constants index, or null without one. The scene depth needs `ShaderResource` usage beside `DepthStencil`, because the water pass samples it.
+`WaterDraw(Targets, Meshes, Uploads, Clusters, ShadowMap, AerialPerspective)` holds the scene targets, every resident water mesh, this frame's uploaded chunk buffers, the frame's `ClusterLightViews`, the cascade array the frame constants index, or null without one, and the aerial perspective atlas, null by default. The scene depth needs `ShaderResource` usage beside `DepthStencil`, because the water pass samples it.
 
 `WaterGraphPass.Add(scene, draw)` selects the frustum-visible meshes with `ChunkVisibility.SelectVisible` and returns when there are none. With `Effects.UseSsr` it calls `OpaqueSnapshotGraphPass.Add(scene, Targets.Color)`, then it adds the water pass.
 
 | Pass | Uses | Pipeline | Draw |
 |---|---|---|---|
 | Opaque snapshot | Creates the `Rgba16Float` snapshot at the camera's screen size with `RenderTarget` and `ShaderResource` usage, `ReadTexture` on the scene color, and `WriteColor` on the snapshot with `DontCare`. | `fullscreen_vs`, `copy_ps`, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `CopyConstants`. |
-| Water | `ReadBuffer` at `VertexShading` and `ReadIndexBuffer` on every uploaded chunk buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` on the snapshot when there is one, on the scene depth, and on the shadow map when there is one, and `WriteColor` on the scene color with `Load`. | `water_vs`, `water_ps`, `CullMode.None`, `AlphaBlend`, no depth | Per visible mesh, `WaterConstants` with the resolved snapshot and depth views, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. |
+| Water | `ReadBuffer` at `VertexShading` and `ReadIndexBuffer` on every uploaded chunk buffer, `ReadBuffer` at `PixelShading` on the cluster count and index buffers, `ReadTexture` on the snapshot when there is one, on the scene depth, on the shadow map when there is one, and on the aerial perspective atlas when there is one, and `WriteColor` on the scene color with `Load`. | `water_vs`, `water_ps`, `CullMode.None`, `AlphaBlend`, no depth | Per visible mesh, `WaterConstants` with the resolved snapshot, depth, and atlas views, bit 1 of `Flags` set when there is an atlas, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. |
 
 ### Water tests
 
 `WaterGraphPassTests` in `tests/SharpCraft.Engine.Rendering.Tests/Frame` need no GPU. With SSR enabled, `Add` leaves the graph with no pass when the draw has no water mesh and when its only water mesh lies behind the camera.
 
-`WaterPassTests` in `RhiGpu` run on both backends. Each graph imports a 64 by 64 `Rgba16Float` scene color, creates a `D32Float` depth with `ShaderResource` usage in an "Opaque" pass that clears both, uploads a flat 128 by 128 water quad at a Faker chunk origin through `ChunkUploadGraphPass`, culls no lights through `LightClusters`, and writes the frame constants through `FrameConstantsUpload` with a Faker sun at 20 to 40 degrees elevation, time, and normal strength. Opaque quads draw in the "Opaque" pass through `GpuStaticMesh` with the `static_mesh_vs` and `static_mesh_ps` pipeline.
+`WaterPassTests` in `RhiGpu` run on both backends. Each graph imports a 64 by 64 `Rgba16Float` scene color, creates a `D32Float` depth with `ShaderResource` usage in an "Opaque" pass that clears both, uploads a flat 128 by 128 water quad at a Faker chunk origin through `ChunkUploadGraphPass`, culls no lights through `LightClusters`, and writes the frame constants through `FrameConstantsUpload` with a Faker sun at 20 to 40 degrees elevation, time, and normal strength. The pre-exposure is the sun's illuminance over `DaylightModel.ExtraterrestrialIlluminanceLux`, so the atmosphere's sun matches the water's. A case with an atmosphere adds `AtmosphereLutGraphPass` and `AerialPerspectiveGraphPass` after the "Opaque" pass and passes the atlas in `WaterDraw`. Opaque quads draw in the "Opaque" pass through `GpuStaticMesh` with the `static_mesh_vs` and `static_mesh_ps` pipeline.
 
 | Case | Proves | Tolerance |
 |---|---|---|
 | Over a sky cleared to a Faker color with alpha 0, seen from above | Every texel's alpha is in [0.4, 0.97], and rendering over a second Faker clear color changes each color channel by exactly `(1 - alpha)` times the change in the clear color, so each texel lies between the clear color and the water's color in the ratio its alpha implies. | 1e-3 for the alpha bounds, 3e-3 for the color differences |
 | An opaque quad between the camera and the water | The texels the quad covers equal the same frame rendered without water, and every other texel has a water alpha. | 1e-3 |
 | A bright emissive wall standing on the water across from an oblique camera | The mean radiance of the lower half of the image, which holds the water and the wall's reflection, is more than 1.5 times higher with SSR than without. | 1.5 times |
+| An aerial perspective atlas built with every atmosphere scale at 0, seen from above | The color of every texel equals the frame rendered without an atlas. | 1e-3 |
+| An atlas built with a Faker Rayleigh scale of 1,500 to 2,500, seen from 40 to 60 m above with a Faker pre-exposed sun of 20 to 40 lux | Every texel is water, and its largest channel differs from the frame without an atlas by more than 1e-2. | 1e-2 |
 
 ## Ambient occlusion
 
@@ -2586,6 +2646,7 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `ExposureLoad.hlsl` | `CSMain` | `ExposureLoadConstants` | Described in Auto-exposure tests. |
 | `LocalExposureGain.hlsl`, `BaseLayerSample.hlsl` | `CSMain` | `LocalExposureGainConstants`, `BaseLayerSampleConstants` | Described in Local exposure tests. |
 | `AtmosphereLutProbe.hlsl` | `CSTransmittance`, `CSSkyView`, `CSIntegration`, `CSIlluminance` | `AtmosphereLutProbeConstants` | Described in Atmosphere tests. |
+| `AerialPerspectiveProbe.hlsl` | `CSSample`, `CSIntegration` | `AerialPerspectiveProbeConstants` | Described in Aerial perspective. |
 
 `SkyRadiance.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits`. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
 
@@ -2618,7 +2679,7 @@ The feature GPU test classes are described with their features.
 
 | Test classes | Section |
 |---|---|
-| `AtmosphereLutTests`, `SkyViewLutTests`, `SkyPassTests` | Atmosphere |
+| `AtmosphereLutTests`, `SkyViewLutTests`, `SkyPassTests`, `AerialPerspectiveTests` | Atmosphere |
 | `ShadowPenumbraShaderTests`, `ShadowPassTests`, `ShadowSamplingTests` | Shadow tests |
 | `SceneLightingTests`, `SceneShadowTests`, `SceneWaterTests`, `ScenePostProcessingTests`, `SceneExposureTests`, `SceneMaterialTests` | Scene tests |
 | `StaticMeshTests` | Static meshes |

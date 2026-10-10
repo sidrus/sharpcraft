@@ -30,6 +30,8 @@ public class WaterPassTests
     private const float UnchangedTolerance = 1e-3f;
     private const float NearPlane = 0.1f;
     private const float ReflectionGain = 1.5f;
+    private const float WaterAlphaThreshold = 0.3f;
+    private const float HazeDifference = 1e-2f;
     private const int VertexStride = 32;
     private const int UploadAlignment = 16;
 
@@ -134,6 +136,54 @@ public class WaterPassTests
         _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Add_WithTheAerialPerspectiveOfAnEmptyAtmosphere_ShouldMatchTheOutputWithoutAerialPerspective(GpuBackend backend)
+    {
+        var scene = CreateTopDownScene(CreateClearColor(0.0f, 1.0f, 0.0f));
+        var emptyAtmosphere = new AtmosphereSettings(0.0f, 0.0f, 0.0f, _faker.Random.Float(0.6f, 0.85f));
+
+        var withoutAerialPerspective = Render(backend, scene);
+        var withAerialPerspective = Render(backend, scene with { AerialPerspective = emptyAtmosphere });
+
+        SelectColors(withAerialPerspective).ShouldBeApproximately(SelectColors(withoutAerialPerspective), UnchangedTolerance);
+        _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void Add_WithTheAerialPerspectiveOfADenseAtmosphere_ShouldChangeEveryWaterTexel(GpuBackend backend)
+    {
+        var target = _origin + new Vector3(ChunkCenter, WaterLevel, ChunkCenter);
+        var scene = new WaterScene(
+            target + new Vector3(0.0f, _faker.Random.Float(40.0f, 60.0f), 0.0f),
+            target,
+            Vector3.UnitZ,
+            CreateClearColor(0.0f, 1.0f, 0.0f),
+            null,
+            [_origin],
+            false,
+            null,
+            _faker.Random.Float(20.0f, 40.0f));
+        var denseAtmosphere = new AtmosphereSettings(_faker.Random.Float(1500.0f, 2500.0f), 1.0f, 1.0f, _faker.Random.Float(0.6f, 0.85f));
+
+        var withoutAerialPerspective = Render(backend, scene);
+        var withAerialPerspective = Render(backend, scene with { AerialPerspective = denseAtmosphere });
+
+        var water = Enumerable.Range(0, withoutAerialPerspective.Length).Where(index => withoutAerialPerspective[index].W > WaterAlphaThreshold).ToList();
+        water.Should().HaveCount(Size * Size);
+        water
+            .Select(index => withAerialPerspective[index] - withoutAerialPerspective[index])
+            .Select(difference => MathF.Max(MathF.Abs(difference.X), MathF.Max(MathF.Abs(difference.Y), MathF.Abs(difference.Z))))
+            .Should()
+            .AllSatisfy(difference => difference.Should().BeGreaterThan(HazeDifference));
+        _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    private static List<Vector4> SelectColors(Vector4[] texels) => [.. texels.Select(texel => texel with { W = 0.0f })];
+
     private static float CalculateMeanLowerHalfRadiance(Vector4[] texels) =>
         texels
             .Skip(Size * Size / 2)
@@ -195,21 +245,28 @@ public class WaterPassTests
 
     private byte[] CreateColor() => [.. _faker.Make(3, () => _faker.Random.Byte(20, 255))];
 
-    private RenderContext CreateContext(WaterScene scene) => new(
-        new CameraData(
-            Matrix4x4.CreateLookAt(scene.Eye, scene.Target, scene.Up),
-            ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), 1.0f, NearPlane),
-            scene.Eye,
-            Size,
-            Size),
-        default,
-        new SceneLighting(new DirectionalLightData(_sunDirection, Vector3.One, _sunIlluminance), []),
-        new PbrSettings(true, _normalStrength, false, 0.0f, false, false),
-        default,
-        new AtmosphereSettings(1.0f, 1.0f, 1.0f, 0.8f),
-        new EffectSettings(false, false, 0.0f, 0.0f, scene.UseSsr, false),
-        false,
-        _time);
+    private RenderContext CreateContext(WaterScene scene)
+    {
+        var sunIlluminance = scene.SunIlluminance ?? _sunIlluminance;
+        return new RenderContext(
+            new CameraData(
+                Matrix4x4.CreateLookAt(scene.Eye, scene.Target, scene.Up),
+                ReversedZ.InfinitePerspective(float.DegreesToRadians(70.0f), 1.0f, NearPlane),
+                scene.Eye,
+                Size,
+                Size),
+            default,
+            new SceneLighting(
+                new DirectionalLightData(_sunDirection, Vector3.One, sunIlluminance),
+                [],
+                sunIlluminance / DaylightModel.ExtraterrestrialIlluminanceLux),
+            new PbrSettings(true, _normalStrength, false, 0.0f, false, false),
+            default,
+            scene.AerialPerspective ?? new AtmosphereSettings(1.0f, 1.0f, 1.0f, 0.8f),
+            new EffectSettings(false, false, 0.0f, 0.0f, scene.UseSsr, false),
+            false,
+            _time);
+    }
 
     private Vector4[] Render(GpuBackend backend, WaterScene scene)
     {
@@ -251,7 +308,11 @@ public class WaterPassTests
                 passContext.Commands.SetConstantBuffer(scenePass.FrameConstants);
                 opaque.Record(passContext.Commands);
             });
-        WaterGraphPass.Add(scenePass, new WaterDraw(new SceneTargets(color, depth), [.. water.Select(upload => upload.Mesh)], uploads, clusterViews, null));
+        var targets = new SceneTargets(color, depth);
+        TextureRef? aerialPerspective = scene.AerialPerspective is null
+            ? null
+            : AerialPerspectiveGraphPass.Add(scenePass, new AerialPerspectiveDraw(targets, AtmosphereLutGraphPass.Add(scenePass)));
+        WaterGraphPass.Add(scenePass, new WaterDraw(targets, [.. water.Select(upload => upload.Mesh)], uploads, clusterViews, null, aerialPerspective));
         executor.Execute(graph, commands);
         device.EndFrame(commands);
         _ = target.TransitionTo(TextureState.CopySource);
