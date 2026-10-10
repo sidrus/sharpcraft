@@ -21,7 +21,7 @@ public class ClusterGridTests
     {
         var depth = _faker.Random.Float(0f, ClusterGrid.NearDepth);
 
-        var slice = ClusterGrid.SliceOf(-depth);
+        var slice = ClusterGrid.FindSlice(-depth);
 
         slice.Should().Be(0);
     }
@@ -29,7 +29,7 @@ public class ClusterGridTests
     [Fact]
     public void SliceOf_AtTheFarPlane_ShouldReturnTheLastSlice()
     {
-        var slice = ClusterGrid.SliceOf(-ClusterGrid.FarDepth);
+        var slice = ClusterGrid.FindSlice(-ClusterGrid.FarDepth);
 
         slice.Should().Be(ClusterGrid.Slices - 1);
     }
@@ -39,7 +39,7 @@ public class ClusterGridTests
     {
         var depth = _faker.Random.Float(ClusterGrid.FarDepth, 100_000f);
 
-        var slice = ClusterGrid.SliceOf(-depth);
+        var slice = ClusterGrid.FindSlice(-depth);
 
         slice.Should().Be(ClusterGrid.Slices - 1);
     }
@@ -49,7 +49,7 @@ public class ClusterGridTests
     {
         var viewZ = _faker.Random.Float(0f, 1000f);
 
-        var slice = ClusterGrid.SliceOf(viewZ);
+        var slice = ClusterGrid.FindSlice(viewZ);
 
         slice.Should().Be(0);
     }
@@ -58,36 +58,36 @@ public class ClusterGridTests
     [MemberData(nameof(SliceBoundaries))]
     public void SliceOf_AroundAnExponentialBoundary_ShouldSplitAtTheBoundary(int boundary)
     {
-        var depth = BoundaryDepth(boundary);
+        var depth = CalculateBoundaryDepth(boundary);
 
-        int[] slices = [ClusterGrid.SliceOf(-depth * 0.999f), ClusterGrid.SliceOf(-depth * 1.001f)];
+        int[] slices = [ClusterGrid.FindSlice(-depth * 0.999f), ClusterGrid.FindSlice(-depth * 1.001f)];
 
         slices.Should().Equal(boundary - 1, boundary);
     }
 
     [Fact]
-    public void IndexOf_AtTheTopLeftPixel_ShouldReturnTheFirstTileOfTheSlice()
+    public void FindClusterIndex_AtTheTopLeftPixel_ShouldReturnTheFirstTileOfTheSlice()
     {
         var slice = _faker.Random.Int(0, ClusterGrid.Slices - 1);
 
-        var index = ClusterGrid.IndexOf(Vector2.Zero, -MidSliceDepth(slice), CreateScreenSize());
+        var index = ClusterGrid.FindClusterIndex(Vector2.Zero, -CalculateMidSliceDepth(slice), CreateScreenSize());
 
         index.Should().Be(slice * TilesPerSlice);
     }
 
     [Fact]
-    public void IndexOf_AtTheBottomRightPixel_ShouldReturnTheLastTileOfTheSlice()
+    public void FindClusterIndex_AtTheBottomRightPixel_ShouldReturnTheLastTileOfTheSlice()
     {
         var slice = _faker.Random.Int(0, ClusterGrid.Slices - 1);
         var screen = CreateScreenSize();
 
-        var index = ClusterGrid.IndexOf(new Vector2(screen.Width - 1, screen.Height - 1), -MidSliceDepth(slice), screen);
+        var index = ClusterGrid.FindClusterIndex(new Vector2(screen.Width - 1, screen.Height - 1), -CalculateMidSliceDepth(slice), screen);
 
         index.Should().Be((slice * TilesPerSlice) + TilesPerSlice - 1);
     }
 
     [Fact]
-    public void IndexOf_InsideATile_ShouldReturnThatTilesCluster()
+    public void FindClusterIndex_InsideATile_ShouldReturnThatTilesCluster()
     {
         var screen = CreateScreenSize();
         var tileX = _faker.Random.Int(0, ClusterGrid.TilesX - 1);
@@ -97,7 +97,7 @@ public class ClusterGridTests
             (tileX + _faker.Random.Float(0.05f, 0.95f)) * screen.Width / ClusterGrid.TilesX,
             (tileY + _faker.Random.Float(0.05f, 0.95f)) * screen.Height / ClusterGrid.TilesY);
 
-        var index = ClusterGrid.IndexOf(pixel, -MidSliceDepth(slice), screen);
+        var index = ClusterGrid.FindClusterIndex(pixel, -CalculateMidSliceDepth(slice), screen);
 
         index.Should().Be(tileX + (tileY * ClusterGrid.TilesX) + (slice * TilesPerSlice));
     }
@@ -120,7 +120,7 @@ public class ClusterGridTests
                 _faker.Random.Float(-1f, 1f) * tanHalfFov.Y * depth,
                 -depth);
 
-            var bounds = ClusterGrid.BoundsOf(ClusterGrid.IndexOf(ProjectToPixel(position, projection, screen), position.Z, screen), tanHalfFov);
+            var bounds = ClusterGrid.CalculateBounds(ClusterGrid.FindClusterIndex(ProjectToPixel(position, projection, screen), position.Z, screen), tanHalfFov);
 
             var tolerance = BoundsTolerance * depth;
             position.X.Should().BeInRange(bounds.Min.X - tolerance, bounds.Max.X + tolerance);
@@ -135,7 +135,7 @@ public class ClusterGridTests
         var tanHalfFov = new Vector2(_faker.Random.Float(0.2f, 2f), _faker.Random.Float(0.2f, 2f));
         var slice = _faker.Random.Int(0, ClusterGrid.Slices - 1);
 
-        var bounds = ClusterGrid.BoundsOf(slice * TilesPerSlice, tanHalfFov);
+        var bounds = ClusterGrid.CalculateBounds(slice * TilesPerSlice, tanHalfFov);
 
         (bounds.Min.X / bounds.Min.Z).Should().BeApproximately(tanHalfFov.X, 1e-5f);
         (bounds.Max.Y / -bounds.Min.Z).Should().BeApproximately(tanHalfFov.Y, 1e-5f);
@@ -147,17 +147,17 @@ public class ClusterGridTests
         var tanHalfFov = new Vector2(_faker.Random.Float(0.2f, 2f), _faker.Random.Float(0.2f, 2f));
         var index = _faker.Random.Int(0, ClusterGrid.ClusterCount - TilesPerSlice - 1);
 
-        var bounds = ClusterGrid.BoundsOf(index, tanHalfFov);
-        var next = ClusterGrid.BoundsOf(index + TilesPerSlice, tanHalfFov);
+        var bounds = ClusterGrid.CalculateBounds(index, tanHalfFov);
+        var next = ClusterGrid.CalculateBounds(index + TilesPerSlice, tanHalfFov);
 
         next.Max.Z.Should().BeApproximately(bounds.Min.Z, MathF.Abs(bounds.Min.Z) * 1e-5f);
         next.Min.Z.Should().BeLessThan(bounds.Min.Z);
     }
 
-    private static float BoundaryDepth(float slice) =>
+    private static float CalculateBoundaryDepth(float slice) =>
         ClusterGrid.NearDepth * MathF.Pow(ClusterGrid.FarDepth / ClusterGrid.NearDepth, slice / ClusterGrid.Slices);
 
-    private static float MidSliceDepth(int slice) => BoundaryDepth(slice + 0.5f);
+    private static float CalculateMidSliceDepth(int slice) => CalculateBoundaryDepth(slice + 0.5f);
 
     private static Vector2 ProjectToPixel(Vector3 position, Matrix4x4 projection, Extent2D screen)
     {

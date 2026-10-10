@@ -127,14 +127,14 @@ public class WaterPassTests
             [_origin],
             false);
 
-        var withoutSsr = MeanLowerHalfRadiance(Render(backend, scene));
-        var withSsr = MeanLowerHalfRadiance(Render(backend, scene with { UseSsr = true }));
+        var withoutSsr = CalculateMeanLowerHalfRadiance(Render(backend, scene));
+        var withSsr = CalculateMeanLowerHalfRadiance(Render(backend, scene with { UseSsr = true }));
 
         withSsr.Should().BeGreaterThan(withoutSsr * ReflectionGain);
         _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
-    private static float MeanLowerHalfRadiance(Vector4[] texels) =>
+    private static float CalculateMeanLowerHalfRadiance(Vector4[] texels) =>
         texels
             .Skip(Size * Size / 2)
             .Average(texel => texel.X + texel.Y + texel.Z);

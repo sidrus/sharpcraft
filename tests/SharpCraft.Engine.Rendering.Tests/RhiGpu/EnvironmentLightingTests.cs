@@ -33,7 +33,7 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
         var irradiance = new CubeTexelReader(device).Read(lighting.Irradiance, IrradianceSize);
 
         irradiance.SelectMany(face => face).Should().AllSatisfy(ShouldBeFiniteAndNonNegative);
-        Luminance(irradiance[UpFace][CenterTexel]).Should().BeGreaterThan(Luminance(irradiance[DownFace][CenterTexel]));
+        CalculateLuminance(irradiance[UpFace][CenterTexel]).Should().BeGreaterThan(CalculateLuminance(irradiance[DownFace][CenterTexel]));
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -78,7 +78,7 @@ public class EnvironmentLightingTests(GpuDeviceFixture fixture)
         device.EndFrame(commands);
     }
 
-    private static float Luminance(Vector4 texel) => Vector3.Dot(new Vector3(texel.X, texel.Y, texel.Z), _luminanceWeights);
+    private static float CalculateLuminance(Vector4 texel) => Vector3.Dot(new Vector3(texel.X, texel.Y, texel.Z), _luminanceWeights);
 
     private static void ShouldBeFiniteAndNonNegative(Vector4 texel)
     {

@@ -37,7 +37,7 @@ public class ClusterMathTests(GpuDeviceFixture fixture)
             .ToList();
         device.Release(pipeline);
 
-        indices.Should().Equal(samples.Select(sample => (float)ClusterGrid.IndexOf(sample.Pixel, sample.ViewZ, new Extent2D((int)sample.ScreenSize.X, (int)sample.ScreenSize.Y))));
+        indices.Should().Equal(samples.Select(sample => (float)ClusterGrid.FindClusterIndex(sample.Pixel, sample.ViewZ, new Extent2D((int)sample.ScreenSize.X, (int)sample.ScreenSize.Y))));
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -66,7 +66,7 @@ public class ClusterMathTests(GpuDeviceFixture fixture)
         device.Release(maximum);
 
         var expected = samples
-            .Select(sample => ClusterGrid.BoundsOf((int)sample.Cluster, sample.TanHalfFov))
+            .Select(sample => ClusterGrid.CalculateBounds((int)sample.Cluster, sample.TanHalfFov))
             .ToList();
         for (var sample = 0; sample < samples.Count; sample++)
         {

@@ -42,8 +42,8 @@ public class ShadowPassTests(GpuDeviceFixture fixture)
 
             var topDepth = Read(layers[cascade], top);
             var besideDepth = Read(layers[cascade], beside);
-            topDepth.Should().BeApproximately(DepthOnPlane(matrix, top, BlockTop), DepthTolerance);
-            besideDepth.Should().BeApproximately(DepthOnPlane(matrix, beside, 0.0f), DepthTolerance);
+            topDepth.Should().BeApproximately(CalculateDepthOnPlane(matrix, top, BlockTop), DepthTolerance);
+            besideDepth.Should().BeApproximately(CalculateDepthOnPlane(matrix, beside, 0.0f), DepthTolerance);
             topDepth.Should().BeGreaterThan(besideDepth);
             checkedLayers++;
         }
@@ -103,7 +103,7 @@ public class ShadowPassTests(GpuDeviceFixture fixture)
         return x is >= 0 and < MapSize && y is >= 0 and < MapSize ? (x, y) : null;
     }
 
-    private static float DepthOnPlane(Matrix4x4 lightSpace, (int X, int Y) texel, float height)
+    private static float CalculateDepthOnPlane(Matrix4x4 lightSpace, (int X, int Y) texel, float height)
     {
         Matrix4x4.Invert(lightSpace, out var inverse);
         var ndcX = (((texel.X + 0.5f) / MapSize) * 2.0f) - 1.0f;

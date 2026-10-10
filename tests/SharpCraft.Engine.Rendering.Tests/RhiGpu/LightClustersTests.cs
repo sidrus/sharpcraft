@@ -17,6 +17,8 @@ public class LightClustersTests(GpuDeviceFixture fixture)
     private const int CountsSize = ClusterGrid.ClusterCount * sizeof(uint);
     private const int IndicesSize = ClusterGrid.ClusterCount * ClusterGrid.MaxLightsPerCluster * sizeof(uint);
     private const float TieMargin = 5e-3f;
+    private const float PastTheScreenSpread = 1.2f;
+    private const float OnScreenSpread = 0.95f;
 
     private static readonly string _shaderRoot = Path.Combine(AppContext.BaseDirectory, "Shaders");
 
@@ -48,7 +50,7 @@ public class LightClustersTests(GpuDeviceFixture fixture)
     public void AddPass_WithMoreLightsThanTheFrameCap_ShouldNeverListALightPastTheCap(GpuBackend backend)
     {
         var camera = CreateCamera();
-        var culled = Enumerable.Range(0, ClusterGrid.MaxLights).Select(_ => CreateLight(camera));
+        var culled = Enumerable.Range(0, ClusterGrid.MaxLights).Select(_ => CreateLight(camera, PastTheScreenSpread));
         var beyondCap = Enumerable.Range(0, 300 - ClusterGrid.MaxLights).Select(_ => new PointLightData(camera.Position, Vector3.One, Range: 1000f));
 
         var lists = Run(backend, new LightClusterFrame(camera.View, camera.Projection, [.. culled, .. beyondCap]));
@@ -65,7 +67,7 @@ public class LightClustersTests(GpuDeviceFixture fixture)
     public void AddPass_WithMoreLightsAtOnePointThanTheClusterCap_ShouldListTheLowestIndicesWhereThePointLies(GpuBackend backend)
     {
         var camera = CreateCamera();
-        var light = CreateLight(camera);
+        var light = CreateLight(camera, OnScreenSpread);
         var center = Vector3.Transform(light.Position, camera.View);
         var containing = CreateAllBounds(camera.Projection)
             .Select((bounds, index) => (Bounds: bounds, Index: index))
@@ -84,11 +86,11 @@ public class LightClustersTests(GpuDeviceFixture fixture)
     {
         var tanHalfFov = new Vector2(1f / projection.M11, 1f / projection.M22);
         return Enumerable.Range(0, ClusterGrid.ClusterCount)
-            .Select(index => ClusterGrid.BoundsOf(index, tanHalfFov))
+            .Select(index => ClusterGrid.CalculateBounds(index, tanHalfFov))
             .ToList();
     }
 
-    private static float GapToSurface(ClusterBounds bounds, ViewSpaceSphere sphere) =>
+    private static float MeasureGapToSurface(ClusterBounds bounds, ViewSpaceSphere sphere) =>
         Vector3.Distance(Vector3.Clamp(sphere.Center, bounds.Min, bounds.Max), sphere.Center) - sphere.Radius;
 
     private List<int[]> Run(GpuBackend backend, LightClusterFrame frame)
@@ -146,12 +148,12 @@ public class LightClustersTests(GpuDeviceFixture fixture)
             ReversedZ.InfinitePerspective(float.DegreesToRadians(_faker.Random.Float(50f, 100f)), aspect, ClusterGrid.NearDepth));
     }
 
-    private PointLightData CreateLight(ClusterCamera camera)
+    private PointLightData CreateLight(ClusterCamera camera, float screenSpread)
     {
         var depth = _faker.Random.Float(0.5f, 80f);
         var viewPosition = new Vector3(
-            _faker.Random.Float(-1.2f, 1.2f) * depth / camera.Projection.M11,
-            _faker.Random.Float(-1.2f, 1.2f) * depth / camera.Projection.M22,
+            _faker.Random.Float(-screenSpread, screenSpread) * depth / camera.Projection.M11,
+            _faker.Random.Float(-screenSpread, screenSpread) * depth / camera.Projection.M22,
             -depth);
         Matrix4x4.Invert(camera.View, out var inverseView);
         return new PointLightData(
@@ -168,9 +170,9 @@ public class LightClustersTests(GpuDeviceFixture fixture)
     {
         while (true)
         {
-            var light = CreateLight(camera);
+            var light = CreateLight(camera, PastTheScreenSpread);
             var sphere = new ViewSpaceSphere(Vector3.Transform(light.Position, camera.View), light.Range);
-            if (allBounds.All(bounds => MathF.Abs(GapToSurface(bounds, sphere)) > TieMargin))
+            if (allBounds.All(bounds => MathF.Abs(MeasureGapToSurface(bounds, sphere)) > TieMargin))
             {
                 return light;
             }

@@ -1482,9 +1482,9 @@ The Decisions table holds the fixed per-cluster slots, the inline AABB, and the 
 
 `ClusterGrid` in `SharpCraft.Engine.Rendering.Lighting` holds the grid constants (`TilesX`, `TilesY`, `Slices`, `ClusterCount`, `NearDepth`, `FarDepth`, `MaxLights`, `MaxLightsPerCluster`) and three functions that `Common/Clusters.hlsli` mirrors.
 
-- `SliceOf(viewZ)` takes the depth `max(-viewZ, NearDepth)` and returns `floor(log(depth / NearDepth) / log(FarDepth / NearDepth) * Slices)` clamped to [0, `Slices` - 1]. A point behind the camera falls in slice 0 and a point beyond the far depth in the last slice.
-- `IndexOf(pixel, viewZ, screenSize)` returns `x + y * TilesX + slice * TilesX * TilesY`, where the tile is `floor(pixel / (screenSize / tiles))` clamped to the grid.
-- `BoundsOf(index, tanHalfFov)` returns the view-space `ClusterBounds(Min, Max)` of the cluster. `tanHalfFov` is `(1 / M11, 1 / M22)` of the projection. The tile's top-left and bottom-right corners become view rays `(ndc * tanHalfFov, -1)`, with NDC Y equal to `1 - 2y / TilesY`, and the box spans both rays scaled by the slice's start depth `NearDepth * (FarDepth / NearDepth)^(slice / Slices)` and by the next slice's start depth.
+- `FindSlice(viewZ)` takes the depth `max(-viewZ, NearDepth)` and returns `floor(log(depth / NearDepth) / log(FarDepth / NearDepth) * Slices)` clamped to [0, `Slices` - 1]. A point behind the camera falls in slice 0 and a point beyond the far depth in the last slice.
+- `FindClusterIndex(pixel, viewZ, screenSize)` returns `x + y * TilesX + slice * TilesX * TilesY`, where the tile is `floor(pixel / (screenSize / tiles))` clamped to the grid.
+- `CalculateBounds(index, tanHalfFov)` returns the view-space `ClusterBounds(Min, Max)` of the cluster. `tanHalfFov` is `(1 / M11, 1 / M22)` of the projection. The tile's top-left and bottom-right corners become view rays `(ndc * tanHalfFov, -1)`, with NDC Y equal to `1 - 2y / TilesY`, and the box spans both rays scaled by the slice's start depth `NearDepth * (FarDepth / NearDepth)^(slice / Slices)` and by the next slice's start depth.
 
 `ClusterLightAssignment.Assign(bounds, lights)` returns, in ascending order, the indices of the `ViewSpaceSphere(Center, Radius)` lights whose clamped closest point on the box lies within the radius, stopping at `MaxLightsPerCluster`. It is the CPU reference that the GPU test compares the cull against.
 
@@ -1494,9 +1494,9 @@ The light list holds `PointLight` records and the cull reads `ClusterCullConstan
 
 | Function | Contents |
 |---|---|
-| `ClusterSlice(viewZ)` | `ClusterGrid.SliceOf`. |
-| `ClusterIndex(pixel, viewZ, screenSize)` | `ClusterGrid.IndexOf`, with `SV_Position.xy` as the pixel. |
-| `ClusterBounds(index, tanHalfFov, out minimum, out maximum)` | `ClusterGrid.BoundsOf`. |
+| `ClusterSlice(viewZ)` | `ClusterGrid.FindSlice`. |
+| `ClusterIndex(pixel, viewZ, screenSize)` | `ClusterGrid.FindClusterIndex`, with `SV_Position.xy` as the pixel. |
+| `ClusterBounds(index, tanHalfFov, out minimum, out maximum)` | `ClusterGrid.CalculateBounds`. |
 | `SphereIntersectsAabb(center, radius, minimum, maximum)` | The test `ClusterLightAssignment` uses. |
 | `LoadPointLight(lightsIndex, byteOffset, lightIndex)` | `ByteAddressBuffer.Load<PointLight>` at `byteOffset + lightIndex * 44`. |
 | `PointLightRadiance(light, worldPosition, out toLight)` | Sets `toLight` to the normalized direction to the light. Returns 0 beyond `Range`, and otherwise `Color * Intensity / (constant + linear * d + quadratic * d * d)`, as legacy `terrain.frag` does. |
@@ -1520,13 +1520,13 @@ It returns `ClusterLightViews(Lights, LightsByteOffset, Counts, Indices, CountsB
 
 ### Tests
 
-`ClusterGridTests` and `ClusterLightAssignmentTests` in `tests/SharpCraft.Engine.Rendering.Tests/Lighting` cover the cluster index math and the light-list bounds. They check the slice at, inside, and beyond the near and far depths and behind the camera, both sides of every exponential slice boundary, the index of the top-left and bottom-right pixels and of a Faker pixel inside a Faker tile, that the bounds of the cluster `IndexOf` returns for a projected Faker view-space point contain that point, that the top-left tile lies above and left of the view axis, and that the next slice starts where a cluster ends. The assignment keeps spheres that touch the box, drops spheres outside it, including one beyond a corner whose distance per axis is inside the radius, and caps at 100 by keeping the lowest indices.
+`ClusterGridTests` and `ClusterLightAssignmentTests` in `tests/SharpCraft.Engine.Rendering.Tests/Lighting` cover the cluster index math and the light-list bounds. They check the slice at, inside, and beyond the near and far depths and behind the camera, both sides of every exponential slice boundary, the index of the top-left and bottom-right pixels and of a Faker pixel inside a Faker tile, that the bounds of the cluster `FindClusterIndex` returns for a projected Faker view-space point contain that point, that the top-left tile lies above and left of the view axis, and that the next slice starts where a cluster ends. The assignment keeps spheres that touch the box, drops spheres outside it, including one beyond a corner whose distance per axis is inside the radius, and caps at 100 by keeping the lowest indices.
 
 The GPU tests in `RhiGpu` run on both backends.
 
 | Test class | Proves | Tolerance |
 |---|---|---|
-| `ClusterMathTests` | `ClusterMath.hlsl`, run through `StorageReadback`, returns `ClusterIndex` equal to `ClusterGrid.IndexOf` for Faker pixels, screen sizes, and depths, and `ClusterBounds` equal to `ClusterGrid.BoundsOf` for Faker clusters and field-of-view tangents. | Exact for the index, 1e-4 relative with a 1e-6 floor for the bounds |
+| `ClusterMathTests` | `ClusterMath.hlsl`, run through `StorageReadback`, returns `ClusterIndex` equal to `ClusterGrid.FindClusterIndex` for Faker pixels, screen sizes, and depths, and `ClusterBounds` equal to `ClusterGrid.CalculateBounds` for Faker clusters and field-of-view tangents. | Exact for the index, 1e-4 relative with a 1e-6 floor for the bounds |
 | `LightClustersTests` | A graph holding the `Light clusters` pass and a readback pass that copies both buffers to `Readback` buffers, run through `RenderGraphExecutor` and `PipelineLibrary` over the test output's `Shaders` directory with Faker lights in front of a Faker reversed-Z camera, gives every cluster exactly the count and index list `ClusterLightAssignment` produces. With 300 lights, where the 44 past the cap cover the whole view, no listed index reaches 256. With 120 lights at one point, every cluster whose box contains the point lists exactly indices 0 to 99. | Exact |
 
 `ClusterMath.hlsl` has the entries `CSIndex`, `CSMinimum`, and `CSMaximum` over the pass constants `ClusterMathConstants(Pixel, ScreenSize, TanHalfFov, ViewZ, Cluster, OutputIndex)`, and stores the index as a float or a corner of the bounds. The exact comparison in `LightClustersTests` redraws any Faker light whose sphere surface lies within 5e-3 of some cluster's box, because the GPU's `pow` and matrix transform differ from the CPU's in the last bits.
