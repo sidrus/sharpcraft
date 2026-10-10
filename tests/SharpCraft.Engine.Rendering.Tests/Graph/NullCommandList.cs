@@ -7,6 +7,8 @@ namespace SharpCraft.Engine.Rendering.Tests.Graph;
 /// </summary>
 internal sealed class NullCommandList : ICommandList
 {
+    public ulong FrameNumber => 0;
+
     public void Barrier(ReadOnlySpan<GlobalBarrier> global, ReadOnlySpan<BufferBarrier> buffers, ReadOnlySpan<TextureBarrier> textures)
     {
     }
@@ -73,6 +75,10 @@ internal sealed class NullCommandList : ICommandList
     }
 
     public void EndEvent()
+    {
+    }
+
+    public void WriteTimestamp(int index)
     {
     }
 }
