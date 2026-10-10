@@ -156,7 +156,7 @@ public sealed class RenderGraphExecutor : IDisposable
             .Select(color => new ColorAttachment(Texture(resources, color.Texture), color.Load, StoreOp.Store, color.ClearColor))
             .ToList();
         var depth = attachments.Depth is { } attachment
-            ? new DepthAttachment(Texture(resources, attachment.Texture), attachment.Load, StoreOp.Store, attachment.ClearDepth)
+            ? new DepthAttachment(Texture(resources, attachment.Texture), attachment.Load, StoreOp.Store, attachment.ClearDepth, attachment.ReadOnly)
             : null;
         return new RenderingDesc(colors, new Rectangle(0, 0, attachments.Size.Width, attachments.Size.Height), depth);
     }

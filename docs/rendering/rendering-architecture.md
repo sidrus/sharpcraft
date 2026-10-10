@@ -24,9 +24,15 @@ The legacy OpenGL renderer (`DefaultRenderPipeline`, the raw-GL renderers, GLSL,
 | Frames in flight | Two frames in flight, three swapchain buffers. | Lowest latency that keeps the GPU fed. |
 | Device loss | Logged and the game exits. No recovery. | No current requirement for recovery. |
 | RHI namespace | Every RHI type lives in `SharpCraft.Engine.Rhi` in the project root. The RHI defines its own `Rectangle` and `Extent2D`. | The contract carries no Silk.NET, `System.Drawing`, or native type, so backends and tests depend on nothing but the RHI. |
-| Descriptor scope | Descriptors carry only the fields P1 uses. `TextureDimension`, `DepthOrLayers`, primitive topology, the depth format and depth state, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
-| Pipeline caching | Pipelines are not cached. A cache keyed by descriptor equality arrives with hot reload. | Nothing creates a pipeline twice until hot reload does. |
-| Timestamps | `WriteTimestamp` joins `ICommandList` in P2 with the GPU timing overlay. | P1 has no consumer for timestamps. |
+| Descriptor scope | Descriptors carry only the fields a current pass uses. `TextureDimension`, `DepthOrLayers`, primitive topology, stencil state, a mip on color attachments, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
+| Depth | `D32Float` is the only depth attachment format, with no stencil. `DepthCompare` holds only the reversed-Z comparisons `Greater` and `GreaterEqual`. | Reversed-Z with an infinite far plane needs nothing else, and a stencil format has no consumer. |
+| Pipeline caching | `PipelineLibrary` caches pipelines by a key that names manifest entries. Passes ask for their pipeline every frame instead of holding the handle. | Hot reload rebuilds pipelines in place, and a key that names shaders stays equal across a replacement. |
+| Timestamps | Each frame slot owns `TimestampQueries.Capacity` (256) timestamp queries. The graph executor times up to 128 passes per frame, and the ticks are read two frames later without a stall. | The GPU timings overlay needs per-pass times, and reading them after the frame's fence never waits on the GPU. |
+| P2 exposure | The output pass uses `ManualExposure`, a physical camera metered on a middle-gray surface under the sun's horizontal illuminance. Histogram auto-exposure replaces it in P4. | It matches the legacy renderer's manual exposure path, so the side-by-side comparison means something. |
+| Terrain vertex pull | `terrain_vs` loads the 32-byte pos(3)/uv(2)/normal(3) vertex from a raw `ByteAddressBuffer` view of the chunk's vertex buffer. | It is the raw-load idiom the ImGui vertex pull already uses, and the P10 layout amendment changes only the shader's byte offsets. |
+| Chunk upload cap | `GpuChunkMeshStore` uploads at most 32 MB of chunk mesh data per frame, half of the 64 MB upload slice, and always at least one queued chunk. | The rest of the slice stays free for frame constants, ImGui, and texture uploads, and the queue always advances. |
+| Terrain culling | The terrain pipeline uses `CullMode.None`. | Chunk meshes keep the OpenGL counterclockwise winding while the RHI treats clockwise faces as front-facing. Depth testing hides the back faces of the closed voxel meshes until P10 rebuilds the meshes. |
+| P2 atlas filtering | Terrain samples the one-mip block atlas through `SamplerPointClamp` until P5. | It matches the legacy atlas filtering, so the side-by-side comparison means something. |
 | Readback | Readback goes through `MemoryKind.Readback` buffers, `CopyTextureToBuffer`, and the persistent span from `MapBuffer`. | One path serves GPU tests and later CPU-side queries, with no staging API. |
 | Copy row pitch | Every buffer-to-texture and texture-to-buffer copy lays rows out at `TextureCopy.RowPitch`, the row bytes rounded up to 256. | Direct3D 12 requires 256-byte row alignment. Vulkan accepts it, so one layout serves both backends and the readback helpers. |
 | Device creation | Each backend exposes `static Create(GpuDeviceOptions options, ILoggerFactory loggerFactory)` on its device class. `GpuDeviceOptions` carries the adapter kind, the validation switch, and the optional presentation surface. | The composition root and the GPU test fixture create devices the same way, and the RHI stays free of logging types. |
@@ -43,8 +49,8 @@ References point downward only.
 | `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
 | `SharpCraft.Engine.Rhi.D3D12` | Rhi | Vortice.Direct3D12, Vortice.DXGI, Microsoft.Direct3D.D3D12, Microsoft.Extensions.Logging.Abstractions | The Direct3D 12 device, swapchain, and command list. The Agility runtime is copied to `D3D12\` beside the executable. |
 | `SharpCraft.Engine.Rhi.Vulkan` | Rhi | Vortice.Vulkan, Vortice.VulkanMemoryAllocator, Microsoft.Extensions.Logging.Abstractions | The Vulkan device, swapchain, and command list. |
-| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, Silk.NET.Maths, StbImageSharp, and Silk.NET.OpenGL until P4 | The render graph, passes, mesh upload, lighting, the ImGui renderer, and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
-| `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler` and the console entry point the build runs. |
+| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, Silk.NET.Maths, StbImageSharp, and Silk.NET.OpenGL until P4 | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, the shader struct mirrors, and the ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block atlas (`Textures/`), lighting, and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
+| `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler`, `ShaderStructReflector`, `ShaderDependencyIndex`, and the console entry point the build runs. |
 | `SharpCraft.CoreMods` | Sdk | none | Base-game content. |
 | `SharpCraft.Client` | everything above | Silk.NET.Windowing, Silk.NET.Input, Facepunch.Steamworks | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
 
@@ -55,7 +61,7 @@ The backends, the shader compiler, `SharpCraft.Rendering.TestSupport`, and `Shar
 Test projects:
 
 - `tests/SharpCraft.Engine.Rhi.Tests` holds the pure RHI logic tests and the device-level GPU tests on both backends.
-- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph tests, the shader layout reflection test, and the GPU probes on both backends. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
+- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph and frame tests, the shader layout reflection test, the RHI GPU tests on both backends in `RhiGpu/`, and the legacy OpenGL GPU tests in `Gpu/`. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
 - `tests/SharpCraft.Rendering.TestSupport` holds `GpuDeviceFixture`, `GpuProbe` (readback helpers over `IGpuDevice`), and the software-device natives. Both test projects above reference it.
 
 During P1 to P4 the legacy GL code stays where it is in `SharpCraft.Engine.Rendering`. New RHI code in that project never touches a `Silk.NET.OpenGL` type, and the pure math the two renderers share (cameras, frustum, cascade splits, photometry, daylight model) is reused rather than copied.
@@ -104,20 +110,59 @@ Until P4 the client has two game renderers behind `IGameRenderer`, the legacy GL
 
 A renderer owns the graphics device and context, ImGui frame begin and end, VSync from `GraphicsSettings` applied at the start of each frame, the avatar texture upload (`AvatarLoader`), the block atlas, chunk meshing and upload, every pass and resource, the torch model, and resize. Each frame it adds what it owns to the `HudContext` (`MeshManager`, `PostProcessing`, `Avatar`) and calls `HudManager.Draw` inside its own ImGui frame, so every HUD draws exactly once per frame after the scene.
 
-`LegacyGlGameRenderer.Render` runs in this order: VSync, render context build, clear color, `DefaultRenderPipeline.Execute`, avatar upload, ImGui begin, HUD draw, ImGui render.
+`LegacyGlGameRenderer.Render` applies VSync, builds the render context, sets the clear color, runs `DefaultRenderPipeline.Execute`, uploads the avatar, begins the ImGui frame, draws the HUDs, and renders ImGui, in that order.
 
-`RhiGameRenderer` takes the session and the created device and owns the device from then on. `Load` creates the swapchain from the window's framebuffer size and `GraphicsSettings.VSync`, creates and selects its own ImGui context with the default font, builds `ImGuiRenderer` over the swapchain format with the client's compiled `Shaders` directory, and subscribes `ImGuiInputBridge`. It packs the block atlas with `AtlasPacker`, uploads the diffuse layer in a frame of its own, and registers `HotbarHud` with the `PackedAtlas` and the atlas `GuiTextureId`. `ReloadContent` repacks and uploads the atlas the same way, releases the previous one, and registers a new `HotbarHud`, which replaces the old one by name.
+### Render context
+
+`GameRenderContextBuilder(World, ISharpCraftSdk)` builds a frame's `RenderContext` for both renderers. `Build(GameFrame, screenSize)` takes the camera position from `FirstPersonCamera.GetInterpolatedPosition` at the frame's alpha, or `ICamera.Position` for any other camera. The camera is underwater when the block containing that position is a fluid.
+
+| Field | Value |
+|---|---|
+| Fog color | The underwater tint (0, 0.4, 0.8) or the sky tint (0.53, 0.81, 0.92), times the luminance of a white Lambertian surface under `DaylightModel.HorizontalIlluminance` at the sun's elevation. |
+| View distance | `World.Size * World.ChunkSize`. |
+| Camera | The screen size sets the camera's screen width and height and the projection's aspect ratio. |
+| Atmosphere | The default (1, 1, 1, 0.8). |
+
+`LegacyGlGameRenderer` passes the window size and replaces the atmosphere with the scales of its `PostProcessingRenderer`, which `AtmosphereControlHud` edits. `RhiGameRenderer` passes the framebuffer size and keeps the default atmosphere.
+
+### RHI game renderer
+
+`RhiGameRenderer` takes the session and the created device and owns the device from then on. `Load` runs in this order.
+
+1. Create the swapchain from the framebuffer size and `GraphicsSettings.VSync`.
+2. Create a `ShaderLibrary` over the client's compiled `Shaders` directory, create and select the ImGui context with the default font, build `ImGuiRenderer` over the swapchain format, and subscribe `ImGuiInputBridge`.
+3. Start the Steam avatar load through `AvatarLoader` over `RhiGuiTextureStore`.
+4. Pack the registered block textures with `AtlasPacker` and upload the block content in a frame of its own. An empty texture registry throws `InvalidOperationException`, because the scene cannot draw terrain without an atlas.
+5. Create the `PipelineLibrary` over the same `ShaderLibrary`, the `ChunkMeshManager`, the `GpuChunkMeshStore`, the `SceneRenderer`, and the `RenderGraphExecutor`.
+6. Register `GpuTimingsHud` over the executor's `LastTimings`.
+7. In Debug, create `ShaderHotReloader` for the device's backend with `ShaderSourceRoot.Read()` and start it.
+
+`RhiBlockContent(Uvs, Atlas, HotbarTexture)` holds the resources derived from the registered block textures. `Uvs` is a `BlockAtlas` over the `PackedAtlas`, `Atlas` is the `GpuBlockAtlas` the terrain samples, and `HotbarTexture` is the atlas albedo uploaded through `RhiGuiTextureStore` as an `Rgba8Unorm` GUI texture. Both textures upload in one frame, and the renderer then registers a `HotbarHud` over the packed atlas and the GUI texture, which replaces the previous one by name.
+
+The `ChunkMeshManager`'s UV resolver reads `Uvs` from the current content on every call. The renderer swaps the whole record in one reference assignment, so a content reload changes the UVs that later meshing uses without recreating the manager, and a meshing thread never sees a half-swapped atlas. `ReloadContent` repacks and uploads new content, releases the previous `GpuBlockAtlas` and GUI texture through the device's release queue, and swaps the record. With an empty texture registry it keeps the current content. `Game` re-marks every chunk after a reload, so the next frames remesh against the new UVs.
 
 `RhiGameRenderer.Render` skips the frame while the framebuffer has a zero width or height. Otherwise it runs in this order.
 
 1. Set `ISwapchain.VSync` from `GraphicsSettings.VSync`.
-2. `BeginFrame`, then the pending avatar upload and `ImGuiRenderer.PrepareFrame`.
-3. `AcquireNextImage` and a barrier from `Present` to `RenderTarget`. The barrier synchronizes after `BarrierSync.RenderTarget`, which falls inside the scope of Vulkan's image-acquired semaphore wait, so the layout transition waits for the presentation engine to release the image. `BackBufferTransitions` makes an image's first barrier start from `Undefined` with `Discard`, since a new swapchain image has no defined layout to keep.
-4. `BeginRendering` with a clear to the sky color `(0.53, 0.81, 0.92)`, the legacy clear color.
-5. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, `ImGui.Render`, and `ImGuiRenderer.Render`.
-6. `EndRendering`, a barrier from `RenderTarget` to `Present`, `EndFrame`, and `Present`.
+2. Call `PipelineLibrary.ApplyPendingReplacements`, which swaps in the shaders the Debug hot reloader compiled since the last frame and does nothing when none are pending.
+3. `BeginFrame`, then the pending avatar upload and `ImGuiRenderer.PrepareFrame`.
+4. `AcquireNextImage`.
+5. Build a new `RenderGraph` and import the swapchain image as "Swapchain" with the swapchain's size and format, `RenderTarget` usage, the initial state from `SwapchainImageStates`, and the final state `SwapchainImageStates.Presented`.
+6. Build the render context through `GameRenderContextBuilder` at the framebuffer size.
+7. `SceneRenderer.AddPasses` with the context, the atlas materials, the world's loaded chunks, and the swapchain image as the output in the swapchain format. This adds the chunk upload, sky, terrain, sun, and output passes.
+8. `ImGuiInputBridge.PrepareFrame`, `ImGui.NewFrame`, `HudManager.Draw`, and `ImGui.Render`. The HUD context carries the chunk mesh manager as `MeshManager` and the avatar, and no `PostProcessing`.
+9. Add the "ImGui" pass, which writes the swapchain image with `LoadOp.Load` and records `ImGuiRenderer.Render` with the frame's draw data.
+10. `RenderGraphExecutor.Execute`, `EndFrame`, and `Present`.
 
-It draws no chunk meshes and no torch models until later phases, so `PlaceTorch` does nothing and `PendingChunkMeshes` is 0. `Game` still registers torch lights. The HUD context carries the avatar but no `MeshManager` or `PostProcessing`, so the HUDs that read them skip what depends on them. `Resize` passes its size to `ISwapchain.Resize`. `Dispose` waits for the device to idle, releases the atlas, the avatar, and the ImGui font, destroys the ImGui context, and disposes the swapchain and the device.
+The ImGui pass writes the imported swapchain image, so it always survives culling and draws over the output pass's tone-mapped scene. The compiler emits the render-target barrier between the two writes and the final barrier to `Present`.
+
+`SwapchainImageStates.ResolveInitialState(image)` returns the state a frame imports its acquired swapchain image in, and records the image as used. The first use of an image starts in `Undefined`, so the compiler discards its contents. Every later use starts in `Present`. Both states synchronize at `BarrierSync.RenderTarget` with no access, which falls inside the scope of Vulkan's image-acquired semaphore wait, so the first barrier waits for the presentation engine to release the image. `SwapchainImageStates.Presented` is `Present` with no stages and no access.
+
+`PendingChunkMeshes` is `GpuChunkMeshStore.PendingMeshes`. `PlaceTorch` does nothing, because the torch model draw folds into the opaque pass in P3. `Game` still registers torch lights.
+
+`Resize` passes the size to `ISwapchain.Resize`. The swapchain image import takes the swapchain's size after `AcquireNextImage`, and the scene's transient color and depth targets take the camera's screen size. A new size changes their descriptors, so the transient pool creates targets at the new size and destroys the old ones after three idle frames.
+
+`Dispose` stops the Debug hot reloader first, so no compile hands bytecode to the library afterwards, then waits for the device to idle. It then disposes the executor with its pooled transients, the chunk store, the block content's atlas and GUI texture, the pipeline library, the avatar, the ImGui renderer and input bridge, the ImGui context, the swapchain, and the device. Every release before the device's disposal goes through the release queue.
 
 ### GUI textures
 
@@ -166,15 +211,20 @@ public readonly record struct UploadAllocation(BufferHandle Buffer, long Offset,
 public sealed record TextureDesc(int Width, int Height, int MipLevels, Format Format, TextureUsage Usage);
 public sealed record BufferDesc(long Size, int Stride, BufferUsage Usage, MemoryKind Memory);
 public sealed record ShaderBytecode(byte[] Code, string EntryPoint);
-public sealed record GraphicsPipelineDesc(ShaderBytecode Vertex, ShaderBytecode Pixel, IReadOnlyList<Format> ColorFormats, CullMode Cull, BlendMode Blend);
+public sealed record DepthTest(Format Format, DepthCompare Compare, bool Write);
+public sealed record GraphicsPipelineDesc(ShaderBytecode Vertex, ShaderBytecode Pixel, IReadOnlyList<Format> ColorFormats, CullMode Cull, BlendMode Blend, DepthTest? Depth = null);
 public sealed record ComputePipelineDesc(ShaderBytecode Compute);
 public sealed record TextureViewDesc(Format Format, int MostDetailedMip, int MipCount);
 public sealed record BufferViewDesc(BufferViewKind Kind, long Offset, long Size);
 public sealed record SwapchainDesc(Extent2D Size, bool VSync);
 public sealed record ColorAttachment(TextureHandle Texture, LoadOp Load, StoreOp Store, Vector4 ClearColor);
-public sealed record RenderingDesc(IReadOnlyList<ColorAttachment> Colors, Rectangle Area);
+public sealed record DepthAttachment(TextureHandle Texture, LoadOp Load, StoreOp Store, float ClearDepth, bool ReadOnly);
+public sealed record RenderingDesc(IReadOnlyList<ColorAttachment> Colors, Rectangle Area, DepthAttachment? Depth = null);
 public sealed record GpuCapabilities(string AdapterName, GpuBackend Backend, bool IsSoftware, int MaxAnisotropy, double TimestampPeriodNanoseconds);
 public sealed record GpuDeviceOptions(GpuAdapterKind Adapter, bool EnableValidation, IPresentationSurface? Surface);
+public sealed record GpuTimestamps(ulong FrameNumber, IReadOnlyList<ulong> Ticks);
+public readonly record struct QueryRange(int First, int Count);
+public static class TimestampQueries { public const int Capacity = 256; }
 ```
 
 | Enum | Members |
@@ -182,7 +232,7 @@ public sealed record GpuDeviceOptions(GpuAdapterKind Adapter, bool EnableValidat
 | `GpuBackend` | `D3D12`, `Vulkan` |
 | `GpuAdapterKind` | `Hardware`, `Software` |
 | `Format` | `Unknown`, `Rgba8Unorm`, `Rgba8UnormSrgb`, `Bgra8Unorm`, `Rgba16Float`, `Rgba32Float`, `D32Float` |
-| `TextureUsage` (flags) | `None`, `ShaderResource`, `UnorderedAccess`, `RenderTarget`, `CopySource`, `CopyDest` |
+| `TextureUsage` (flags) | `None`, `ShaderResource`, `UnorderedAccess`, `RenderTarget`, `CopySource`, `CopyDest`, `DepthStencil` |
 | `BufferUsage` (flags) | `None`, `ShaderResource`, `UnorderedAccess`, `Index`, `CopySource`, `CopyDest` |
 | `MemoryKind` | `DeviceLocal`, `Upload`, `Readback` |
 | `IndexFormat` | `UInt16`, `UInt32` |
@@ -190,6 +240,7 @@ public sealed record GpuDeviceOptions(GpuAdapterKind Adapter, bool EnableValidat
 | `StoreOp` | `Store`, `DontCare` |
 | `CullMode` | `None`, `Back` |
 | `BlendMode` | `Opaque`, `AlphaBlend` |
+| `DepthCompare` | `Greater`, `GreaterEqual` |
 | `BufferViewKind` | `Structured`, `Raw` |
 | `GpuDeviceUnavailableReason` | `NoAdapter`, `MissingCapabilities`, `CreationFailed` |
 
@@ -199,7 +250,11 @@ Handles are generation-checked through `HandlePool<T>`, so a released handle is 
 
 `TextureCopy.RowPitch(format, width)` is the row width in bytes rounded up to `TextureCopy.RowPitchAlignment` (256). An upload allocation that a copy into a texture starts from is aligned to `TextureCopy.PlacementAlignment` (512), the Direct3D 12 texture placement alignment.
 
-`D32Float` is a sampled depth texture that is filled by copies and read through the `ShadowCompare` sampler. Depth attachments join the descriptors in P3.
+`D32Float` is the depth attachment format, and a `D32Float` texture is also sampled through the `ShadowCompare` sampler. `TextureDescValidator.Validate` runs at the start of `CreateTexture` on both backends and throws `ArgumentException` for a texture with `DepthStencil` usage in any other format.
+
+- A pipeline whose `Depth` is null has no depth attachment format and no depth testing. A rendering scope whose `Depth` is null binds no depth attachment.
+- `DepthCompare` holds only the reversed-Z comparisons. A greater depth is nearer the camera, and depth clears to 0.
+- A `DepthAttachment` with `ReadOnly` set expects the texture in `TextureLayout.DepthStencilRead` and only depth-tests against it. The render graph sets it for `ReadDepth`.
 
 `GpuDiagnostics` counts validation errors with `Interlocked`, because driver callbacks arrive on other threads. `GpuDeviceUnavailableException` carries `Reason` and `MissingCapabilities`, and its message names both.
 
@@ -213,6 +268,8 @@ public interface IGpuDevice : IDisposable
     GpuCapabilities Capabilities { get; }
 
     GpuDiagnostics Diagnostics { get; }
+
+    GpuTimestamps CompletedTimestamps { get; }
 
     TextureHandle CreateTexture(TextureDesc desc, string debugName);
 
@@ -236,6 +293,8 @@ public interface IGpuDevice : IDisposable
 
     void Release(BindlessIndex view);
 
+    void Release(PipelineHandle pipeline);
+
     Span<byte> MapBuffer(BufferHandle buffer);
 
     ISwapchain CreateSwapchain(SwapchainDesc desc);
@@ -253,6 +312,8 @@ public interface IGpuDevice : IDisposable
 ```csharp
 public interface ICommandList
 {
+    ulong FrameNumber { get; }
+
     void Barrier(ReadOnlySpan<GlobalBarrier> global, ReadOnlySpan<BufferBarrier> buffers, ReadOnlySpan<TextureBarrier> textures);
 
     void BeginRendering(RenderingDesc rendering);
@@ -286,6 +347,8 @@ public interface ICommandList
     void BeginEvent(string name);
 
     void EndEvent();
+
+    void WriteTimestamp(int index);
 }
 ```
 
@@ -321,6 +384,17 @@ public interface IPresentationSurface
 
 `CopyTextureToBuffer` writes the region from offset 0, and the CPU reads the readback buffer once the frame's fence has passed. `MapBuffer` serves `Upload` and `Readback` buffers.
 
+`Release(PipelineHandle)` invalidates the handle at once and destroys the native pipeline through the `ReleaseQueue` at the next fence value, as the texture and buffer overloads do. A pipeline bound before its release keeps drawing in that frame, and any later use of the handle throws `StaleHandleException`.
+
+### Timestamps
+
+- `ICommandList.FrameNumber` is the fence value that the frame's `EndFrame` signals. It increases by 1 per frame on both backends. On Direct3D 12, `WaitIdle` also signals a fence value, so the first frame after a `WaitIdle` skips one number.
+- `ICommandList.WriteTimestamp(index)` writes the GPU timestamp at the bottom of the pipe into the frame's slot `index`, and throws `ArgumentOutOfRangeException` for an index outside [0, `TimestampQueries.Capacity`). A frame writes each slot at most once, because Vulkan requires a query to be reset before it is written again.
+- `IGpuDevice.CompletedTimestamps` holds the ticks of the frame that the latest `BeginFrame` waited for, which is the frame two back. `BeginFrame` publishes them after its fence wait. `Ticks` always has `Capacity` entries, with 0 for every slot that frame did not write, and `FrameNumber` is that frame's number. Before any frame has completed it holds `FrameNumber` 0 and `Capacity` zeros. A tick converts to nanoseconds through `GpuCapabilities.TimestampPeriodNanoseconds`.
+- Each of the two frame slots owns its own queries, so a frame's ticks stay readable until the slot records its next frame.
+
+`TimestampWrites` is the pure bookkeeping each backend shares. `Add` validates the index and is what makes `WriteTimestamp` throw. `FindRuns` returns the written slots as ascending contiguous `QueryRange` runs, which is what each backend resolves or reads, so unwritten queries are never read back. `Collect(values, validBits)` returns `Capacity` ticks from raw values indexed by slot, masked to the low `validBits` bits, with 0 at every unwritten slot. `Clear` runs when the slot's ticks are published.
+
 Commands added by later phases (`DrawIndexedIndirectCount` and `DispatchIndirect` in P10, ray tracing in P12) join `ICommandList` when their phase needs them.
 
 ### Frame lifecycle and memory
@@ -331,7 +405,7 @@ Commands added by later phases (`DrawIndexedIndirectCount` and `DispatchIndirect
 - Each frame owns a 64 MB slice of a persistently mapped upload ring of two slices. `UploadRing` is pure logic that hands out aligned offsets, wraps, and refuses to overwrite a slice whose fence has not completed.
 - Direct3D 12 uses committed resources. Vulkan uses VMA. Transient aliasing and placed resources wait until a profile asks for them.
 
-`HandlePool<T>`, `DescriptorAllocator`, `UploadRing`, `ReleaseQueue<T>`, and `RendererSelection` are the pure pieces, each developed red-first.
+`HandlePool<T>`, `DescriptorAllocator`, `UploadRing`, `ReleaseQueue<T>`, `TimestampWrites`, `TextureDescValidator`, and `RendererSelection` are the pure pieces, each developed red-first.
 
 ```csharp
 public readonly record struct PoolSlot(uint Index, uint Generation);
@@ -378,7 +452,7 @@ Each device owns one `ReleaseQueue`. `Retire(completedFenceValue)` removes and r
 
 **Adapter and capabilities.** The DXGI factory is created without the DXGI debug flag, because that flag fails on machines without the Graphics Tools feature. `Hardware` takes the first adapter from `EnumAdapterByGpuPreference(HIGH_PERFORMANCE)` that lacks `DXGI_ADAPTER_FLAG_SOFTWARE`, and `Software` takes `EnumWarpAdapter`. The device is created at feature level 11_0 and then checked, so an adapter that falls short reports every missing item instead of a bare creation failure. `D3D12Requirements.FindMissing` is the pure check behind `MissingCapabilities`, and the exception lists the `D3D12Requirement` names `FeatureLevel12_0`, `ShaderModel6_6`, `ResourceBindingTier3`, and `EnhancedBarriers`. A failing native call, which Vortice raises as `SharpGenException`, is logged and thrown as `CreationFailed` with that exception as the inner exception. Every other exception propagates unchanged. The timestamp period is one second divided by the direct queue's timestamp frequency.
 
-**Validation.** With `EnableValidation`, the debug layer is enabled through the device factory's `ID3D12Debug` configuration interface, or through `D3D12GetDebugInterface` on the inbox runtime. When the layer is missing, the device logs a warning and continues. An `ID3D12InfoQueue1` callback logs corruption and error messages at `Error` and counts them in `GpuDiagnostics`, logs warnings at `Warning`, and logs everything else at `Debug`. A storage filter denies `CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE`, because render targets are created without an optimized clear value and every clear would otherwise log a warning. Every queue, fence, allocator, list, heap, resource, pipeline, and swapchain buffer gets a debug name.
+**Validation.** With `EnableValidation`, the debug layer is enabled through the device factory's `ID3D12Debug` configuration interface, or through `D3D12GetDebugInterface` on the inbox runtime. When the layer is missing, the device logs a warning and continues. An `ID3D12InfoQueue1` callback logs corruption and error messages at `Error` and counts them in `GpuDiagnostics`, logs warnings at `Warning`, and logs everything else at `Debug`. A storage filter denies `CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE` and `CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE`, because render targets and depth textures are created without an optimized clear value and every clear would otherwise log a warning. Every queue, fence, allocator, list, heap, resource, pipeline, and swapchain buffer gets a debug name.
 
 **Heaps and root signature.**
 
@@ -387,21 +461,24 @@ Each device owns one `ReleaseQueue`. `Retire(completedFenceValue)` removes and r
 | Resource heap | Shader-visible CBV/SRV/UAV heap of 262,144 descriptors, indexed by `DescriptorAllocator`. |
 | Sampler heap | Shader-visible heap of exactly the six `SamplerSlot` entries. `ShadowCompare` uses `COMPARISON_MIN_MAG_LINEAR_MIP_POINT`. Every sampler has an LOD range of 0 to `FLT_MAX`. |
 | RTV heap | Non-shader-visible heap of 1,024 descriptors with its own `DescriptorAllocator`, for render-target textures and swapchain buffers. |
+| DSV heap | Non-shader-visible heap of 1,024 descriptors with its own `DescriptorAllocator`. Each depth-attachment texture takes two, a writable view and a `READ_ONLY_DEPTH` view. |
+| Timestamp query heaps | One `D3D12_QUERY_HEAP_TYPE_TIMESTAMP` heap of `TimestampQueries.Capacity` queries per frame slot, with a `Readback` buffer of `Capacity` 8-byte ticks. |
 | Root signature | Version 1.1 with `CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED` and `SAMPLER_HEAP_DIRECTLY_INDEXED`. Parameter 0 is 16 root constants at `b0, space0`. Parameter 1 is a root CBV at `b1, space0` with `DATA_STATIC_WHILE_SET_AT_EXECUTE`. No static samplers and no input assembler. |
 
-Graphics pipelines draw triangle lists with no input layout and no depth. `CullMode.Back` is `D3D12_CULL_MODE_BACK` with clockwise front faces. `BlendMode.AlphaBlend` blends color with `SRC_ALPHA` and `INV_SRC_ALPHA` and alpha with `ONE` and `INV_SRC_ALPHA`.
+Graphics pipelines draw triangle lists with no input layout. A pipeline with a depth test enables depth, sets `GREATER` or `GREATER_EQUAL`, writes depth with `D3D12_DEPTH_WRITE_MASK_ALL` when `Write` is set and `ZERO` otherwise, and sets `DSVFormat` to `D32_FLOAT`. Without a depth test, depth is disabled and `DSVFormat` is `UNKNOWN`. `CullMode.Back` is `D3D12_CULL_MODE_BACK` with clockwise front faces. `BlendMode.AlphaBlend` blends color with `SRC_ALPHA` and `INV_SRC_ALPHA` and alpha with `ONE` and `INV_SRC_ALPHA`.
 
-**Resources.** Every resource is committed through `ID3D12Device10::CreateCommittedResource3`. Textures start in the `COMMON` layout, which is also `PRESENT`, and buffers start `UNDEFINED`. `D32Float` textures are `R32_FLOAT` resources with `R32_FLOAT` views and copy footprints, which supports comparison sampling. Upload and readback buffers stay mapped for their lifetime. A texture with `TextureUsage.RenderTarget` gets its RTV at creation. A buffer's `CreateShaderResourceView` writes an SRV, which shaders load as `StructuredBuffer` or `ByteAddressBuffer`, and its `CreateUnorderedAccessView` writes a UAV, which shaders load as `RWStructuredBuffer` or `RWByteAddressBuffer`. A UAV needs a buffer created with `BufferUsage.UnorderedAccess`, and such a buffer can also carry SRVs. A raw view uses `R32_TYPELESS` elements, and a structured view throws `ArgumentException` for a buffer created with a zero stride. The upload ring is one 128 MB upload buffer of two 64 MB slices, created with `ShaderResource` and `Index` usage, and its raw SRV is `UploadAllocation.RawView`.
+**Resources.** Every resource is committed through `ID3D12Device10::CreateCommittedResource3`. Textures start in the `COMMON` layout, which is also `PRESENT`, and buffers start `UNDEFINED`. A texture with `DepthStencil` usage gets `ALLOW_DEPTH_STENCIL` and its two `D32_FLOAT` DSVs at creation, and frees them when its release retires. `D3D12Formats.ToResource` creates such a texture as `R32_TYPELESS`, so the same resource takes the DSVs and `R32_FLOAT` SRVs. A `D32Float` texture without `DepthStencil` usage is an `R32_FLOAT` resource. Copy footprints for both use `R32_FLOAT`, and a copy out of a depth-attachment texture covers the whole subresource, because Direct3D 12 does not allow partial copies of depth-stencil resources. Depth textures start in `COMMON` like every other texture, and their first barrier comes from `Undefined` with `Discard`, which initializes the depth compression metadata. Upload and readback buffers stay mapped for their lifetime. A texture with `TextureUsage.RenderTarget` gets its RTV at creation. A buffer's `CreateShaderResourceView` writes an SRV, which shaders load as `StructuredBuffer` or `ByteAddressBuffer`, and its `CreateUnorderedAccessView` writes a UAV, which shaders load as `RWStructuredBuffer` or `RWByteAddressBuffer`. A UAV needs a buffer created with `BufferUsage.UnorderedAccess`, and such a buffer can also carry SRVs. A raw view uses `R32_TYPELESS` elements, and a structured view throws `ArgumentException` for a buffer created with a zero stride. The upload ring is one 128 MB upload buffer of two 64 MB slices, created with `ShaderResource` and `Index` usage, and its raw SRV is `UploadAllocation.RawView`.
 
 **Frames and fences.** The direct queue signals one `ID3D12Fence` with strictly increasing values.
 
 - `Release` enqueues the resource or descriptor at the value the next signal will carry.
 - `BeginFrame` waits for the fence value that the frame two back signaled, retires the release queue up to the completed value, enters the frame's upload slice, resets the frame's allocator and the list, and binds the two heaps and then the root signature for graphics and compute. The heaps go first because directly indexed heaps require it.
-- `EndFrame` closes the list, executes it, and signals the next value.
+- `BeginFrame` also publishes the frame slot's resolved timestamps after its fence wait.
+- `EndFrame` records one `ResolveQueryData` per written timestamp run into the slot's readback buffer at the run's slot times 8, closes the list, executes it, and signals the next value.
 - `WaitIdle` signals a new value and waits for it, which also covers the present operations queued after the last frame's signal. It throws `InvalidOperationException` while a frame is recording, so fence values always follow submission order. Swapchain resize and disposal call it, so they also run between frames.
 - `DXGI_ERROR_DEVICE_REMOVED`, `DEVICE_RESET`, or `DEVICE_HUNG` from submission, a fence wait, `Present`, or `ResizeBuffers` logs `GetDeviceRemovedReason` at `Critical` and rethrows.
 
-**Command list.** The list is an `ID3D12GraphicsCommandList7`. `Barrier` records one `Barrier` call with a group for each non-empty span, and a buffer barrier always covers the whole buffer. `BeginRendering` binds the attachments' RTVs, clears each attachment whose load operation is `Clear`, and sets the viewport and scissor to the render area. `EndRendering` records nothing, and `StoreOp` and `LoadOp.DontCare` have no Direct3D 12 effect. `SetPipeline` sets the triangle-list topology for graphics pipelines and decides whether `PushConstants` and `SetConstantBuffer` write the graphics or the compute root arguments. `PushConstants` pads the struct to whole dwords and throws `ArgumentException` above 64 bytes. Copies between buffers and textures use placed footprints at `TextureCopy.RowPitch`. `BeginEvent` and `EndEvent` write PIX-compatible markers.
+**Command list.** The list is an `ID3D12GraphicsCommandList7`. `Barrier` records one `Barrier` call with a group for each non-empty span, and a buffer barrier always covers the whole buffer. `BeginRendering` binds the attachments' RTVs and the depth attachment's DSV, the read-only one when `ReadOnly` is set, clears each attachment whose load operation is `Clear` (depth through `ClearDepthStencilView`), and sets the viewport and scissor to the render area. A depth attachment without `DepthStencil` usage throws `InvalidOperationException`. `EndRendering` records nothing, and `StoreOp` and `LoadOp.DontCare` have no Direct3D 12 effect. `SetPipeline` sets the triangle-list topology for graphics pipelines and decides whether `PushConstants` and `SetConstantBuffer` write the graphics or the compute root arguments. `PushConstants` pads the struct to whole dwords and throws `ArgumentException` above 64 bytes. Copies between buffers and textures use placed footprints at `TextureCopy.RowPitch`. `BeginEvent` and `EndEvent` write PIX-compatible markers. `WriteTimestamp` records `EndQuery` with `D3D12_QUERY_TYPE_TIMESTAMP`, which writes at the bottom of the pipe. Timestamps carry all 64 bits.
 
 **Swapchain.**
 
@@ -463,7 +540,7 @@ The RHI expresses barriers in synchronization, access, and layout terms, which m
 
 **Instance and validation.** The instance targets Vulkan 1.3 and enables the surface's `VulkanInstanceExtensions` when a surface is given. With `EnableValidation` set and `VK_LAYER_KHRONOS_validation` reported by the loader, the instance enables the layer and `VK_EXT_debug_utils`, and a messenger for warnings and errors routes each message to `[LoggerMessage]` methods in `VulkanDevice.Logging.cs`. Errors also call `GpuDiagnostics.RecordValidationError`. The messenger reaches the device through a `GCHandle` passed as its user data. Without the layer the device logs one warning and runs with neither the layer nor debug utils. With debug utils enabled, every image, buffer, pipeline, and the timeline semaphore get names through `vkSetDebugUtilsObjectNameEXT`, and `BeginEvent` and `EndEvent` record debug utils labels. Otherwise both are no-ops.
 
-**Physical device.** `PhysicalDeviceRanking.Select(types, adapter)` is pure and unit tested. `Hardware` takes the first discrete device, then the first integrated device, then the first CPU device when nothing else exists. `Software` takes the first CPU device. No match throws `GpuDeviceUnavailableException` with `NoAdapter`. The chosen device is then checked against the required capabilities, which are the list in Capabilities plus `shaderStorageImageReadWithoutFormat` and `shaderStorageImageWriteWithoutFormat`, because DXC emits heap-loaded `RWTexture2D` images with an unknown format. `VK_KHR_swapchain` and a queue that can present are required only when a surface is given. Every missing item is collected into one `MissingCapabilities` exception, and a failing Vulkan call during creation is logged with its `VkResult` and thrown as `CreationFailed` with the `VulkanResultException` as the inner exception. The device uses one queue from the first family with graphics and compute that can present to the surface.
+**Physical device.** `PhysicalDeviceRanking.Select(types, adapter)` is pure and unit tested. `Hardware` takes the first discrete device, then the first integrated device, then the first CPU device when nothing else exists. `Software` takes the first CPU device. No match throws `GpuDeviceUnavailableException` with `NoAdapter`. The chosen device is then checked against the required capabilities, which are the list in Capabilities plus `shaderStorageImageReadWithoutFormat` and `shaderStorageImageWriteWithoutFormat`, because DXC emits heap-loaded `RWTexture2D` images with an unknown format, and a nonzero `timestampValidBits` on the chosen queue family. `VK_KHR_swapchain` and a queue that can present are required only when a surface is given. Every missing item is collected into one `MissingCapabilities` exception, and a failing Vulkan call during creation is logged with its `VkResult` and thrown as `CreationFailed` with the `VulkanResultException` as the inner exception. The device uses one queue from the first family with graphics and compute that can present to the surface.
 
 **Memory.** VMA backs every image and buffer. `Upload` buffers are host-coherent, sequential-write, and persistently mapped. `Readback` buffers are host-coherent, random-access, and persistently mapped. `MapBuffer` returns the persistent mapping and throws `InvalidOperationException` for a device-local buffer.
 
@@ -477,11 +554,11 @@ The RHI expresses barriers in synchronization, access, and layout terms, which m
 
 Set 0's layout and the shared descriptor pool are created update-after-bind. One pipeline layout holds both sets and a 64-byte push-constant range for all stages, and every pipeline uses it. `CreateShaderResourceView` writes a sampled image in `SHADER_READ_ONLY_OPTIMAL`, `CreateUnorderedAccessView` a storage image in `GENERAL`, and both buffer view methods a storage buffer range, each at the index `DescriptorAllocator` returns, so an index names the same slot as on Direct3D 12. `AnisotropicWrap` uses 16x anisotropy capped at the device limit, and `ShadowCompare` uses point mip filtering.
 
-**Pipelines.** Graphics pipelines have no vertex input, draw triangle lists, take `ColorFormats` through `VkPipelineRenderingCreateInfo`, and set viewport and scissor dynamically. `AlphaBlend` is `SRC_ALPHA, ONE_MINUS_SRC_ALPHA` for color and `ONE, ONE_MINUS_SRC_ALPHA` for alpha. The front face is `VK_FRONT_FACE_CLOCKWISE`, because the negative-height viewport puts framebuffer coordinates in the same top-left orientation as Direct3D, so a triangle that is clockwise on screen is front-facing on both backends.
+**Pipelines.** Graphics pipelines have no vertex input, draw triangle lists, take `ColorFormats` through `VkPipelineRenderingCreateInfo`, and set viewport and scissor dynamically. `AlphaBlend` is `SRC_ALPHA, ONE_MINUS_SRC_ALPHA` for color and `ONE, ONE_MINUS_SRC_ALPHA` for alpha. The front face is `VK_FRONT_FACE_CLOCKWISE`, because the negative-height viewport puts framebuffer coordinates in the same top-left orientation as Direct3D, so a triangle that is clockwise on screen is front-facing on both backends. A pipeline with a depth test sets `VkPipelineDepthStencilStateCreateInfo` with depth testing on, `COMPARE_OP_GREATER` or `COMPARE_OP_GREATER_OR_EQUAL`, and `depthWriteEnable` from `Write`, and sets `depthAttachmentFormat` to `VK_FORMAT_D32_SFLOAT`. Without one, the state disables depth testing and the format is `UNDEFINED`. The device tracks live pipelines by handle, so disposal destroys only pipelines that were never released.
 
-**Command list.** `BeginRendering` sets the viewport and scissor to the render area, as on Direct3D 12. `SetViewport` sets `y + height` as the origin and a negative height. `PushConstants` pads the struct with zeros to whole dwords, as Vulkan requires a size that is a multiple of 4, and throws `ArgumentException` above 64 bytes. `SetConstantBuffer` rebinds set 1 for graphics and compute with the allocation's offset as the dynamic offset. Copies between buffers and textures set `bufferRowLength` to `TextureCopy.RowPitch` divided by the texel size. `D32Float` is `VK_FORMAT_D32_SFLOAT`, and its views, barriers, and copies address the depth aspect while every other format addresses the color aspect. Render-target textures carry a mip 0 image view that `BeginRendering` attaches.
+**Command list.** `BeginRendering` sets the viewport and scissor to the render area, as on Direct3D 12. `SetViewport` sets `y + height` as the origin and a negative height. `PushConstants` pads the struct with zeros to whole dwords, as Vulkan requires a size that is a multiple of 4, and throws `ArgumentException` above 64 bytes. `SetConstantBuffer` rebinds set 1 for graphics and compute with the allocation's offset as the dynamic offset. Copies between buffers and textures set `bufferRowLength` to `TextureCopy.RowPitch` divided by the texel size. `D32Float` is `VK_FORMAT_D32_SFLOAT`, and its views, barriers, and copies address the depth aspect while every other format addresses the color aspect. Render-target textures carry a mip 0 image view on the color aspect that `BeginRendering` attaches, and `DepthStencil` usage adds `DEPTH_STENCIL_ATTACHMENT` to the image and a mip 0 attachment view on the depth aspect. `BeginRendering` fills `pDepthAttachment` with that view, the load operation, and the clear depth. A writable attachment is in `DEPTH_ATTACHMENT_OPTIMAL` with its store operation. A read-only attachment is in `DEPTH_READ_ONLY_OPTIMAL` with `VK_ATTACHMENT_STORE_OP_NONE`, matching the layout the graph's `DepthStencilRead` barrier leaves it in. `WriteTimestamp` records `vkCmdWriteTimestamp2` with `VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT`.
 
-**Frames and the timeline.** One timeline semaphore is the frame fence, and frame N signals value N. Each of the two frame slots owns a command pool with one command buffer. The upload ring is one persistently mapped buffer of two 64 MB slices plus 64 KB of padding, so the constant buffer descriptor's range never runs past the end. It is usable as an index, storage, and uniform buffer and as a copy source, and its `RawView` covers the two slices. `BeginFrame` waits for the value two frames back, resets the slot's pool, calls `UploadRing.BeginFrame`, runs every retired `ReleaseQueue` entry (destroying objects and freeing descriptors), begins the command buffer, and binds both sets for graphics and compute. `Release` removes the handle at once and queues the destruction at the value of the next submission. `EndFrame` records a global barrier from every command's memory writes to host reads, so a `Readback` buffer holds the frame's copies once the timeline passes its value, and then submits with `vkQueueSubmit2`. `VK_ERROR_DEVICE_LOST` from any frame, wait, acquire, or present call logs a critical message and throws.
+**Frames and the timeline.** One timeline semaphore is the frame fence, and frame N signals value N. Each of the two frame slots owns a command pool with one command buffer. The upload ring is one persistently mapped buffer of two 64 MB slices plus 64 KB of padding, so the constant buffer descriptor's range never runs past the end. It is usable as an index, storage, and uniform buffer and as a copy source, and its `RawView` covers the two slices. Each frame slot also owns a `VK_QUERY_TYPE_TIMESTAMP` pool of `TimestampQueries.Capacity` queries. `BeginFrame` waits for the value two frames back, resets the slot's command pool, calls `UploadRing.BeginFrame`, and runs every retired `ReleaseQueue` entry (destroying objects and freeing descriptors). It then reads each written timestamp run of the slot with `vkGetQueryPoolResults` using `VK_QUERY_RESULT_64_BIT` and no wait flag, masks the ticks to the queue family's `timestampValidBits`, and publishes them. Last, it begins the command buffer, records `vkCmdResetQueryPool` over the slot's whole query pool, and binds both sets for graphics and compute. The timestamp period is `VkPhysicalDeviceLimits::timestampPeriod`. `Release` removes the handle at once and queues the destruction at the value of the next submission. `EndFrame` records a global barrier from every command's memory writes to host reads, so a `Readback` buffer holds the frame's copies once the timeline passes its value, and then submits with `vkQueueSubmit2`. `VK_ERROR_DEVICE_LOST` from any frame, wait, acquire, or present call logs a critical message and throws.
 
 **Swapchain.** `VulkanSwapchain` creates its swapchain on the device's surface with `B8G8R8A8_UNORM`, `SRGB_NONLINEAR`, three images clamped to the surface's image count limits, color attachment and transfer source usage masked by the surface's supported usage, the surface's current extent, and the present mode from `PresentModeSelection.Select(vsync, available)`, which is pure and unit tested. VSync takes `FIFO`. Without VSync it takes `MAILBOX` when offered, then `IMMEDIATE`, then `FIFO`. Each image becomes a `TextureHandle` with an attachment view, and new images are transitioned to `PRESENT_SRC_KHR` before first use, so every acquired image is in the `Present` layout on both backends. Each frame slot owns an image-acquired semaphore and each image owns a render-finished semaphore. `AcquireNextImage` hands both to the device, and the next `EndFrame` waits on the first and signals the second along with the timeline value. `AcquireNextImage` recreates and retries once on `VK_ERROR_OUT_OF_DATE_KHR`. `Present` recreates on `VK_ERROR_OUT_OF_DATE_KHR` or `VK_SUBOPTIMAL_KHR`. Setting `VSync` or calling `Resize` recreates the swapchain after the device idles. A zero size, requested or reported by the surface, records the size and skips recreation until a non-zero size arrives.
 
@@ -520,7 +597,7 @@ DXC's SPIR-V backend implements `ResourceDescriptorHeap` as one unbounded runtim
 
 | Requirement | Direct3D 12 | Vulkan |
 |---|---|---|
-| Required | Feature level 12_0, SM 6.6, resource binding tier 3, `EnhancedBarriersSupported`. | Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `scalarBlockLayout`, `runtimeDescriptorArray`, `descriptorBindingPartiallyBound`, update-after-bind for sampled images, storage images, and storage buffers, non-uniform indexing for those types, `samplerAnisotropy`, `VK_KHR_swapchain`, `VK_EXT_mutable_descriptor_type`. |
+| Required | Feature level 12_0, SM 6.6, resource binding tier 3, `EnhancedBarriersSupported`. | Vulkan 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, `scalarBlockLayout`, `runtimeDescriptorArray`, `descriptorBindingPartiallyBound`, update-after-bind for sampled images, storage images, and storage buffers, non-uniform indexing for those types, `samplerAnisotropy`, a nonzero `timestampValidBits` on the graphics and compute queue family, `VK_KHR_swapchain`, `VK_EXT_mutable_descriptor_type`. |
 | HDR output (P9) | `IDXGIOutput6` color space support. | `VK_EXT_swapchain_colorspace`, optionally `VK_EXT_hdr_metadata`. |
 | Indirect draw count (P10) | `ExecuteIndirect` with a count buffer. | `drawIndirectCount` (core 1.2). |
 | Ray query (P12) | DXR tier 1.1. | `VK_KHR_ray_query` and `VK_KHR_acceleration_structure`. |
@@ -530,7 +607,7 @@ DXC's SPIR-V backend implements `ResourceDescriptorHeap` as one unbounded runtim
 
 - In Debug builds and in GPU tests, Direct3D 12 enables the Agility SDK's debug layer and registers an `ID3D12InfoQueue1` message callback. Vulkan enables `VK_LAYER_KHRONOS_validation` when the loader reports it, with a `VK_EXT_debug_utils` messenger. When the layer is missing, Vulkan logs one warning and continues.
 - Messages route to `[LoggerMessage]` methods in `D3D12Device.Logging.cs` and `VulkanDevice.Logging.cs`. Errors also increment `GpuDiagnostics.ValidationErrorCount`, and every GPU test asserts that count stays zero.
-- Objects get debug names (`SetName`, `vkSetDebugUtilsObjectNameEXT`). Command lists carry events (`BeginEvent`, `vkCmdBeginDebugUtilsLabelEXT`) and per-pass timestamps, which the ImGui overlay shows.
+- Objects get debug names (`SetName`, `vkSetDebugUtilsObjectNameEXT`). Command lists carry events (`BeginEvent`, `vkCmdBeginDebugUtilsLabelEXT`) and per-pass timestamps, which the GPU Timings HUD shows. Every Direct3D 12 direct queue supports timestamps, so only Vulkan checks for them.
 - The Khronos validation layer for Windows ships only in the LunarG Vulkan SDK, so the SDK is a developer prerequisite on Brandon's machine.
 
 ## Shader toolchain
@@ -539,8 +616,8 @@ DXC's SPIR-V backend implements `ResourceDescriptorHeap` as one unbounded runtim
 
 HLSL lives in `src/SharpCraft.Engine.Rendering/Assets/Shaders/`.
 
-- `Common/` holds shared functions, `Bindless.hlsli`, `Samplers.hlsli`, and the screen-space helpers. `Samplers.hlsli` declares a `static const uint` per `SamplerSlot`, named `SamplerPointClamp` through `SamplerTrilinearClamp`.
-- `Shared/` holds one `.hlsli` per GPU struct. Each struct has exactly one C# mirror declared `[StructLayout(LayoutKind.Sequential, Pack = 4)]`.
+- `Common/` holds the shared headers listed below.
+- `Shared/` holds one `.hlsli` per GPU struct. `Shared/X.hlsli` declares one struct `X`, and `SharpCraft.Engine.Rendering.Gpu.X` is its only C# mirror, declared `[StructLayout(LayoutKind.Sequential, Pack = 4)]`.
 - `Passes/` holds the entry-point files.
 - `shaders.json` is the manifest, loaded by `ShaderManifest.Load` in the RHI. The runtime loads shaders by manifest name.
 - Every header starts with `#pragma once`.
@@ -562,7 +639,37 @@ HLSL lives in `src/SharpCraft.Engine.Rendering/Assets/Shaders/`.
 | `stage` | `Vertex`, `Pixel`, or `Compute`. |
 | `defines` | Required list of `NAME` or `NAME=VALUE` strings, passed to DXC as `-D`. |
 
-`Passes/ImGui.hlsl` holds `VSMain` (`imgui_vs`) and `PSMain` (`imgui_ps`). Its pass constants are `ImGuiConstants` from `Shared/ImGuiConstants.hlsli`, 28 bytes with no padding.
+The manifest holds these entries, none with defines.
+
+| Name | Source | Entry | Stage |
+|---|---|---|---|
+| `imgui_vs`, `imgui_ps` | `Passes/ImGui.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
+| `fullscreen_vs` | `Passes/Fullscreen.hlsl` | `VSMain` | Vertex |
+| `sky_ps` | `Passes/Sky.hlsl` | `PSMain` | Pixel |
+| `sun_vs`, `sun_ps` | `Passes/Sun.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
+| `terrain_vs`, `terrain_ps` | `Passes/Terrain.hlsl` | `VSMain`, `PSMain` | Vertex, Pixel |
+| `output_ps` | `Passes/Output.hlsl` | `PSMain` | Pixel |
+
+`sky_ps` and `output_ps` run on `fullscreen_vs`. Every pass that reads the frame declares `CONSTANT_BUFFER(FrameConstants, g_Frame)` at `b1` and its own `PASS_CONSTANTS` at `b0`. `output_ps` reads no frame constants.
+
+| Header | Contents |
+|---|---|
+| `Common/Bindless.hlsli` | The macros in Binding macros. |
+| `Common/Samplers.hlsli` | A `static const uint` per `SamplerSlot`, named `SamplerPointClamp` through `SamplerTrilinearClamp`. |
+| `Common/Math.hlsli` | `PI`, `TWO_PI`, `INV_PI`. |
+| `Common/Screen.hlsli` | `ScreenUvToNdc` and `NdcToScreenUv` for top-left UVs, so uv (0, 0) is NDC (-1, 1). |
+| `Common/Fullscreen.hlsli` | `FullscreenVaryings`, the `fullscreen_vs` output of `SV_Position`, top-left `Uv` at `TEXCOORD0`, and `Ndc` at `TEXCOORD1`. Pixel shaders on `fullscreen_vs` take this struct, so both backends link the same interface. |
+| `Common/Atmosphere.hlsli` | The atmosphere constants, density and phase functions, `RaySphereIntersect`, `ComputeTransmittance`, `TransmittanceToSun`, `ComputeSkyColor`, `SkyRadiance(viewDir, sunDirection, sunIlluminance, mieG, samples)`, and `NightSkyRadiance(viewDir, nightSkyLuminance)`. |
+| `Common/Brdf.hlsli` | `DistributionGgx`, `VisibilitySmithGgxCorrelated`, `FresnelSchlick`. |
+| `Common/Lighting.hlsli` | `CalcPbrLighting` and `SpecularAntiAliasing`. |
+
+HLSL functions use PascalCase, so the ported GLSL names are renamed (`skyRadiance` is `SkyRadiance`, `getTransmittanceToSun` is `TransmittanceToSun`, `V_SmithGGXCorrelated` is `VisibilitySmithGgxCorrelated`).
+
+### Shared structs
+
+No member of a shared struct straddles a 16-byte boundary, so Direct3D constant-buffer packing and C# `Pack = 4` give the same offsets with no padding.
+
+`ImGuiConstants`, 28 bytes, pass constants of `imgui_vs` and `imgui_ps`.
 
 | Offset | Member | Type |
 |---|---|---|
@@ -572,7 +679,106 @@ HLSL lives in `src/SharpCraft.Engine.Rendering/Assets/Shaders/`.
 | 20 | `VertexByteOffset` | `uint` |
 | 24 | `TextureIndex` | `uint` |
 
-The vertex shader pulls the 20-byte `ImDrawVert` (position `float2`, uv `float2`, RGBA8 color with red in the low byte) from the `ByteAddressBuffer` at `VertexBufferIndex`, at `VertexByteOffset + SV_VertexID * 20`, and outputs `position * Scale + Translate`. The pixel shader multiplies the vertex color by the `Texture2D<float4>` at `TextureIndex`, sampled with `SamplerLinearClamp`.
+`FrameConstants`, 256 bytes, the constant buffer at `b1`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ViewProjection` | `float4x4` |
+| 64 | `InverseViewProjection` | `float4x4` |
+| 128 | `View` | `float4x4` |
+| 192 | `CameraPosition` | `float3` |
+| 204 | `Time` | `float` |
+| 208 | `SunDirection` | `float3` |
+| 220 | `SunIlluminance` | `float` |
+| 224 | `SunColor` | `float3` |
+| 236 | `PreExposure` | `float` |
+| 240 | `ScreenSize` | `float2` |
+| 248 | `InverseScreenSize` | `float2` |
+
+`SunDirection` is the direction sunlight travels, as `DirectionalLightData.Direction`. `SunIlluminance` is pre-exposed lux, so the terrain's sun radiance is `SunColor * SunIlluminance`, matching the legacy `dirLight.color`.
+
+`SkyConstants`, 44 bytes, pass constants of `sky_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `MoonDirection` | `float3` |
+| 12 | `MoonLuminance` | `float` |
+| 16 | `MoonColor` | `float3` |
+| 28 | `NightSkyLuminance` | `float` |
+| 32 | `SunIlluminance` | `float` |
+| 36 | `MieG` | `float` |
+| 40 | `Samples` | `uint` |
+
+`MoonDirection` is the direction moonlight travels. `SunIlluminance` is the extraterrestrial illuminance in lux times the pre-exposure, or 0 without a sun. The sky takes the sun's direction and color from `FrameConstants`.
+
+`SunConstants`, 40 bytes, pass constants of `sun_vs` and `sun_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ToSun` | `float3` |
+| 12 | `Luminance` | `float` |
+| 16 | `Color` | `float3` |
+| 28 | `Elevation` | `float` |
+| 32 | `ElevationFade` | `float` |
+| 36 | `Size` | `float` |
+
+`Elevation` is the sine of the elevation. `Size` is the billboard's half extent at distance 100, `100 * tan(SunAngularRadiusRadians)`.
+
+`TerrainConstants`, 56 bytes, pass constants of `terrain_vs` and `terrain_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `ChunkOrigin` | `float3` |
+| 12 | `VertexBufferIndex` | `uint` |
+| 16 | `AlbedoIndex` | `uint` |
+| 20 | `NormalIndex` | `uint` |
+| 24 | `AmbientOcclusionIndex` | `uint` |
+| 28 | `MetallicIndex` | `uint` |
+| 32 | `RoughnessIndex` | `uint` |
+| 36 | `MaterialFlags` | `uint` |
+| 40 | `NormalStrength` | `float` |
+| 44 | `AmbientOcclusionStrength` | `float` |
+| 48 | `MetallicStrength` | `float` |
+| 52 | `RoughnessStrength` | `float` |
+
+`MaterialFlags` enables the normal map with bit 0, the ambient occlusion map with bit 1, the metallic map with bit 2, and the roughness map with bit 3.
+
+`OutputConstants`, 24 bytes, pass constants of `output_ps`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SceneTextureIndex` | `uint` |
+| 4 | `Exposure` | `float` |
+| 8 | `Underwater` | `uint` |
+| 12 | `Time` | `float` |
+| 16 | `InverseScreenSize` | `float2` |
+
+### Passes
+
+- `imgui_vs` pulls the 20-byte `ImDrawVert` (position `float2`, uv `float2`, RGBA8 color with red in the low byte) from the `ByteAddressBuffer` at `VertexBufferIndex`, at `VertexByteOffset + SV_VertexID * 20`, and outputs `position * Scale + Translate`. `imgui_ps` multiplies the vertex color by the `Texture2D<float4>` at `TextureIndex`, sampled with `SamplerLinearClamp`.
+- `fullscreen_vs` emits one triangle from `SV_VertexID` with uv (0, 0), (2, 0), and (0, 2), at clip depth 0, the reversed-Z far plane.
+- `sky_ps` reconstructs the view ray as `mul(float4(Ndc, 0.5, 1), InverseViewProjection)` minus `CameraPosition`, then adds the scattered sky radiance, the night sky, the stars scaled by `NightSkyLuminance`, and the moon.
+- `sun_vs` builds the six billboard corners (-1, 1), (-1, -1), (1, -1), (-1, 1), (1, -1), (1, 1) from `SV_VertexID`, places the billboard at `ToSun * 100` around `CameraPosition`, and writes clip depth 0. `sun_ps` clips at the horizon, discards outside the disk, softens the edge, tints toward orange near the horizon, and outputs alpha for `AlphaBlend`. The billboard has no consistent winding, so its pipeline uses `CullMode.None`.
+- `terrain_vs` pulls the 32-byte vertex from the `ByteAddressBuffer` at `VertexBufferIndex`, at `SV_VertexID * 32`, with position at byte 0, uv at 12, and normal at 20. The world position is the vertex position plus `ChunkOrigin`. The tangent and bitangent are built per face as `terrain.vert` does and passed as two interpolants.
+- `terrain_ps` samples the albedo and every enabled material map through `SamplerPointClamp`, discards alpha below 0.1, lights with the unshadowed sun through `CalcPbrLighting`, and adds the legacy non-IBL ambient fallback. The atlas albedo texture uses an sRGB format, so sampling decodes it and the shader applies no conversion.
+- `output_ps` samples the scene with `SamplerPointClamp` through `SampleLevel`, multiplies by `Exposure`, applies the underwater tint and wobble when `Underwater` is nonzero, sanitizes, tone maps with ACES Hill, applies the piecewise sRGB OETF, and adds the TPDF dither at `SV_Position.xy`.
+
+The passes port the legacy GLSL in `src/SharpCraft.Client/Assets/Shaders/` one to one, except for these deviations.
+
+| Deviation | Reason |
+|---|---|
+| The star twinkle is `0.9 + 0.1 * sin(starNoise1 * 1000)` without the `FogNear * 0.001` term. | `FogNear` served as a pseudo-time that never changed during play, and the sky has no fog constants. The twinkle stays static, and its phase differs from the legacy one by that constant. |
+| `skybox.frag`'s `computeSunDisk`, the unused sky uniforms `atmosphereRayleighScale`, `atmosphereMieScale`, and `atmosphereOzoneScale`, and `ComputeSkyColor`'s transmittance output are not ported. | The legacy sky never uses them. The sun pass draws the disk. |
+| `computeOpticalDepth`, `phaseCornetteShank`, `getMultipleScattering`, `getTwilightPhase`, `getTwilightFactor`, `computeAerialPerspective`, `H_OZONE`, and `DEFAULT_MIE_G` are not ported. | No legacy pass or probe uses them. |
+| `GeometrySchlickGGX`, `GeometrySmith`, `fresnelSchlickRoughness`, `computeSpecularAO`, and `EvaluateIBL` are not ported. | They serve water and IBL, which arrive in P3. |
+| Terrain has no cascaded or contact shadows, no clustered point lights, no IBL, and no GTAO. | Terrain is lit by the unshadowed sun until P3. |
+| `terrain_ps` reads the tangent basis as two interpolants and combines them with the normal instead of a `mat3` interpolant. | The result is identical, and two `float3` interpolants keep the signature simple on both backends. |
+| `output_ps` has no FXAA, bloom, local exposure, auto-exposure, vignette, chromatic aberration, or AgX and Reinhard tone maps. | The output pass ports the manual physical-camera exposure and the ACES Hill path only. |
+| The NaN test uses `isnan` rather than `color == color`. | DXC may fold a self-comparison under its default floating-point rules, while `isnan` compiles to a dedicated instruction on both targets. |
+| The underwater wobble converts the top-left uv to the legacy bottom-up uv, applies the legacy offsets, and converts back. | The wobble then displaces the same screen positions as the legacy renderer. |
+| The dither hashes `SV_Position.xy` with a top-left origin. | The noise pattern is mirrored vertically against the legacy one and has the same statistics. |
+
+### Binding macros
 
 `Bindless.hlsli` is the only file with Vulkan attributes. It keys them on `__spirv__`, which DXC defines when targeting SPIR-V, because DXIL compilation with `-WX` rejects ignored `vk::` attributes.
 
@@ -603,13 +809,35 @@ DXC validates SPIR-V with SPIRV-Tools as part of every compile, and DXIL is vali
 ### Conventions that keep both outputs identical
 
 - **Matrices.** Row-major packing (`-Zpr`) and `mul(v, M)`, so `System.Numerics` matrices upload unchanged on both backends.
-- **Memory layout.** `-fvk-use-dx-layout` gives SPIR-V the Direct3D packing rules for constant and structured buffers, which needs `scalarBlockLayout`. A GPU-free test compiles a probe per shared struct, reads member offsets and sizes from DXIL reflection (`ID3D12ShaderReflection` through DXC) and from SPIR-V reflection (SPIRV-Reflect), and asserts both equal `Marshal.OffsetOf` and `Marshal.SizeOf` of the C# mirror.
+- **Memory layout.** `-fvk-use-dx-layout` gives SPIR-V the Direct3D packing rules for constant and structured buffers, which needs `scalarBlockLayout`. The struct layout reflection test below checks every shared struct on both targets.
 - **Y direction.** NDC +Y points up and texture and framebuffer origins are top-left on both backends. The Vulkan backend flips its viewport with a negative height (core since Vulkan 1.1), so shaders never branch on backend and `-fvk-invert-y` is not used. `Common/Screen.hlsli` holds `ScreenUvToNdc` and `NdcToScreenUv`. GLSL ports that reconstructed screen UVs with GL's bottom-left origin are flipped once in those helpers.
 - **Winding.** Front faces are clockwise in the RHI's Direct3D terms. A GPU winding probe on both backends pins the Vulkan front-face mapping under the flipped viewport.
 - **Depth.** `[0, 1]` depth on both, reversed-Z with an infinite far plane, `D32_FLOAT`, clear to 0, compare `GREATER`.
 - **System values.** `-fvk-support-nonzero-base-instance` makes `SV_InstanceID` exclude the first instance as on Direct3D. `-fvk-use-dx-position-w` makes `SV_Position.w` in pixel shaders match Direct3D.
 - **Control flow.** Only `SampleLevel`, `SampleCmpLevelZero`, and `Load` inside non-uniform control flow. Divergent heap indices are wrapped in `NonUniformResourceIndex`.
-- **Vertex data.** All geometry is vertex-pulled from `StructuredBuffer` through the resource heap. The terrain vertex stays pos(3)/uv(2)/normal(3) at a 32-byte stride until the P10 amendment.
+- **Vertex data.** All geometry is vertex-pulled through the resource heap, so pipelines have no input layout. ImGui and terrain vertices load from raw `ByteAddressBuffer` views. The terrain vertex stays pos(3)/uv(2)/normal(3) at a 32-byte stride until the P10 amendment.
+
+### Struct layout reflection
+
+`ShaderStructReflector` in `tools/SharpCraft.ShaderCompiler` reads the struct members of a `ConstantBuffer<T>` from compiled bytecode and returns them in declaration order as `ReflectedMember(Name, Offset, Size)`.
+
+| Call | Source |
+|---|---|
+| `ReflectDxil(dxil, bufferName)` | Creates an `ID3D12ShaderReflection` from the DXIL container with `IDxcUtils.CreateReflection`, takes the constant buffer named `bufferName`, and reads the members of its single struct variable from the variable's type. |
+| `ReflectSpirv(spirv, bufferName)` | Finds the descriptor binding named `bufferName` with SPIRV-Reflect and reads its block's members. |
+
+- Both targets keep every member of the struct under `-O3`, even when the shader reads only one, because DXIL reflection comes from the struct type and the SPIR-V block's struct type declares every member.
+- Offsets are bytes from the start of the struct under Direct3D constant-buffer packing on both targets.
+- A scalar or vector member's size is its component count times 4 bytes, or 8 for `double`. Every array element and every matrix row (column for a column-major matrix) occupies a whole 16-byte register, so `float Weights[3]` and a row-major `float3x2` are each 48 bytes. This matches SPIRV-Reflect and `Marshal.SizeOf` of a C# mirror built from 16-byte elements.
+- A member whose type is a struct, or a component type other than 32-bit float, int, uint, bool, or `double`, throws `NotSupportedException` naming the member. A missing SPIR-V binding, or a DXIL constant buffer that does not hold exactly one variable, throws `InvalidOperationException`.
+
+`SharedStructLayoutTests` in `tests/SharpCraft.Engine.Rendering.Tests/Shaders` needs no GPU. It is a theory over every `Shared/*.hlsli` in the test output's `RenderingShaders/Shared` and over `ShaderTarget.Dxil` and `ShaderTarget.Spirv`, so a new shared header is checked with no test change.
+
+- The C# mirror of `Shared/X.hlsli` is the value type named `X` in the `SharpCraft.Engine.Rendering` assembly. A header with no mirror fails with an `InvalidOperationException` naming the header and the expected struct.
+- For each case the test writes a compute probe into a temporary directory. The probe includes `Common/Bindless.hlsli` and the header, binds the struct with `CONSTANT_BUFFER(X, g_Probe)`, and stores only the mirror's first field to a `RWByteAddressBuffer` from the resource heap. Reading one member proves the reflection keeps the rest.
+- `DxcShaderCompiler` compiles the probe in Release with `RenderingShaders` as the include directory. The test asserts that compilation reports no diagnostics, then that the reflected members equal the mirror's instance fields in declaration order, with `Marshal.OffsetOf` as each offset and `Marshal.SizeOf` of the field type as each size. A renamed, reordered, missing, extra, or resized field fails the sequence equality and prints both lists.
+
+`ShaderStructReflectorTests` covers the sizing rules with a probe struct holding a `float4x4`, a `float3`, a `float`, a `float4[4]`, a `float[3]`, and a `float3x2`, with the same expected offsets and sizes on both targets.
 
 ### Offline build
 
@@ -636,51 +864,225 @@ dotnet SharpCraft.ShaderCompiler.dll <manifest> <sourceRoot> <outputDir> <Debug|
 
 ### Debug hot reload
 
-In Debug, the client wires `DxcShaderCompiler` into a hot reloader that watches the source tree with a `FileSystemWatcher`. DXC's include handler records which files each entry includes, so an edit to a `.hlsli` recompiles every entry that depends on it. The reloader compiles only for the active backend. New pipelines swap in at the next frame boundary, and a failed compile logs the error through `[LoggerMessage]` and keeps the previous pipeline.
+#### Pipeline library
+
+`PipelineLibrary(IGpuDevice, ShaderLibrary)` in `SharpCraft.Engine.Rendering.Gpu` owns every pipeline the renderer draws with. Keys name manifest entries rather than holding bytecode, so a key stays equal across a shader replacement.
+
+| Key | Pipeline it creates |
+|---|---|
+| `GraphicsPipelineKey(VertexShader, PixelShader, ColorFormat, Cull, Blend, Depth)` | `GraphicsPipelineDesc` with the two shaders, the single color format, the cull mode, the blend mode, and the optional `DepthTest`. The debug name is `vertex + pixel`. |
+| `ComputePipelineKey(ComputeShader)` | `ComputePipelineDesc` with the shader. The debug name is the shader name. |
+
+- `Get(key)` creates the pipeline on the first request and returns the cached handle for every equal key afterwards. Keys are records, so equality is by value, and the graphics and compute caches share one dictionary.
+- A shader loads from the latest applied replacement when one exists, and from `ShaderLibrary.Load` otherwise.
+- `Replace(shaderName, bytecode)` queues bytecode under a lock and is safe from any thread. A second replacement of the same shader before the next apply overwrites the first.
+- `ApplyPendingReplacements()` runs on the render thread at a frame boundary. It makes the queued replacements the shaders' current bytecode and rebuilds every cached pipeline whose key names a replaced shader. Each rebuilt pipeline is created before the old one is released through `IGpuDevice.Release`, so a creation failure leaves the old pipeline cached and propagates the exception. Pipelines that use no replaced shader keep their handles, and with nothing queued the call does nothing.
+- A rebuilt pipeline draws from the next frame on, because callers ask for their pipeline every frame. A frame already recording keeps drawing with the released pipeline, which the release queue destroys after that frame's fence.
+- `Dispose` releases every cached pipeline.
+
+#### Shader hot reloader
+
+The client references `SharpCraft.ShaderCompiler` as an assembly only in the Debug configuration. In every other configuration `SharpCraft.Client.csproj` removes `Shaders/**` from compilation, so Release builds contain neither the reloader, the compiler assembly, nor `dxcompiler`. Debug builds stamp the full path of `src/SharpCraft.Engine.Rendering/Assets/Shaders` into the client assembly as the `ShaderSourceRoot` `AssemblyMetadata` item, and `ShaderSourceRoot.Read()` in `SharpCraft.Client.Shaders` returns it.
+
+`ShaderHotReloader(PipelineLibrary, GpuBackend, sourceRoot, ILogger<ShaderHotReloader>)` in `SharpCraft.Client.Shaders` drives reloads.
+
+- `Start()` creates a `FileSystemWatcher` over the source root and its subdirectories for `*.hlsl`, `*.hlsli`, and `shaders.json`, listening to `Changed`, `Created`, and `Renamed`. It then starts one background task that loads the manifest and compiles every entry once to seed a `ShaderDependencyIndex`. Seeding hands no bytecode to the library, because the build already compiled the same sources.
+- Watcher events queue the full path on an unbounded channel. The background task reads the queue one batch at a time. It waits 100 ms after the first path so an editor's burst of events for one save lands in one batch, then drains the queue.
+- A batch that contains `shaders.json` reloads the manifest and recompiles every entry. Any other batch recompiles the union of `ShaderDependencyIndex.EntriesAffectedBy` over its paths. Names that the current manifest no longer lists are skipped.
+- Compiles target only the active backend, DXIL for Direct3D 12 and SPIR-V for Vulkan, through `DxcShaderCompiler` with the source root as the only include directory and Debug settings. Every compile records the entry's source and includes in the index, including a failed one, so editing the file that broke the compile triggers the next attempt.
+- A successful compile goes to `PipelineLibrary.Replace` and is logged at Information. A failed compile logs each diagnostic at Error with the entry name, file, line, column, and message, and the previous pipeline stays in use.
+- An `IOException` while reading a source, such as an editor still holding the file, is logged at Error and the entry keeps its previous pipeline until the next change. Any other exception in a batch is logged at Error and the reloader keeps running. Watcher errors, including a buffer overflow that drops events, are logged at Error.
+- `Dispose` stops the watcher, completes the queue, cancels the background task, and waits for an in-flight compile to finish before returning.
+
+`ShaderDependencyIndex` in `SharpCraft.ShaderCompiler` records, for each manifest entry, its source file and the files DXC's include handler loaded while compiling it. `Record` replaces everything previously recorded for the entry, so an include removed from the source stops triggering recompiles. `EntriesAffectedBy` returns every entry whose source or includes contain the path, sorted ordinally, and an empty list for an unrelated path. Paths are normalized with `Path.GetFullPath` and compared with `OrdinalIgnoreCase` on every platform. On Linux two shader files whose names differ only in case would trigger each other's recompiles, which costs a redundant compile and nothing else.
 
 ## Render graph
 
 The graph lives in `SharpCraft.Engine.Rendering/Graph`. It is rebuilt every frame from lambdas. There is no pass class hierarchy.
 
 ```csharp
-var sceneColor = default(TextureRef);
+var targets = default(SceneTargets);
 
 graph.AddPass(
     "Sky",
     pass =>
     {
-        sceneColor = pass.CreateTexture("SceneColor", sceneColorDesc);
-        pass.WriteColor(sceneColor, LoadOp.DontCare);
+        targets = new SceneTargets(pass.CreateTexture("Scene color", colorDesc), pass.CreateTexture("Scene depth", depthDesc));
+        pass.WriteColor(targets.Color, LoadOp.Clear, black);
+        pass.WriteDepth(targets.Depth, LoadOp.Clear);
     },
     context =>
     {
-        context.Commands.SetPipeline(skyPipeline);
-        context.Commands.PushConstants(new SkyConstants(context.Bindless(skyViewLut)));
+        context.Commands.SetPipeline(pipelines.Get(skyPipeline));
+        context.Commands.SetConstantBuffer(frameConstants);
+        context.Commands.PushConstants(skyConstants);
         context.Commands.Draw(3, 1, 0, 0);
     });
 ```
 
-- `AddPass` runs the declare lambda immediately, so a reference captured in one pass is set before the next `AddPass` reads it. The execute lambda runs later inside the executor.
-- `PassBuilder` declares usage: `CreateTexture`, `CreateBuffer`, `ReadTexture`, `ReadDepth`, `WriteColor`, `WriteDepth`, `ReadWriteStorage`, `ReadBuffer`, `WriteBuffer`, `CopySource`, `CopyDest`, `ReadIndirectArguments`, and `HasSideEffects`. A `TextureRef` narrows to subresources with `.Mip(level)` and `.Layer(index)`, which mip-chain passes such as the bloom pyramid need.
-- `RenderGraph.ImportTexture` and `ImportBuffer` bring in persistent resources with an initial state and a required final state. The swapchain image is imported each frame with a final `Present` layout. History textures are imported with the state the executor recorded at the end of the previous frame.
-- Graphics passes need no rendering boilerplate. The executor opens `BeginRendering` with the declared color and depth attachments, their load operations, and clear values, and sets the full-target viewport and scissor before calling execute.
+- `AddPass(name, declare, execute)` runs the declare lambda immediately, so a reference captured in one pass is set before the next `AddPass` reads it. The execute lambda runs later inside the executor.
+- Graphics passes need no rendering boilerplate. The executor opens `BeginRendering` with the declared color and depth attachments, their load operations, and clear values, which sets the full-target viewport and scissor before execute runs.
+
+### Declaration
+
+`RenderGraph` owns the texture, buffer, and pass lists. `ImportTexture(name, texture, desc, initial, final)`, `ImportBuffer(name, buffer, desc, initial, final)`, and `PassBuilder.CreateTexture` and `CreateBuffer` append to them, and the returned `TextureRef` or `BufferRef` holds the index into that list. A null final state leaves the import in whatever state the graph ends it in, which the executor reports for the next frame. A new `TextureRef` covers every mip (`MipLevel` is `TextureRef.AllMips`, -1), and `Mip(level)` narrows it to one mip. `Describe()` copies the lists into a `GraphDescription(Textures, Buffers, Passes)`, which is everything the compiler reads.
+
+| Description type | Contents |
+|---|---|
+| `GraphTexture(Name, Desc, Import)` | `Import` is a `TextureImport(Texture, Initial, Final)`, or null for a transient. |
+| `GraphBuffer(Name, Desc, Import)` | `Import` is a `BufferImport(Buffer, Initial, Final)`, or null for a transient. |
+| `GraphPass(Name, Textures, Buffers, Colors, Depth, HasSideEffects, Execute)` | `Textures` and `Buffers` are `GraphTextureUse(TextureRef, TextureAccess)` and `GraphBufferUse(BufferRef, BufferAccess)` in declaration order. |
+
+`TextureAccess(Sync, Access, Layout)` and `BufferAccess(Sync, Access)` are the states. `PassBuilder` maps each call to one.
+
+| Call | Sync | Access | Layout | Attachment |
+|---|---|---|---|---|
+| `ReadTexture(texture, stages)` | `stages`, `PixelShading` by default | `ShaderResource` | `ShaderResource` | none |
+| `WriteColor(texture, load, clearColor)` | `RenderTarget` | `RenderTarget` | `RenderTarget` | color |
+| `WriteDepth(texture, load, clearDepth)` | `DepthStencil` | `DepthStencilWrite` | `DepthStencilWrite` | depth, with a clear depth of 0 by default |
+| `ReadDepth(texture)` | `DepthStencil` | `DepthStencilRead` | `DepthStencilRead` | read-only depth with `LoadOp.Load` |
+| `ReadWriteStorage(texture)` | `ComputeShading` | `UnorderedAccess` | `UnorderedAccess` | none |
+| `CopySource(texture)` | `Copy` | `CopySource` | `CopySource` | none |
+| `CopyDest(texture)` | `Copy` | `CopyDest` | `CopyDest` | none |
+| `ReadBuffer(buffer, stages)` | `stages` | `ShaderResource` | | none |
+| `ReadIndexBuffer(buffer)` | `IndexInput` | `IndexBuffer` | | none |
+| `WriteBuffer(buffer)` | `ComputeShading` | `UnorderedAccess` | | none |
+| `CopySource(buffer)` | `Copy` | `CopySource` | | none |
+| `CopyDest(buffer)` | `Copy` | `CopyDest` | | none |
+
+`HasSideEffects()` marks the pass as never culled. Attachment calls bind one mip. `WriteColor` attaches the referenced mip, and mip 0 when the reference covers every mip, so its barrier covers only that mip. `WriteDepth` and `ReadDepth` attach mip 0 and throw `ArgumentOutOfRangeException` for a reference narrowed to any other mip. A second depth call in one pass replaces the first attachment.
 
 ### Compile
 
-`RenderGraphCompiler.Compile(GraphDescription) -> CompiledGraph` is a static pure function with no GPU dependency.
+`RenderGraphCompiler.Compile(GraphDescription)` is a static pure function with no GPU dependency. It returns `CompiledGraph(Passes, FinalBarriers, TransientTextures, TransientBuffers, TextureEndStates, BufferEndStates)`, where each `CompiledPass(Name, Barriers, Attachments, Execute)` is a surviving pass in declaration order. It validates and culls in one walk over the passes in declaration order, then walks the survivors to derive barriers, attachments, and transient lifetimes. Declaration order is execution order, and reordering waits until a profile asks for it.
 
-- **Order.** Declaration order is execution order. The compiler checks that it is a topological order of the dependency graph and rejects any read whose resource has no earlier writer and is not imported. Reordering waits until a profile asks for it.
-- **Culling.** A pass is culled when nothing it writes reaches an imported resource or a pass with side effects, followed transitively back through its producers.
-- **Barriers.** The compiler tracks the synchronization, access, and layout of every subresource across the surviving passes. Before each pass it emits one batch with the minimal barriers. A read after a read in the same layout emits nothing. A storage write after a storage write emits an access barrier. A layout change emits a texture barrier. A transient's first use transitions from `Undefined` with `Discard`. Imported resources get final barriers into their required end state.
-- **Transients.** The compiled graph lists every transient's descriptor and its first and last use.
+**Reads and writes.** A use writes when its access includes `RenderTarget`, `DepthStencilWrite`, `UnorderedAccess`, or `CopyDest`. Every other use reads. `ReadWriteStorage` therefore counts as a write, so a compute pass may start a fresh storage texture.
+
+**Validation.** Writers are tracked per mip. A read of a transient mip that no earlier pass writes throws `UnwrittenResourceException` with `Pass` and `Resource`, whether or not the reading pass survives culling. A pass that uses the same mip, or the same buffer, more than once throws `InvalidOperationException`, because one barrier batch cannot move a subresource into two states.
+
+**Culling.** A pass depends on the last earlier writer of every subresource it uses. The exception is a color or depth attachment write with `LoadOp.Clear` or `LoadOp.DontCare`, which replaces the contents and so depends on nothing. The roots are passes with side effects and passes that write an imported resource. Every pass reachable from a root through its dependencies survives, and the rest are culled.
+
+**Subresource state.** The compiler tracks each texture mip and each buffer as a producer state and a reader state. The producer is the last write, the last layout transition, or the import's initial state. The readers are the union of the read stages and accesses made visible since the producer, and they are empty when both are none. A transient starts with both in `Undefined` with no stages. An import starts with its initial state as the producer, and also as the readers when the initial access is a read.
+
+| Next use | Barrier | New state |
+|---|---|---|
+| Read in the current layout, stages and accesses already among the readers | none | unchanged |
+| Read in the current layout, otherwise | from the producer | readers gain the use |
+| Read in another layout | from the readers, or the producer when there are none | producer and readers become the use |
+| Write | from the readers, or the producer when there are none | producer becomes the use, readers empty |
+
+A layout transition counts as the producer, so a later read in the same layout waits on the stage that performed the transition rather than on the original writer. That keeps an unbroken execution dependency chain on Vulkan, where a barrier whose source stage is the writer's stage does not wait for a transition that a later barrier performed. Every write after a write emits a barrier, which covers storage after storage, render target after render target, and copy after copy.
+
+**Barrier batches.** Each surviving pass gets one `GraphBarriers` batch, ordered by the pass's declared uses. Adjacent mips of one texture that make the same transition merge into one `GraphTextureBarrier` over their `SubresourceRange`. `Discard` is set whenever the layout before is `Undefined`, which is every transient's first use. Buffer barriers whose before state has no stages and no access are dropped, so a transient buffer's first use emits nothing.
+
+**Final barriers.** After the last pass, an import with a final state moves every mip into it, emitting nothing for a mip already in exactly that state or in a read state its readers cover. An import with a null final state whose mips all end in one state reports that state in `TextureEndStates` or `BufferEndStates` and emits nothing. That state is the readers when there are any, so a texture read at pixel and compute stages reports both. When its mips end in different states, the compiler moves every mip into the state of the texture's last declared use in the last surviving pass that uses it, and reports that state. Final barriers list textures, then buffers, in graph order.
+
+**Attachments.** A surviving pass with color or depth attachments gets `PassAttachments(Colors, Depth, Size)` with the colors in declaration order, the depth attachment, and the size of the attached mip of the first color, or of the depth texture when there is no color. Any other pass has null attachments.
+
+**Transients.** `TransientTextures` and `TransientBuffers` list every transient that a surviving pass uses, in graph order, with its name, descriptor, and the compiled indices of the first and last pass that use it. Transients used only by culled passes are left out.
+
+### Execution inputs
+
+`PassContext(Commands, Resources)` hands the execute lambda the command list and a `GraphResourceTable`, and its `Texture`, `Buffer`, and `Bindless` methods read the table. The executor builds the table from the description and fills it with `SetTexture(index, texture, shaderResourceView)` and `SetBuffer(index, buffer)`. `Texture`, `Buffer`, and `Bindless` throw `InvalidOperationException` naming the resource when the entry or the whole-texture view was never set. `Bindless` returns the whole-texture view even for a reference narrowed to one mip.
+
+### Transient pool
+
+`TransientPool<TDesc, TResource>(create, destroy, maxIdleFrames)` is pure and owns no GPU code. `Acquire(desc)` returns an idle resource whose descriptor is equal under default equality, or calls `create`. A resource acquired in a frame is in use until the next `BeginFrame`, so two acquires of one descriptor in one frame return two resources. `BeginFrame` returns the previous frame's resources to idle and calls `destroy` on every idle resource last acquired more than `maxIdleFrames` frames before the frame it starts, so a resource survives `maxIdleFrames` unused frames and is destroyed at the start of the next one. `DestroyAll` destroys every idle and in-use resource and empties the pool, so a second call destroys nothing.
 
 ### Execute
 
-`RenderGraphExecutor` walks the compiled graph. It takes transient textures and buffers from a pool keyed by descriptor, which reuses them across frames and frees entries unused for several frames. It issues each barrier batch, wraps each pass in a debug event and timestamp pair, runs the execute lambda, and records the final states of imported resources for the next frame.
+`RenderGraphExecutor(IGpuDevice device)` keeps one pool of textures and one of buffers, each with three idle frames. The pool key is `TransientKey<TDesc>(Name, Desc)`, so a reused resource always carries the debug name it was created with. `Execute(graph, commands)` runs once per device frame, between `BeginFrame` and `EndFrame`.
 
-A frame-start upload pass copies pending chunk meshes and buffer updates before any pass reads them, so an edited block never renders a frame of stale geometry, shadow, or occlusion.
+1. It compiles `graph.Describe()`.
+2. It throws `NotSupportedException` when any surviving pass attaches a color mip other than 0, because `ColorAttachment` has no mip. The check runs before any resource is acquired or command recorded.
+3. It reads the completed timestamps, which Per-pass timings describes.
+4. It starts a frame on both pools, which destroys transients idle for more than three frames through `IGpuDevice.Release`.
+5. It fills a `GraphResourceTable` with every import's handle and with a pooled resource for every transient in `TransientTextures` and `TransientBuffers`.
+6. Each texture that any pass of the description uses in the `ShaderResource` layout gets a whole-texture shader resource view over every mip in the texture's format. Transient views are cached per `TextureHandle` and released with their texture when the pool destroys it. Import views are cached per `TextureHandle` and released once that handle has gone more than three executions without being imported.
+7. For each compiled pass, it records one `ICommandList.Barrier` call for the pass's batch, skipped when the batch is empty, then `BeginEvent` with the pass name and the pass's first timestamp. A pass with attachments opens `BeginRendering` with a `ColorAttachment` per compiled color and a `DepthAttachment` for the compiled depth, all with `StoreOp.Store`, their load operations and clear values, and `ReadOnly` from the graph's depth attachment, over the render area from `(0, 0)` at `PassAttachments.Size`. The execute lambda then runs with the `PassContext`, followed by `EndRendering` for a graphics pass, the second timestamp, and `EndEvent`.
+8. After the last pass it records the final barriers in one more `Barrier` call.
+9. It records the end state of every import listed in `TextureEndStates` and `BufferEndStates`, keyed by the imported handle.
+
+`EndState(TextureHandle)` and `EndState(BufferHandle)` return the state the last `Execute` left an import with a null final state in, and null for any other handle. Each `Execute` replaces the whole set. Callers pass `EndState(handle)` as the next frame's initial state for history and other persistent resources.
+
+`Dispose` destroys every pooled transient with its cached view and releases every cached import view. Releases go through the device's release queue, so disposing while a frame is in flight is safe.
 
 Transient memory aliasing and async compute are not part of the graph until a profile asks for them.
+
+### Per-pass timings
+
+The executor times the first `TimestampQueries.Capacity / 2` surviving passes of each `Execute`, which is 128 passes. Pass `i` writes `WriteTimestamp(2i)` right after its `BeginEvent` and `WriteTimestamp(2i + 1)` right before its `EndEvent`, so the pair encloses the pass's `BeginRendering`, execute lambda, and `EndRendering`, and excludes its barrier batch. Passes past the limit run untimed. A second `Execute` in one device frame would write the same timestamp slots again, which `WriteTimestamp` forbids.
+
+Each `Execute` records the timed pass names under `commands.FrameNumber` in a `PendingPassNames`. At the start of the next `Execute` it reads `IGpuDevice.CompletedTimestamps`. When names exist for that `FrameNumber`, it sets `LastTimings` through `PassTimings.FromTimestamps`, and otherwise `LastTimings` keeps its previous value. `LastTimings` is empty until a frame that ran `Execute` has completed, and it lags the current frame by two device frames. Pairing names with ticks by frame number keeps a device frame without an `Execute`, such as an atlas upload frame, from shifting the pairing. The skipped fence value that `WaitIdle` causes on Direct3D 12 has the same effect.
+
+- `PendingPassNames` is pure. `Record(frameNumber, names)` appends a frame's names in ascending frame number order. `Take(frameNumber)` returns the names recorded for that frame, or null when none were, and forgets that frame and every older one, which bounds the queue at the frames in flight.
+- `PassTimings.FromTimestamps(passNames, ticks, periodNanoseconds)` in `SharpCraft.Engine.Rendering.Gpu` returns one `PassTiming(Name, Milliseconds)` per pass, `(end - begin) * periodNanoseconds / 1e6` from ticks `2i` and `2i + 1`. An end tick below its begin tick reports 0 ms, because some GPUs resolve timestamps slightly out of order. Fewer than `2 * passNames.Count` ticks throws `ArgumentException`, and extra ticks are ignored.
+- `GpuTimingsHud` in `SharpCraft.Client.UI` is an `IHud` named "GPU Timings" over a `Func<IReadOnlyList<PassTiming>>`, which the renderer binds to `LastTimings`. Each draw shows one row per pass with its name and milliseconds to two decimals, then a separator and the total. It draws through `IGui` only, in a window first placed below the diagnostics HUD.
+
+## Scene renderer
+
+`SceneRenderer(device, pipelines, chunks)` in `SharpCraft.Engine.Rendering.Frame` adds the scene to a frame's graph through `AddPasses(graph, frame, output, outputFormat)`, called between `BeginFrame` and `EndFrame`. The caller imports the output, which is the swapchain image in the game and an offscreen texture in tests, at the camera's screen size.
+
+| Type | Contents |
+|---|---|
+| `SceneFrame(Context, Materials, LoadedChunks)` | One frame's `RenderContext`, the atlas views, and the world's loaded chunks. |
+| `ScenePass(Graph, Pipelines, FrameConstants, Context)` | What every scene pass reads, which is the graph, the `PipelineLibrary`, the frame constants allocation, and the render context. |
+| `SceneTargets(Color, Depth)` | The `Rgba16Float` scene color and the `D32Float` depth. |
+| `TerrainDraw(Targets, Materials, Meshes, Uploads)` | The terrain pass's targets, atlas views, resident chunk meshes, and this frame's uploaded buffers. |
+| `OutputDraw(SceneColor, Target, TargetFormat)` | The scene color the output pass reads and the display target it writes. |
+| `ChunkUploadBuffers(Vertices, Indices)` | The graph references of one uploaded chunk mesh's buffers. |
+
+`AddPasses` calls `GpuChunkMeshStore.Update(LoadedChunks)` and `PrepareUploads()`, writes the frame constants through `FrameConstantsUpload.Write`, and adds five passes in this order. Every drawing pass binds the frame constants with `SetConstantBuffer` after `SetPipeline`.
+
+| Pass | Uses | Pipeline | Draw |
+|---|---|---|---|
+| Chunk upload | Imports every buffer `PrepareUploads` returned, with no access and no stages as the initial state and a null final state, and declares each `CopyDest`. | none | `ChunkUpload.Record` for each upload. |
+| Sky | Creates the scene color (`RenderTarget` and `ShaderResource` usage) and the depth (`DepthStencil` usage). `WriteColor` with `Clear` to (0, 0, 0, 1) and `WriteDepth` with `Clear` to 0. | `fullscreen_vs`, `sky_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, GreaterEqual, false)` | One full-screen triangle with `SkyConstants`. |
+| Terrain | `ReadBuffer` at `VertexShading` on each uploaded vertex buffer and `ReadIndexBuffer` on each uploaded index buffer, then `WriteColor` and `WriteDepth` with `Load`. | `terrain_vs`, `terrain_ps`, `CullMode.None`, `Opaque`, `DepthTest(D32Float, Greater, true)` | Per visible chunk, `TerrainConstants`, `SetIndexBuffer` with `UInt32`, and `DrawIndexed`. |
+| Sun | `WriteColor` with `Load` and `ReadDepth`. | `sun_vs`, `sun_ps`, `CullMode.None`, `AlphaBlend`, `DepthTest(D32Float, GreaterEqual, false)` | Six billboard vertices with `SunConstants`, or nothing when `SunDiskConstants.Compute` returns null. |
+| Output | `ReadTexture` on the scene color and `WriteColor` on the output with `DontCare`. | `fullscreen_vs`, `output_ps`, the output format, `CullMode.None`, `Opaque`, no depth | One full-screen triangle with `OutputConstants`. |
+
+The terrain's buffer reads tie the upload pass to the terrain pass, so the upload pass survives culling whenever it uploads anything, and the compiler places the `CopyDest` to `ShaderResource` and `IndexBuffer` barriers between them. An edited chunk's new buffers are copied and drawn in the same frame, and the replaced buffers stay alive through the release queue until that frame's fence passes. A frame therefore draws either the whole old mesh or the whole new mesh of a chunk, never a stale frame. Chunks without an upload this frame are not imported, because their buffers are already in their read state from the frame that uploaded them.
+
+### Frame and pass constants
+
+`FrameConstantsUpload.Write(device, context)` fills `FrameConstants` in a 256-byte upload allocation aligned to 256. `ViewProjection` is the unjittered `Camera.ViewProjection`, because there is no TAA before P4. `SunDirection`, `SunColor`, and `SunIlluminance` come from the pre-exposed sun. A context without a sun gets a straight-down direction, a white color, and 0 lux, which matches the legacy sky's fallback.
+
+- `SkyConstants` follow `SkyboxRenderer`. `MoonDirection` is the negated sun direction, `MoonColor` is (0.5, 0.6, 1.0), and `MoonLuminance` and `NightSkyLuminance` are `Photometry.FullMoonLuminance` and `Photometry.NightSkyLuminance` times the pre-exposure. `SunIlluminance` is `DaylightModel.ExtraterrestrialIlluminanceLux` times the pre-exposure, or 0 without a sun. `MieG` is `AtmosphereSettings.MieG` and `Samples` is 16, the legacy `atmosphereSamples` default.
+- `TerrainConstants` take the chunk's `Origin`, its vertex view, the five atlas views, and the `PbrSettings` toggles and strengths. `MaterialFlags` sets bit 0 for `UseNormalMap`, bit 1 for `UseAoMap`, bit 2 for `UseMetallicMap`, and bit 3 for `UseRoughnessMap`.
+- `SunDiskConstants.Compute(sun)` returns null exactly where the legacy `SunRenderer` returns early, which is no sun, an illuminance of 0 or less, or a sun more than 0.03 below the horizon in the sine of its elevation. Otherwise `ToSun` is the normalized negated direction, `Elevation` is its Y component, `ElevationFade` rises linearly from 0 at -0.03 to 1 at the horizon, `Luminance` is `Photometry.SunDiskLuminance` of the pre-exposed illuminance capped at `Photometry.HalfPrecisionSceneCeiling`, and `Size` is `100 * tan(SunAngularRadiusRadians)`.
+- `OutputConstants.Exposure` is `ManualExposure.Compute(Sun.ElevationOf(sunDirection), PreExposure, ExposureSettings.Exposure)`, with the exposure setting as the compensation. `Underwater` is 1 when `IsUnderwater` is set, `Time` is `RenderContext.Time`, and `InverseScreenSize` is the reciprocal of the camera's screen size.
+
+`ManualExposure.Compute(sunElevationRadians, preExposure, compensation)` in `SharpCraft.Engine.Rendering.Lighting` meters a middle-gray Lambertian surface under `DaylightModel.HorizontalIlluminance`, converts that luminance to exposure through `PhysicalCamera.ExposureFromAverageLuminance`, scales by `compensation`, and divides out the shading-time `preExposure`. Middle-gray ground therefore displays at 1/9.6 (0.104) at every sun elevation, day and night. The EV100 clamp in `PhysicalCamera` never engages through this path, because the 0.05 lx night floor meters at EV100 -5.45, above `MinEv100` (-6), and overhead sun at about 116,000 lx meters near EV100 15.7, below `MaxEv100` (17).
+
+### Visibility
+
+`ChunkVisibility.SelectVisible(meshes, viewProjection)` keeps, in input order, the meshes whose 16 by 256 by 16 box from `Origin` intersects the frustum, through the same `Frustum` test as `ChunkRendererBase`. The terrain pass selects at `Add` time from a snapshot of `GpuChunkMeshStore.Meshes` taken after `PrepareUploads`.
+
+### Block atlas
+
+`TextureUploader.Upload(commands, image, format)` takes the texture and view format, `Rgba8Unorm` by default. `GpuBlockAtlas.Upload(commands, device, packedAtlas)` in `SharpCraft.Engine.Rendering.Textures` records five uploads into a caller's frame. The albedo layer (`PackedAtlas.Diffuse`) is `Rgba8UnormSrgb`, so sampling decodes it to linear. The normal, ambient occlusion, metallic, and roughness layers are `Rgba8Unorm`. The specular layer is not uploaded, because no shader reads it. `Materials` returns the five views as `TerrainMaterials(Albedo, Normal, AmbientOcclusion, Metallic, Roughness)`, and `Release` releases every texture and view through the device's release queue. The atlas has one mip.
+
+## Chunk meshes on the RHI
+
+`GpuChunkMeshStore(IGpuDevice, ChunkMeshManager)` in `SharpCraft.Engine.Rendering.Chunks` keeps the opaque mesh of every loaded chunk in GPU buffers. It is the RHI counterpart of `ChunkRenderCache` and the upload half of `RenderableChunk`, which stay with the OpenGL renderer until P4. Transparent (water) meshes are not uploaded until water is ported in P3.
+
+| Type | Role |
+|---|---|
+| `GpuChunkMesh(Vertices, VertexView, Indices, IndexCount, Origin)` | One chunk's opaque mesh. `Origin` is the chunk's `WorldPosition`. |
+| `ChunkUpload(Mesh, Vertices, IndexData)` | A mesh's data staged in the upload ring. `Record(commands)` records the two `CopyBuffer` calls into the mesh's buffers. |
+| `ChunkResidency<T>` | Pure bookkeeping of which chunks hold GPU data. `Set` returns the value it replaced, `Remove` returns the removed value, and `Retain(loadedChunks)` removes and returns the values of every chunk not in the list. |
+| `ChunkUploadBudget.CountFitting(sizes, budget)` | Pure. Counts the leading queued uploads whose sizes sum to at most the budget, and returns at least one when any are queued. |
+
+**Buffers.** The vertex buffer is `DeviceLocal` with `ShaderResource` and `CopyDest` usage, a stride of 32, and a raw view over the whole buffer. The index buffer is `DeviceLocal` with `Index` and `CopyDest` usage and is bound as `IndexFormat.UInt32`. Debug names are `Chunk {X},{Z} vertices` and `Chunk {X},{Z} indices`.
+
+**Update.** `Update(loadedChunks)` releases the buffers and view of every chunk that is no longer loaded, drops such chunks from the meshed queue, and enqueues every loaded chunk whose `IsDirty` is set into `ChunkMeshManager`.
+
+**PrepareUploads.** `PrepareUploads()` runs between `BeginFrame` and `EndFrame`, because it allocates from the frame's upload slice. It calls `ChunkMeshManager.Process`, moves every completed chunk into the store's meshed queue, and reads each queued chunk's `OpaqueMesh` under `lock (chunk)`. `ChunkUploadBudget` then picks the leading chunks whose vertex and index bytes fit in 32 MB, and the rest stay queued for the next frame. For each picked chunk with a non-empty mesh, the store stages the vertices and indices in 16-byte-aligned upload allocations, creates new buffers and the view, stores the new mesh, and releases the mesh it replaced. An empty mesh removes and releases the chunk's entry. Release is deferred by the device's release queue, so a frame in flight keeps drawing the old buffers.
+
+**Counters.** `Meshes` holds every resident `GpuChunkMesh`. `PendingMeshes` is `ChunkMeshManager.ProcessingChunksCount`, which already includes the dirty chunks, plus the meshed chunks waiting for upload. A chunk that finishes meshing after a `PrepareUploads` call is counted again at the next call, because `ChunkMeshManager` does not expose its completed queue.
+
+`Dispose` releases every buffer and view the store holds.
 
 ## ImGui
 
@@ -706,21 +1108,30 @@ Transient memory aliasing and async compute are not part of the graph until a pr
 
 `ClipRectScissor.Convert(clipRect, ImGuiViewportTransform)` turns a clip rectangle into a scissor. It subtracts the display position, multiplies by the framebuffer scale, clamps both corners to the framebuffer, and truncates to whole pixels. An empty or inverted clip returns a zero-size rectangle, and `Render` skips that draw.
 
-`TextureUploader.Upload(commands, RgbaImage)` creates an `Rgba8Unorm` texture with `ShaderResource` and `CopyDest` usage and copies the image rows into an upload allocation at `TextureCopy.RowPitch`. The allocation is aligned to `TextureCopy.PlacementAlignment`. It records a barrier from `Undefined` with `Discard` to `CopyDest`, the copy, and a barrier from `CopyDest` to `ShaderResource` for pixel shading, then creates the sampled view. It returns `UploadedTexture(Texture, View)`, and the caller releases both. The client uploads the HUD avatar and the block atlas's diffuse layer through it.
+`TextureUploader.Upload(commands, RgbaImage, format)` creates a texture in `format`, `Rgba8Unorm` by default, with `ShaderResource` and `CopyDest` usage and copies the image rows into an upload allocation at `TextureCopy.RowPitch`. The allocation is aligned to `TextureCopy.PlacementAlignment`. It records a barrier from `Undefined` with `Discard` to `CopyDest`, the copy, and a barrier from `CopyDest` to `ShaderResource` for pixel shading, then creates the sampled view. It returns `UploadedTexture(Texture, View)`, and the caller releases both. The client uploads the HUD avatar and the hotbar's atlas texture through it, and `GpuBlockAtlas` uploads the block atlas layers through it.
 
 `AtlasPacker.Pack` is the one CPU packer for block textures, and both renderers upload its result. It lays textures out in a square grid of tiles sized to the largest texture and returns a `PackedAtlas` that holds the width, height, six RGBA8 layers (diffuse, normal, ambient occlusion, specular, metallic, roughness), and the UV rectangle of each texture through `IAtlasUvs`. A texture without a material map gets a constant tile in that layer. The normal tile is `(128, 128, 255, 255)`, ambient occlusion and roughness are white, and specular and metallic are black. The OpenGL `TextureAtlas` uploads a `PackedAtlas` and keeps its public behavior.
 
 ## GPU testing
 
-The harness lives in `tests/SharpCraft.Rendering.TestSupport`. Run the GPU tests with `dotnet test tests/SharpCraft.Engine.Rhi.Tests --filter Category=Gpu`, and the rest of the suite with `--filter "Category!=Gpu"`.
+The harness lives in `tests/SharpCraft.Rendering.TestSupport`.
 
-- GPU tests carry `[Trait("Category", "Gpu")]` and join the `rhi-gpu` collection (`RhiGpuCollection` in `SharpCraft.Engine.Rhi.Tests`), which sets `DisableParallelization` and shares one `GpuDeviceFixture`. Every GPU test is a theory over `GpuBackend`, so it runs on both backends, and it ends by asserting that `Diagnostics.ValidationErrorCount` is 0.
+| Command | Runs |
+|---|---|
+| `dotnet test SharpCraft.slnx --filter "Category!=Gpu"` | Everything except the GPU tests. |
+| `dotnet test tests/SharpCraft.Engine.Rhi.Tests --filter Category=Gpu` | The RHI device GPU tests on both backends. |
+| `dotnet test tests/SharpCraft.Engine.Rendering.Tests --filter "FullyQualifiedName~RhiGpu"` | The RHI renderer GPU tests on both backends. |
+| `dotnet test tests/SharpCraft.Engine.Rendering.Tests --filter "Category=Gpu&FullyQualifiedName~Rendering.Tests.Gpu"` | The legacy OpenGL GPU tests, until P4. |
+
+Setting `SHARPCRAFT_GPU_DEVICE=software` runs the RHI GPU tests on WARP and lavapipe.
+
+- GPU tests carry `[Trait("Category", "Gpu")]`. In `SharpCraft.Engine.Rhi.Tests` they join the `rhi-gpu` collection (`RhiGpuCollection`), and in `SharpCraft.Engine.Rendering.Tests` they live in the `RhiGpu` folder and join the `rendering-gpu` collection (`RenderingGpuCollection`). Each collection sets `DisableParallelization` and shares one `GpuDeviceFixture`. Every GPU test is a theory over `GpuBackend`, so it runs on both backends, except `CrossBackendEquivalenceTests`, which compares the two backends' images. Every GPU test ends by asserting that `Diagnostics.ValidationErrorCount` is 0.
 - `GpuDeviceFixture.GetDevice(backend)` creates each backend's device on first use, headless and with validation enabled. A `Lazy` holds each device, so a device that cannot be created fails every test on that backend with its `GpuDeviceUnavailableException` reason. GPU tests never skip.
 - `SHARPCRAFT_GPU_DEVICE` selects the adapter. Unset or `hardware` picks the hardware adapter and `software` picks WARP for Direct3D 12 and lavapipe for Vulkan, ignoring case. Any other value throws `ArgumentException`. `GpuDeviceSelection` falls back to the software adapter when hardware is requested and the backend throws `NoAdapter`, and logs a warning. Any other failure is not retried.
-- The fixture takes xUnit's `IMessageSink` and routes every device log at `Information` and above to it, so validation messages appear in the test output. `tests/SharpCraft.Engine.Rhi.Tests/xunit.runner.json` turns on `diagnosticMessages`, which also shows the adapter each backend chose.
+- The fixture takes xUnit's `IMessageSink` and routes every device log at `Information` and above to it, so validation messages appear in the test output. The `xunit.runner.json` of both test projects turns on `diagnosticMessages`, which also shows the adapter each backend chose.
 - WARP comes from Microsoft.Direct3D.WARP. Its build targets sit under `build/native` and NuGet never imports them into a .NET project, so TestSupport references the package with `GeneratePathProperty` and copies `build/native/bin/x64/d3d10warp.dll` beside every test assembly that references TestSupport.
 - lavapipe comes from Stride.Dependencies.Lavapipe, referenced with `ExcludeAssets="all"` and `GeneratePathProperty`, so its loader hook never runs. TestSupport copies `runtimes/win-x64/native` and `runtimes/linux-x64/native` (`vulkan_lvp.dll` or `libvulkan_lvp.so` with `lvp_icd.json`) to the same paths in the test output. Before creating the Vulkan device the fixture sets `VK_ADD_DRIVER_FILES` to the `lvp_icd.json` for the current operating system, so the loader offers lavapipe as a CPU device beside any hardware device. This lavapipe build covers the full Vulkan baseline.
-- `GpuProbe(device)` holds the helpers. `CreateTexture(desc)` returns a `ProbeTexture`, which keeps the handle, the description, and the `TextureState` (synchronization, access, layout) its next barrier starts from. `ProbeTexture.TransitionTo(state)` returns the barrier over every mip and discards the contents when the texture was undefined. `WriteTexture(texture, mips)` fills every mip through upload allocations at `TextureCopy.RowPitch` and `CopyBufferToTexture` in a frame of its own. `ReadTexture(texture, region)` transitions the texture to `CopySource`, copies the region into a `Readback` buffer at `TextureCopy.RowPitch` in a frame of its own, waits idle, and decodes each texel with `TexelDecoder`, as values for float formats and as normalized values for 8-bit formats, in red, green, blue, alpha order.
+- `GpuProbe(device)` holds the helpers. `CreateTexture(desc)` returns a `ProbeTexture`, which keeps the handle, the description, and the `TextureState` (synchronization, access, layout) its next barrier starts from. `ProbeTexture.TransitionTo(state)` returns the barrier over every mip and discards the contents when the texture was undefined. `WriteTexture(texture, mips)` fills every mip through upload allocations at `TextureCopy.RowPitch` and `CopyBufferToTexture` in a frame of its own. `ReadTexture(texture, region)` transitions the texture to `CopySource`, copies the region into a `Readback` buffer at `TextureCopy.RowPitch` in a frame of its own, waits idle, and decodes each texel with `TexelDecoder`, as values for float formats and as normalized values for 8-bit formats, in red, green, blue, alpha order. A `D32Float` texel decodes as the depth in red with opaque alpha. `TextureState.DepthStencilWrite` is the depth-attachment state for probes.
 - `GpuProbe.CompileShader(entry)` compiles a `ShaderManifestEntry` through `DxcShaderCompiler` to DXIL or SPIR-V for the device's backend, with the same flags as the offline build in Release. Probe sources live in `tests/SharpCraft.Rendering.TestSupport/Shaders/` and are copied to `ProbeShaders/` in the test output, which is the source root. The `.hlsl` and `.hlsli` files of `src/SharpCraft.Engine.Rendering/Assets/Shaders/` are copied to `RenderingShaders/`, which is the include directory, so probes include `Common/Bindless.hlsli` exactly as the renderer's shaders do. Each probe's pass constants have a C# mirror in the test project declared `[StructLayout(LayoutKind.Sequential, Pack = 4)]`.
 - Probes assert values read back within a stated tolerance through `TexelAssertions.ShouldBeApproximately`, never bit-exact output, because hardware and software devices differ in the last bits.
 
@@ -733,6 +1144,58 @@ The harness lives in `tests/SharpCraft.Rendering.TestSupport`. Run the GPU tests
 | `PushConstantsTests` | A 5-byte constants struct pushed over an earlier 8-byte one reaches the shader with the rest of its last dword zeroed. |
 | `SamplerSlotTests` | Each `SamplerSlot` filters as named, sampling a 2x1 texture with two mips through `SampleLevel` within 0.01. Point and linear filtering, clamp and wrap, and nearest versus linear mip selection have exact expected values. Anisotropic filtering blends the mips strictly between their values, because the hardware's anisotropic blend weights are implementation-defined. `ShadowCompare` samples a `D32Float` texture with `SampleCmpLevelZero` and passes only where the reference is strictly greater, with linear filtering between texels. |
 | `ReleaseQueueGpuTests` | A view released while its frame is in flight keeps its index, so a view created before the fence passes gets a different index, and the first view created after the fence passes gets the released index back. |
+| `DepthTestTests` | Under `Greater` with writes, a quad at 0.75 after one at 0.25 leaves its color, and a later quad at 0.5 leaves that color unchanged. Under `GreaterEqual`, a quad at exactly the cleared depth draws. Without writes, a passing quad leaves the cleared depth within 1e-6. A quad at a random depth reads back that depth through `CopyTextureToBuffer` within 1e-6. |
+| `PipelineReleaseTests` | A pipeline released after `SetPipeline` in a recording frame still draws its color in that frame. `SetPipeline` with the released handle after the fence has passed throws `StaleHandleException` carrying the handle's index and generation. |
+| `TimestampTests` | A frame that writes slot 0, dispatches `WriteBuffer.hlsl`, and writes slot 1 is published after two more empty frames with its `FrameNumber`, a slot 0 tick above 0, a slot 1 tick at least the slot 0 tick, a difference under one second, and 0 in slot 2. `FrameNumber` increases by exactly 1 over three consecutive frames. `WriteTimestamp(TimestampQueries.Capacity)` throws `ArgumentOutOfRangeException` carrying the index. |
+
+`DepthQuad.hlsl` draws a full-screen triangle at the depth in its pass constants and writes the color in its pass constants. `DepthQuadScene` creates an `Rgba8Unorm` color target, a `D32Float` depth target, and a `DepthQuad` pipeline, draws a list of quads in one frame, and reads either target back.
+
+### Renderer GPU tests
+
+The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the built pass shaders, loaded through `ShaderLibrary` over the test output's `Shaders` directory, and the probe shaders below. They port the legacy OpenGL shader tests in `Gpu/` with the same class names, assertions, and expected values, and add the convention probes.
+
+| Probe | Entries | Mirror | Contents |
+|---|---|---|---|
+| `Triangle.hlsl` | `VSMain`, `PSMain` | `TriangleConstants(Color, A, B, C)` | Draws one triangle whose three vertices are NDC positions in the pass constants, in the pass color. |
+| `ScreenMapping.hlsl` | `CSMain` | `ScreenMappingConstants(Uv, OutputIndex)` | Stores `float4(NdcToScreenUv(ScreenUvToNdc(Uv)), ScreenUvToNdc(Uv))` from `Common/Screen.hlsli`. |
+| `MatrixOrder.hlsl` | `CSMain` | `MatrixOrderConstants(Vector, OutputIndex)` | Binds `FrameConstants` at `b1` and stores `mul(float4(Vector, 1), ViewProjection)`. |
+| `SkyRadiance.hlsl` | `CSRadiance`, `CSIlluminance` | `SkyProbeConstants(SunDirection, OutputIndex, SunIlluminance, MieG, ViewDirection)` | `CSRadiance` stores `SkyRadiance` along `ViewDirection` with 16 view samples. `CSIlluminance` integrates `SkyRadiance` with 8 view samples over 4096 cosine-weighted Hammersley directions of the upper hemisphere and stores `PI` times the mean, the sky's horizontal illuminance. `SunDirection` points toward the sun. |
+| `SunDisk.hlsl` | `VSDiskCenter` | `SunConstants` | Includes `Passes/Sun.hlsl` and emits a full-screen triangle with `SunVaryings`, so the built `sun_ps` links against the same struct. `TexCoord` is 0.5 at the center of the target and `WorldDir` points straight up. |
+| `GraphProbe.hlsl` | `VSMain`, `PSFill`, `PSSample` | `GraphProbeConstants` | Draws a full-screen triangle at the depth in its pass constants. `PSFill` writes the constant color and `PSSample` loads the texture at the bindless index in its constants at the pixel position. |
+| `DefinedColor.hlsl` | `PSMain` | none | Returns its `FILL_COLOR` define times a `float4` pass constant. WARP leaves 4-pixel blocks of the target unwritten for a pixel shader whose output is a compile-time constant, and reading the constant makes it fill every pixel. |
+
+`Hammersley` in `SkyRadiance.hlsl` computes the radical inverse with `reversebits`, which gives the same bits as the legacy GLSL's shift-and-mask sequence. It stays in the probe because no pass uses it until IBL arrives in P3. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
+
+| Support type | Role |
+|---|---|
+| `StorageReadback(device)` | `Read(record)` creates a 16-byte raw storage buffer, lets the caller record the dispatch with the buffer's heap index, copies the buffer to a readback buffer, waits idle, and returns the `float4` stored at byte 0. |
+| `ProbeRenderTarget(probe, ProbeTargetSize)` | A render target of the given size and format. `Draw(pipeline, constants)` clears it to `ClearColor`, draws vertices 0 to 2 in one frame, and reads every texel back in row-major order. |
+| `SkyProbe(device)` | Runs `CSRadiance` and `CSIlluminance` for a `SkySun(ToSun, Illuminance)` with a Mie asymmetry of 0.8. `SkySun.AtElevation` puts the sun in the XY plane. |
+| `BackendTheoryData.CrossWith(values)` | Theory rows for every backend and value, for ported theories that already had a data column. |
+| `SyntheticScene` | A fixed world from the real `World`, `Chunk`, and `BlockRegistry` types. It holds three by three chunks, a ground layer at Y 0 with a grass top and dirt sides, and five stone pillars, with an atlas of three 4 by 4 textures packed by `AtlasPacker`. The camera sits at (8, 6, -14) looking at (8, 3.5, 0) with a 70 degree reversed-Z infinite projection, and the sun stands at 45 degrees elevation and 30 degrees azimuth. It renders through `SceneRenderer` into a 160 by 96 `Rgba8Unorm` target. `RenderUntilMeshed` renders frames until two consecutive frames find no dirty chunk and no pending mesh, and returns the second. |
+
+| Test class | Proves | Tolerance |
+|---|---|---|
+| `MatrixOrderTests` | A Faker matrix with entries in [-1, 1], uploaded as `FrameConstants.ViewProjection` through a 256-byte-aligned upload allocation and `SetConstantBuffer`, transforms a Faker vector in [-1, 1] as `Vector4.Transform` does. | 1e-4 per component |
+| `ScreenOrientationTests` | A triangle over (-1, 0), (3, 0), (-1, 2) with `CullMode.None` fills exactly the top half of an `Rgba8Unorm` target of Faker width and even Faker height with the Faker color, from row 0, and leaves the bottom half at the Faker clear color. `NdcToScreenUv(ScreenUvToNdc(uv))` returns a Faker uv, and `ScreenUvToNdc(0, 0)` is (-1, 1). | 1/255 for colors, 1e-6 for the mapping |
+| `WindingTests` | With `CullMode.Back`, the full-screen triangle (-1, -1), (-1, 3), (3, -1), which is clockwise on screen, covers every texel in its Faker color, and the same vertices in counterclockwise order leave every texel at the clear color. | 1/255 |
+| `SkyIlluminanceTests` | The six legacy cases through `SkyProbe`. At the zenith the direct beam outshines the sky's illuminance 3 to 11 times and the sky matches `DaylightModel.DiffuseHorizontalIlluminance` within a factor of 2. At the horizon the sky outshines the direct beam. The sky's illuminance falls from 60 to 10 degrees. Looking at the sun, the pre-exposed sky radiance stays within half precision at 0.5, 5, 20, 45, and 90 degrees and is dimmer than the pre-exposed solar disk at 5, 20, 45, and 90 degrees. | The legacy ranges |
+| `TwilightSkyTests` | The zenith radiance stays blue dominant at 0, -3, and -6 degrees, and its luminance never rises as the sun sets from 10 to -12 degrees. | Strict ordering, as the legacy test |
+| `SunDiskTests` | The built `sun_ps`, sampled at the disk center into a 1x1 `Rgba32Float` target with `Color` (1, 1, 1), `Elevation` 1, and `ElevationFade` 1, renders the zenith disk at 1.469467e9 nits once the pre-exposure is divided out, keeps the pre-exposed zenith disk in [1, 65504], and is dimmer at 5 degrees than at 60 degrees. | 5% for the absolute luminance |
+| `SunPassTests` | The three legacy cases rendered through `SunGraphPass` into an imported `Rgba16Float` target over a cleared depth, with the legacy camera and `RenderContextBuilder` inputs. The pre-exposed disk luminance at 45 and 90 degrees, the half-precision headroom at 0.5, 5, 15, 20, 30, 45, and 90 degrees, and the solar angular diameter at zenith. | 1% for the luminance, 10% for the diameter |
+| `OutputTransformTests` | The built `fullscreen_vs` and `output_ps` resolve a 4x4 `Rgba32Float` scene filled with the test value into a 4x4 `Rgba8Unorm` target. Infinity, NaN, 100, 33000, and 65504 at an exposure of 1 render white, and negative infinity, -1000, and -0.5 render black. Middle gray metered by `PhysicalCamera.ExposureFromAverageLuminance` renders strictly between black and white. Every color channel of every texel is checked. | 2/255 from white or black |
+| `RenderGraphExecutorTests` | A transient `Rgba16Float` texture cleared to a random color in one pass and sampled into an imported target by the next reads back that color within 1e-3. A culled pass's lambda never runs and the surviving pass's lambda runs once per `Execute`. A transient with the same name and descriptor resolves to the same `TextureHandle` in consecutive frames. An import written as a render target with a null final state reports the render-target state, and importing it with that state the next frame samples the written color. A pass that reads depth with `ReadDepth` and a non-writing `Greater` test leaves the nearer quad's color. | 1e-3 |
+| `ExecutorTimingTests` | After four frames of a two-pass graph, `LastTimings` holds exactly the two pass names in order, each with milliseconds at or above 0 and below 1000. With different pass names every frame and one device frame without an `Execute`, `LastTimings` holds the names of the frame two device frames back. | none |
+| `PipelineLibraryTests` | Equal keys return the same handle, and an apply with nothing pending keeps the handle. A `fullscreen_vs` and `output_ps` pipeline whose pixel shader is replaced twice by `DefinedColor.hlsl` variants draws each variant's color across the whole target. | 1/255 |
+| `GpuChunkMeshStoreTests` | A dirty chunk goes through `Update` and `PrepareUploads`, polled across frames until the background meshing completes, and its recorded uploads leave the vertex and index buffers holding exactly the mesh's floats and indices. After `Update` without the chunk, `Meshes` is empty and validation stays clean across two more frames. | exact |
+| `CrossBackendEquivalenceTests` | The synthetic scene on Direct3D 12 and on Vulkan differs by more than 4/255 in some color channel in at most 0.5% of texels. On each backend the top row's mean color is more than 0.1 from the bottom row's, so the image holds both sky and terrain. | 4/255 per channel, 0.5% of texels |
+| `BlockEditRemeshTests` | After three stone blocks are set in front of the camera and the chunk is marked dirty, every frame before the chunk's new mesh is resident matches the frame before the edit, the frame whose upload lands changes more than 1% of texels, and the next frame matches it. | 1/255 per channel |
+
+`output_ps` adds a TPDF dither of at most 1.5/255, and the `Rgba8Unorm` write rounds to the nearest of 255 steps, so a clipped channel lands at most 2/255 from 0 or 1. `OutputTransformTests` therefore takes white as at least 1 - 2/255 and black as at most 2/255. Its middle-gray case asserts the range between those bounds, so it fails when the metered middle gray clips to either end. The legacy bloom case waits for the bloom port in P4.
+
+The equivalence tolerance absorbs rasterization and transcendental differences between drivers, while a Y flip, a winding error, or a wrong exposure on one backend moves far more than 0.5% of the texels by more than 4/255. The largest measured difference is 2/255 on hardware devices and on WARP against lavapipe.
+
+The GPU-free tests over the RHI renderer's pure pieces are `RenderGraphCompilerTests`, `RenderGraphCompilerBarrierTests`, `RenderGraphCompilerImportTests`, `PassBuilderTests`, `GraphResourceTableTests`, `TransientPoolTests`, `PendingPassNamesTests`, `RenderGraphExecutorAttachmentTests`, `PassTimingsTests`, `PipelineLibraryCacheTests`, `ManualExposureTests`, `ChunkResidencyTests`, `ChunkUploadBudgetTests`, `ChunkVisibilityTests`, `SunDiskConstantsTests`, `ShaderDependencyIndexTests`, `ShaderStructReflectorTests`, and `SharedStructLayoutTests`, plus `SwapchainImageStatesTests` and `GameRenderContextBuilderTests` in the client tests. `RenderGraphExecutorAttachmentTests` records into `RecordingCommandList`, a command list that keeps only its rendering scopes, because NSubstitute cannot proxy the span parameters of `ICommandList.Barrier`.
 
 Without `VK_LAYER_KHRONOS_validation` the GPU tests on Vulkan run unvalidated.
 

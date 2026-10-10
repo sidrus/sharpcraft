@@ -14,8 +14,12 @@ dotnet test SharpCraft.slnx                       # run all tests
 dotnet test tests/SharpCraft.Sdk.Tests            # one test project
 dotnet test --filter "FullyQualifiedName~ModLoader"  # single test / class by name
 dotnet test SharpCraft.slnx --filter "Category!=Gpu"  # everything except the GPU tests
-dotnet test SharpCraft.slnx --filter Category=Gpu     # RHI GPU tests on both backends
+dotnet test tests/SharpCraft.Engine.Rhi.Tests --filter Category=Gpu                  # RHI device GPU tests on both backends
+dotnet test tests/SharpCraft.Engine.Rendering.Tests --filter "FullyQualifiedName~RhiGpu" # RHI renderer GPU tests on both backends
+dotnet test tests/SharpCraft.Engine.Rendering.Tests --filter "Category=Gpu&FullyQualifiedName~Rendering.Tests.Gpu"  # legacy OpenGL GPU tests
 ```
+
+Set `SHARPCRAFT_GPU_DEVICE=software` to run the RHI GPU tests on WARP and lavapipe.
 
 - GPU test setup and the `--renderer` values are in the GPU testing and Backend selection sections of `docs/rendering/rendering-architecture.md`.
 - **Do not run the game** — the user (Brandon) launches it himself. Build to verify, then hand off. Running requires Steam to be open (`SteamClient.Init(480)` in `Program.cs`) or it exits early.
@@ -29,7 +33,7 @@ Eight projects under `src/` plus `tools/SharpCraft.ShaderCompiler`, referenced o
 - **`SharpCraft.Engine`** — runtime implementations of the SDK interfaces: registries, `World`/`Chunk`/`ChunkMesh`, physics + motors, mod loading (`ModLoader`), messaging channels. No OpenGL here.
 - **`SharpCraft.Engine.Rhi`** — the backend-neutral render hardware interface: handles, descriptors, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, and the pure allocators. No native, Silk.NET, or logging types.
 - **`SharpCraft.Engine.Rhi.D3D12`** and **`SharpCraft.Engine.Rhi.Vulkan`** — the two backends. Each references `Engine.Rhi` only and exposes one public type, `D3D12Device` or `VulkanDevice`.
-- **`SharpCraft.Engine.Rendering`** — references `Sdk` and `Engine.Rhi`, never a backend. Holds the legacy OpenGL pipeline (render pipeline, GLSL shaders, shadows, IBL, post-processing, lighting) until P4, the RHI code under `Gpu/` (`ImGuiRenderer`, `TextureUploader`, `ShaderLibrary`), and the shared block atlas packer. Talks to the world through `IWorld`/`IChunk` abstractions.
+- **`SharpCraft.Engine.Rendering`** — references `Sdk` and `Engine.Rhi`, never a backend. Holds the legacy OpenGL pipeline (render pipeline, GLSL shaders, shadows, IBL, post-processing, lighting) until P4, the RHI renderer (`Graph/` for the render graph, `Frame/` for the scene passes, `Gpu/` for `PipelineLibrary`, `ShaderLibrary`, `ImGuiRenderer`, and the shader struct mirrors, and `GpuChunkMeshStore` under `Chunks/`), and the shared block atlas packer. Talks to the world through `IWorld`/`IChunk` abstractions.
 - **`tools/SharpCraft.ShaderCompiler`** — the DXC console tool the `Engine.Rendering` build runs to compile HLSL.
 - **`SharpCraft.CoreMods`** — the base-game content mod (blocks, default world generator, HUDs, commands). Built as a DLL and **copied into `SharpCraft.Client/bin/Debug/net10.0/mods/coremods/` by an MSBuild `AfterTargets="Build"` target** — that's how it becomes a loadable mod. It's referenced by the client with `ReferenceOutputAssembly="false"` (build-order only, not linked).
 - **`SharpCraft.Client`** — the executable and composition root, referencing every project above. `Program.cs` wires up the SDK, loads mods, generates the world, creates the window, and picks the renderer from `--renderer`; `Game.cs` (partial class) owns the game loop and hands drawing to an `IGameRenderer` (`LegacyGlGameRenderer` or `RhiGameRenderer`).

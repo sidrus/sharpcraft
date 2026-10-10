@@ -44,7 +44,7 @@ public sealed class DepthQuadScene
         commands.BeginRendering(new RenderingDesc(
             [new ColorAttachment(_color.Handle, LoadOp.Clear, StoreOp.Store, Vector4.Zero)],
             _area,
-            new DepthAttachment(_depth.Handle, LoadOp.Clear, StoreOp.Store, clearDepth)));
+            new DepthAttachment(_depth.Handle, LoadOp.Clear, StoreOp.Store, clearDepth, false)));
         commands.SetPipeline(_pipeline);
         foreach (var quad in quads)
         {

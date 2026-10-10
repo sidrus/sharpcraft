@@ -107,9 +107,9 @@ internal sealed unsafe class VulkanCommandList(VulkanDevice device, VkCommandBuf
             depthAttachment = new VkRenderingAttachmentInfo
             {
                 imageView = device.Resolve(depth.Texture).AttachmentView,
-                imageLayout = VkImageLayout.DepthAttachmentOptimal,
+                imageLayout = depth.ReadOnly ? VkImageLayout.DepthReadOnlyOptimal : VkImageLayout.DepthAttachmentOptimal,
                 loadOp = VulkanFormats.ToVk(depth.Load),
-                storeOp = VulkanFormats.ToVk(depth.Store),
+                storeOp = depth.ReadOnly ? VkAttachmentStoreOp.None : VulkanFormats.ToVk(depth.Store),
                 clearValue = new VkClearValue { depthStencil = new VkClearDepthStencilValue(depth.ClearDepth, 0) }
             };
         }

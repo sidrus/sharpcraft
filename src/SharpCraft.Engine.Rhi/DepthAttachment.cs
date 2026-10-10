@@ -7,4 +7,5 @@ namespace SharpCraft.Engine.Rhi;
 /// <param name="Load">What happens to the contents when rendering begins.</param>
 /// <param name="Store">What happens to the contents when rendering ends.</param>
 /// <param name="ClearDepth">The clear value used when <paramref name="Load"/> is <see cref="LoadOp.Clear"/>.</param>
-public sealed record DepthAttachment(TextureHandle Texture, LoadOp Load, StoreOp Store, float ClearDepth);
+/// <param name="ReadOnly">Whether the texture is in <see cref="TextureLayout.DepthStencilRead"/> and only depth-tested against.</param>
+public sealed record DepthAttachment(TextureHandle Texture, LoadOp Load, StoreOp Store, float ClearDepth, bool ReadOnly);
