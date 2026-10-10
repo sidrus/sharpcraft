@@ -55,6 +55,28 @@ public class TexelDecoderTests
     }
 
     [Fact]
+    public void Decode_WhenTheFormatIsRg16Float_ShouldReturnTheHalfValuesInRedAndGreenWithOpaqueAlpha()
+    {
+        var channels = Enumerable.Range(0, 2)
+            .Select(_ => (Half)_faker.Random.Float(-100f, 100f))
+            .ToArray();
+
+        var decoded = TexelDecoder.Decode(MemoryMarshal.AsBytes(channels.AsSpan()), Format.Rg16Float);
+
+        decoded.Should().Be(new Vector4((float)channels[0], (float)channels[1], 0f, 1f));
+    }
+
+    [Fact]
+    public void Decode_WhenTheFormatIsR32Float_ShouldReturnTheFloatValueInRedWithOpaqueAlpha()
+    {
+        var value = _faker.Random.Float(-1000f, 1000f);
+
+        var decoded = TexelDecoder.Decode(BitConverter.GetBytes(value), Format.R32Float);
+
+        decoded.Should().Be(new Vector4(value, 0f, 0f, 1f));
+    }
+
+    [Fact]
     public void Decode_WhenTheFormatIsRgba32Float_ShouldReturnTheFloatValues()
     {
         var channels = Enumerable.Range(0, 4)

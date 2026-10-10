@@ -23,7 +23,7 @@ public static class TextureCopy
     public static int BytesPerPixel(Format format) => format switch
     {
         Format.R16Float => 2,
-        Format.Rgba8Unorm or Format.Rgba8UnormSrgb or Format.Bgra8Unorm or Format.D32Float => 4,
+        Format.Rgba8Unorm or Format.Rgba8UnormSrgb or Format.Bgra8Unorm or Format.Rg16Float or Format.R32Float or Format.D32Float => 4,
         Format.Rgba16Float => 8,
         Format.Rgba32Float => 16,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
