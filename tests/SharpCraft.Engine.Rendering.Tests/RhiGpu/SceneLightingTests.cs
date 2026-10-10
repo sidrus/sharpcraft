@@ -41,7 +41,7 @@ public class SceneLightingTests(GpuDeviceFixture fixture, ITestOutputHelper outp
         scene.RenderUntilMeshed();
         var unlit = scene.RenderFrame();
         var position = new Vector3(_faker.Random.Float(6.0f, 10.0f), GroundTop + LightHeight, _faker.Random.Float(-8.0f, -5.0f));
-        var intensity = LightIntensityToSun * SyntheticScene.SunIlluminance;
+        var intensity = LightIntensityToSun * scene.SunIlluminance;
         scene.PointLights = [new PointLightData(position, Vector3.One, intensity, 1.0f, 0.0f, 1.0f, LightRange)];
 
         var lit = scene.RenderFrame();
