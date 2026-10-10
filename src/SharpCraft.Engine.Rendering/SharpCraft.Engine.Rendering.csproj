@@ -19,6 +19,7 @@
     <ItemGroup>
         <PackageReference Include="ImGui.NET" />
         <PackageReference Include="Microsoft.Extensions.Logging" />
+        <PackageReference Include="StbImageSharp" />
     </ItemGroup>
 
     <ItemGroup Label="Shaders">
