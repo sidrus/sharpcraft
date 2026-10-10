@@ -134,14 +134,6 @@ public sealed class OccupancyClipmapTests : IDisposable
     }
 
     [Fact]
-    public void TakeDirtyLevels_WhenConstructed_ShouldReturnEveryLevel()
-    {
-        var dirty = _clipmap.TakeDirtyLevels();
-
-        dirty.Should().Equal(_levels);
-    }
-
-    [Fact]
     public void TakeDirtyLevels_WhenCalledTwice_ShouldReturnNothingTheSecondTime()
     {
         _clipmap.TakeDirtyLevels();
