@@ -8,8 +8,8 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Adds the RHI scene to a frame's render graph: the image-based lighting bake, chunk uploads, light clusters, shadow cascades,
-/// sky, terrain with the static meshes, sun, water, and the output transform.
+/// Adds the image-based lighting bake, chunk uploads, light clusters, shadow cascades, sky, terrain with the static meshes,
+/// sun, water, and output transform to a frame's render graph.
 /// </summary>
 /// <param name="device">The device the frame constants are allocated on.</param>
 /// <param name="pipelines">The pipeline cache the passes draw with.</param>
