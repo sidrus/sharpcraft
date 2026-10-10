@@ -396,6 +396,9 @@ public sealed unsafe partial class VulkanDevice : IGpuDevice
     }
 
     /// <inheritdoc />
+    public long MeasureUploadSpace(int alignment) => _uploadRing.MeasureSpace(alignment);
+
+    /// <inheritdoc />
     public UploadAllocation AllocateUpload(int size, int alignment)
     {
         var offset = _uploadRing.Allocate(size, alignment);

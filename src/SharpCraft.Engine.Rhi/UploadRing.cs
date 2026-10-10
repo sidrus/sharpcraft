@@ -33,6 +33,13 @@ public sealed class UploadRing(long sliceSize, int sliceCount)
     }
 
     /// <summary>
+    /// Returns the bytes an allocation at <paramref name="alignment"/> can still take from the current slice.
+    /// </summary>
+    /// <param name="alignment">The required offset alignment, a power of two.</param>
+    /// <exception cref="ArgumentException"><paramref name="alignment"/> is not a power of two.</exception>
+    public long MeasureSpace(int alignment) => Math.Max(sliceSize - AlignCursor(alignment), 0);
+
+    /// <summary>
     /// Reserves bytes in the current slice and returns their absolute offset in the ring.
     /// </summary>
     /// <param name="size">The byte count.</param>
@@ -47,12 +54,7 @@ public sealed class UploadRing(long sliceSize, int sliceCount)
             throw new InvalidOperationException("BeginFrame must run before the first upload allocation.");
         }
 
-        if (!BitOperations.IsPow2(alignment))
-        {
-            throw new ArgumentException($"Alignment {alignment} is not a power of two.", nameof(alignment));
-        }
-
-        var aligned = (_cursor + alignment - 1) & ~((long)alignment - 1);
+        var aligned = AlignCursor(alignment);
         var available = Math.Max(sliceSize - aligned, 0);
         if (size > available)
         {
@@ -61,5 +63,15 @@ public sealed class UploadRing(long sliceSize, int sliceCount)
 
         _cursor = aligned + size;
         return _slice * sliceSize + aligned;
+    }
+
+    private long AlignCursor(int alignment)
+    {
+        if (!BitOperations.IsPow2(alignment))
+        {
+            throw new ArgumentException($"Alignment {alignment} is not a power of two.", nameof(alignment));
+        }
+
+        return (_cursor + alignment - 1) & ~((long)alignment - 1);
     }
 }

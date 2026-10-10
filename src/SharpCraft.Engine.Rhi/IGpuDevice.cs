@@ -148,6 +148,12 @@ public interface IGpuDevice : IDisposable
     UploadAllocation AllocateUpload(int size, int alignment);
 
     /// <summary>
+    /// Returns the bytes an <see cref="AllocateUpload"/> at <paramref name="alignment"/> can still take from the current frame's upload ring slice.
+    /// </summary>
+    /// <param name="alignment">The required byte alignment of the slice offset.</param>
+    long MeasureUploadSpace(int alignment);
+
+    /// <summary>
     /// Blocks until the GPU has finished all submitted work.
     /// </summary>
     void WaitIdle();

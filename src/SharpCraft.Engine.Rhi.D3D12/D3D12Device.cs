@@ -354,6 +354,9 @@ public sealed partial class D3D12Device : IGpuDevice
     }
 
     /// <inheritdoc />
+    public long MeasureUploadSpace(int alignment) => _uploadRing.MeasureSpace(alignment);
+
+    /// <inheritdoc />
     public UploadAllocation AllocateUpload(int size, int alignment)
     {
         var offset = _uploadRing.Allocate(size, alignment);

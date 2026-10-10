@@ -40,6 +40,35 @@ public class UploadRingTests
     }
 
     [Fact]
+    public void MeasureSpace_WhenTheCursorIsUnaligned_ShouldReturnTheBytesPastTheAlignedCursor()
+    {
+        var alignment = 1 << _faker.Random.Int(2, 8);
+        var alignedBlocks = _faker.Random.Int(0, 8);
+        var sliceSize = _faker.Random.Long(4096, 65536);
+        var ring = new UploadRing(sliceSize, _faker.Random.Int(2, 4));
+        ring.BeginFrame(1, 0);
+        ring.Allocate(alignedBlocks * alignment + _faker.Random.Int(1, alignment - 1), 1);
+
+        var space = ring.MeasureSpace(alignment);
+
+        space.Should().Be(sliceSize - ((alignedBlocks + 1) * alignment));
+    }
+
+    [Fact]
+    public void MeasureSpace_WhenTheAlignedCursorIsPastTheSlice_ShouldReturnZero()
+    {
+        var alignment = 1 << _faker.Random.Int(4, 8);
+        var sliceSize = alignment * _faker.Random.Int(2, 16);
+        var ring = new UploadRing(sliceSize, _faker.Random.Int(2, 4));
+        ring.BeginFrame(1, 0);
+        ring.Allocate(sliceSize - _faker.Random.Int(1, alignment - 1), 1);
+
+        var space = ring.MeasureSpace(alignment);
+
+        space.Should().Be(0);
+    }
+
+    [Fact]
     public void BeginFrame_WhenTheSliceFenceIsPending_ShouldThrowUploadSlicePendingException()
     {
         var sliceCount = _faker.Random.Int(2, 4);
