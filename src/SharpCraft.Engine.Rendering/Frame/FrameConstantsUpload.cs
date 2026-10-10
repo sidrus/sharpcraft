@@ -31,16 +31,16 @@ public static class FrameConstantsUpload
     /// </summary>
     /// <param name="context">The frame's render context.</param>
     /// <param name="lighting">The frame-wide lighting resources.</param>
-    /// <param name="viewProjection">The view-projection the frame's geometry is drawn with, jittered when temporal antialiasing is on.</param>
-    public static FrameConstants Create(RenderContext context, FrameLighting lighting, Matrix4x4 viewProjection)
+    /// <param name="frameCamera">The matrices and jitter the frame's geometry is drawn and reprojected with.</param>
+    public static FrameConstants Create(RenderContext context, FrameLighting lighting, FrameCamera frameCamera)
     {
         var camera = context.Camera;
         var sun = context.Lighting.Sun;
-        Matrix4x4.Invert(viewProjection, out var inverseViewProjection);
+        Matrix4x4.Invert(frameCamera.ViewProjection, out var inverseViewProjection);
         var screenSize = new Vector2(camera.ScreenWidth, camera.ScreenHeight);
         var constants = new FrameConstants
         {
-            ViewProjection = viewProjection,
+            ViewProjection = frameCamera.ViewProjection,
             InverseViewProjection = inverseViewProjection,
             View = camera.View,
             CameraPosition = camera.CameraPosition,
@@ -51,7 +51,12 @@ public static class FrameConstantsUpload
             PreExposure = context.Lighting.PreExposure,
             ScreenSize = screenSize,
             InverseScreenSize = Vector2.One / screenSize,
-            FrameIndex = context.Effects.UseTaa ? (uint)lighting.FrameIndex : 0
+            FrameIndex = context.Effects.UseTaa ? (uint)lighting.FrameIndex : 0,
+            UnjitteredViewProjection = frameCamera.UnjitteredViewProjection,
+            PreviousViewProjection = frameCamera.PreviousViewProjection,
+            Jitter = frameCamera.Jitter,
+            TextureGradientScale = frameCamera.TextureGradientScale,
+            Near = camera.Projection.M43
         };
 
         if (lighting.Shadows is { } shadows)

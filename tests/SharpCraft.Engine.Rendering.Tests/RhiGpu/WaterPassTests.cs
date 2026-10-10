@@ -285,7 +285,7 @@ public class WaterPassTests
         var graph = new RenderGraph();
         var uploads = ChunkUploadGraphPass.Add(graph, water);
         var clusterViews = clusters.AddPass(graph, new LightClusterFrame(context.Camera.View, context.Camera.Projection, []));
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, clusterViews, null, 0), context.Camera.ViewProjection));
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, new FrameLighting(null, null, clusterViews, null, 0), FrameCamera.Create(context.Camera, 0, false, null)));
         var scenePass = new ScenePass(graph, pipelines, frameConstants, context);
         var color = graph.ImportTexture("Scene color", target.Handle, target.Desc, _undefined, _copySource);
         var depth = default(TextureRef);

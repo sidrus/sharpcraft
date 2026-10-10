@@ -1,3 +1,4 @@
+using System.Numerics;
 using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
@@ -36,6 +37,7 @@ public sealed class SceneRenderer(
     SkyVisibilityClipmap skyVisibility)
 {
     private int _frameIndex;
+    private Matrix4x4? _previousViewProjection;
 
     /// <summary>
     /// Updates the chunk meshes and adds the scene passes, which leave the tone-mapped scene in <paramref name="output"/>.
@@ -55,10 +57,7 @@ public sealed class SceneRenderer(
         var frameIndex = _frameIndex;
         _frameIndex = (_frameIndex + 1) & int.MaxValue;
 
-        var projection = effects.UseTaa
-            ? TemporalJitter.Apply(camera.Projection, TemporalJitter.CalculateOffset(frameIndex, camera.ScreenWidth, camera.ScreenHeight))
-            : camera.Projection;
-        var viewProjection = camera.View * projection;
+        var frameCamera = FrameCamera.Create(camera, frameIndex, effects.UseTaa, _previousViewProjection);
 
         environment.ScheduleBake(IblBakeInputs.FromContext(context));
         var ibl = new IblMaps(environment.Irradiance, environment.Prefilter, environment.Dfg, EnvironmentLighting.PrefilterMipCount, environment.BakedPreExposure);
@@ -69,7 +68,8 @@ public sealed class SceneRenderer(
         var clusterViews = clusters.AddPass(graph, new LightClusterFrame(camera.View, camera.Projection, context.Lighting.PointLights ?? []));
         var shadows = SunShadowCascades.Compute(context) is { } cascades ? new ShadowLighting(cascades, shadowMap.View) : null;
         var lighting = new FrameLighting(shadows, ibl, clusterViews, occupancy.Lighting, frameIndex);
-        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, lighting, viewProjection));
+        var frameConstants = FrameConstantsUpload.Write(device, FrameConstantsUpload.Create(context, lighting, frameCamera));
+        _previousViewProjection = camera.ViewProjection;
         var scene = new ScenePass(graph, pipelines, frameConstants, context);
         var atmosphereLuts = AtmosphereLutGraphPass.Add(scene);
         AddIblBake(graph, atmosphereLuts.SkyView);

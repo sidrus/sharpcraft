@@ -39,4 +39,9 @@ struct FrameConstants
     float4 OccupancyLevel0;
     float4 OccupancyLevel1;
     float4 OccupancyLevel2;
+    float4x4 UnjitteredViewProjection;
+    float4x4 PreviousViewProjection;
+    float2 Jitter;
+    float TextureGradientScale;
+    float Near;
 };

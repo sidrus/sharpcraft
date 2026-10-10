@@ -96,8 +96,9 @@ public class FrameConstantsUploadTests
         var offset = TemporalJitter.CalculateOffset(_faker.Random.Int(0, 7), camera.ScreenWidth, camera.ScreenHeight);
         var viewProjection = camera.View * TemporalJitter.Apply(camera.Projection, offset);
         var world = camera.CameraPosition + new Vector3(_faker.Random.Float(-1.0f, 1.0f), _faker.Random.Float(-1.0f, 1.0f), _faker.Random.Float(1.0f, 50.0f));
+        var frameCamera = new FrameCamera(viewProjection, camera.ViewProjection, camera.ViewProjection, offset, 1.0f);
 
-        var constants = FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), viewProjection);
+        var constants = FrameConstantsUpload.Create(context, new FrameLighting(null, null, null, null, 0), frameCamera);
 
         var clip = Vector4.Transform(new Vector4(world, 1.0f), constants.ViewProjection);
         var restored = Vector4.Transform(clip, constants.InverseViewProjection);
@@ -146,7 +147,7 @@ public class FrameConstantsUploadTests
     }
 
     private static FrameConstants CreateConstants(RenderContext context, FrameLighting lighting) =>
-        FrameConstantsUpload.Create(context, lighting, context.Camera.ViewProjection);
+        FrameConstantsUpload.Create(context, lighting, FrameCamera.Create(context.Camera, 0, false, null));
 
     private RenderContext CreateContext(bool useIbl)
     {
