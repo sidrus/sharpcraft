@@ -1762,6 +1762,7 @@ The scene test classes in `RhiGpu` run on both backends.
 |---|---|---|
 | Cave | In the cave preset with repeatable frames, once the exposure has converged, the mean scene color channel over the frame, which the torch-lit chamber fills, lies within 2 stops of middle gray in pre-exposed units, `PhysicalCamera.ExposureFromAverageLuminance(1)` or 0.1042. It measures 0.107 at a pre-exposure of 1.45e-4. Under `DaylightModel.PreExposure` at noon it is 0.0116, more than 3 stops darker. | 2 stops |
 | Half-precision ceiling | In the default scene at a 45 degree sun with repeatable frames and `AdaptedExposureOverride` at `PhysicalCamera.ExposureFromEv100(PhysicalCamera.MinEv100)`, 53.3, the largest exposure the meter produces, every channel of every scene color texel is finite and at most `HalfPrecisionSceneCeiling`. Sunlit ground then shades past 65504, so an unclamped terrain pass saturates the target. Repeatable frames turn off the volumetrics, whose additive in-scatter the shading clamps do not bound and which reaches 65504 at this exposure. | exact |
+| Raw read-back feedback | In the default scene at a 45 degree sun, without repeatable frames, every frame is pre-exposed by the raw read-back exposure as the game does. After 60 frames at the default adaptation speed, the pre-exposure of the next 8 frames spans at most one histogram bin, 12/254 stops. It measures 7e-4 stops. | one bin |
 
 `SceneLightingTests` covers these cases.
 

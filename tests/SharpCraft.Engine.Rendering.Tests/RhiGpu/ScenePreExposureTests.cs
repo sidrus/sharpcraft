@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using AwesomeAssertions;
+using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Rendering.TestSupport;
@@ -14,6 +15,31 @@ public class ScenePreExposureTests(GpuDeviceFixture fixture, ITestOutputHelper o
 {
     private const float ToleranceStops = 2.0f;
     private const float SunElevationDegrees = 45.0f;
+    private const int AdaptationFrames = 60;
+    private const int ObservedFrames = 8;
+    private const float HistogramBinStops = (HistogramExposure.MaxLogLuminance - HistogramExposure.MinLogLuminance) / 254.0f;
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void AddPasses_WhenEveryFrameIsPreExposedByTheRawReadBackExposure_ShouldHoldThePreExposureWithinOneHistogramBin(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        using var scene = new SyntheticScene(device);
+        scene.SunElevationDegrees = SunElevationDegrees;
+        scene.RenderUntilMeshed();
+        for (var frame = 0; frame < AdaptationFrames; frame++)
+        {
+            scene.RenderFrame();
+        }
+
+        var preExposures = Enumerable.Range(0, ObservedFrames).Select(_ => MathF.Log2(scene.CaptureFrame().PreExposure)).ToList();
+
+        var spread = preExposures.Max() - preExposures.Min();
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Pre-exposure spread {spread:G5} stops over {ObservedFrames} frames, one bin {HistogramBinStops:G5} stops."));
+        spread.Should().BeLessThanOrEqualTo(HistogramBinStops);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
 
     [Theory]
     [InlineData(GpuBackend.D3D12)]
