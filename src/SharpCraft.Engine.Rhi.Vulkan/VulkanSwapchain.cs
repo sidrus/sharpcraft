@@ -9,6 +9,7 @@ namespace SharpCraft.Engine.Rhi.Vulkan;
 internal sealed unsafe class VulkanSwapchain : ISwapchain
 {
     private const uint PreferredImageCount = 3;
+    private const VkImageUsageFlags ImageUsage = VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.TransferSrc;
 
     private readonly VulkanDevice _device;
     private readonly VkDeviceApi _api;
@@ -158,7 +159,7 @@ internal sealed unsafe class VulkanSwapchain : ISwapchain
             imageColorSpace = VkColorSpaceKHR.SrgbNonLinear,
             imageExtent = extent,
             imageArrayLayers = 1,
-            imageUsage = VkImageUsageFlags.ColorAttachment | VkImageUsageFlags.TransferDst,
+            imageUsage = ImageUsage & capabilities.supportedUsageFlags,
             imageSharingMode = VkSharingMode.Exclusive,
             preTransform = capabilities.currentTransform,
             compositeAlpha = VkCompositeAlphaFlagsKHR.Opaque,
