@@ -20,6 +20,7 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | HDR | HDR output (P9) comes before GPU-driven terrain (P10). | Brandon has an HDR monitor. |
 | GPU tests | Every GPU test runs on both backends. Hardware devices by default, WARP and lavapipe as software devices. | Proves backend equivalence continuously and runs on machines without a GPU. |
 | Frames in flight | Two frames in flight, three swapchain buffers. | Lowest latency that keeps the GPU fed. |
+| Pre-exposure | Shading pre-exposes by the adapted exposure of the latest completed frame, which `HistogramExposure` copies back two frames later, and falls back to `DaylightModel.PreExposure` until that copy exists. There is no sun-disk ceiling. | Following the meter keeps the pre-exposed scene near middle gray at any light level, in a cave as well as in daylight. The sun pass already caps the disk at `HalfPrecisionSceneCeiling`, and a disk ceiling would leave a cave at noon in half-precision subnormals. |
 | Device loss | Logged and the game exits. No recovery. | No current requirement for recovery. |
 | RHI namespace | Every RHI type lives in `SharpCraft.Engine.Rhi` in the project root. The RHI defines its own `Rectangle` and `Extent2D`. | The contract carries no Silk.NET, `System.Drawing`, or native type, so backends and tests depend on nothing but the RHI. |
 | Descriptor scope | Descriptors carry only the fields a current pass uses. `TextureDimension` with `ArrayLayers`, view dimensions and layer ranges, and the depth attachment layer serve the shadow cascades and IBL cubes. Primitive topology, stencil state, a mip on color attachments, and a full blend description join in the phase that first needs them. An enum with one member is not created. | YAGNI. A one-member enum carries no information. |
@@ -185,6 +186,8 @@ The renderer owns the graphics device, ImGui frame begin and end, VSync from `Gr
 | View distance | `World.Size * World.ChunkSize`. |
 | Camera | The screen size sets the camera's screen width and height and the projection's aspect ratio. |
 | Atmosphere | The default (1, 1, 1, 0.8). |
+
+`RenderContextBuilder.Build` takes an optional trailing `adaptedExposure` and pre-exposes the sun's illuminance, the point lights' flux, the fog color, and `SceneLighting.PreExposure` by `PreExposureSelection.Choose(adaptedExposure, Sun.ElevationOf(sun.Direction))`. `Choose` returns a positive finite adapted exposure unchanged and returns `DaylightModel.PreExposure` at the sun's elevation for null, zero, a negative value, NaN, or an infinity. No caller passes an adapted exposure yet, so every frame uses the fallback.
 
 `RhiGameRenderer` passes the framebuffer size and replaces the atmosphere with `PostProcessSettings.Atmosphere`, the (`RayleighScale`, `MieScale`, `OzoneScale`, `MieG`) of the settings that `AtmosphereControlHud` edits.
 
