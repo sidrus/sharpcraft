@@ -104,6 +104,29 @@ public class TransientPoolTests
         _destroyed.Should().BeEquivalentTo([idle, inUse]);
     }
 
+    [Fact]
+    public void Acquire_WhenEveryFrameReacquiresTheSameDescriptors_ShouldNotAllocate()
+    {
+        var descs = GraphFakes.TextureDescs.Generate(_faker.Random.Int(1, 8));
+        AcquireFrame(descs);
+        AcquireFrame(descs);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        AcquireFrame(descs);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        allocated.Should().Be(0);
+    }
+
+    private void AcquireFrame(List<TextureDesc> descs)
+    {
+        _pool.BeginFrame();
+        foreach (var desc in descs)
+        {
+            _pool.Acquire(desc);
+        }
+    }
+
     private TextureHandle CreateTexture()
     {
         _created++;

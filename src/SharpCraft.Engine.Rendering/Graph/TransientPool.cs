@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace SharpCraft.Engine.Rendering.Graph;
 
 /// <summary>
@@ -6,8 +8,8 @@ namespace SharpCraft.Engine.Rendering.Graph;
 public sealed class TransientPool<TDesc, TResource>(Func<TDesc, TResource> create, Action<TResource> destroy, int maxIdleFrames)
     where TDesc : notnull
 {
-    private readonly List<(TDesc Desc, TResource Resource, long LastUsed)> _idle = [];
-    private readonly List<(TDesc Desc, TResource Resource, long LastUsed)> _inUse = [];
+    private readonly Dictionary<TDesc, List<(TResource Resource, long LastUsed)>> _idle = [];
+    private readonly List<(TDesc Desc, TResource Resource)> _inUse = [];
     private long _frame;
 
     /// <summary>
@@ -15,30 +17,26 @@ public sealed class TransientPool<TDesc, TResource>(Func<TDesc, TResource> creat
     /// </summary>
     public void BeginFrame()
     {
-        _frame++;
-        _idle.AddRange(_inUse);
-        _inUse.Clear();
-        foreach (var entry in _idle.Where(IsStale))
+        foreach (var (desc, resource) in _inUse)
         {
-            destroy(entry.Resource);
+            (CollectionsMarshal.GetValueRefOrAddDefault(_idle, desc, out _) ??= []).Add((resource, _frame));
         }
 
-        _idle.RemoveAll(IsStale);
+        _inUse.Clear();
+        _frame++;
+        foreach (var idle in _idle.Values)
+        {
+            DestroyStale(idle);
+        }
     }
 
     /// <summary>
-    /// Returns an idle resource with an equal descriptor, or creates one.
+    /// Returns the most recently used idle resource with an equal descriptor, or creates one.
     /// </summary>
     public TResource Acquire(TDesc desc)
     {
-        var index = _idle.FindIndex(entry => EqualityComparer<TDesc>.Default.Equals(entry.Desc, desc));
-        var resource = index < 0 ? create(desc) : _idle[index].Resource;
-        if (index >= 0)
-        {
-            _idle.RemoveAt(index);
-        }
-
-        _inUse.Add((desc, resource, _frame));
+        var resource = _idle.TryGetValue(desc, out var idle) && idle.Count > 0 ? TakeLast(idle) : create(desc);
+        _inUse.Add((desc, resource));
         return resource;
     }
 
@@ -47,14 +45,39 @@ public sealed class TransientPool<TDesc, TResource>(Func<TDesc, TResource> creat
     /// </summary>
     public void DestroyAll()
     {
-        foreach (var entry in _idle.Concat(_inUse))
+        foreach (var idle in _idle.Values)
         {
-            destroy(entry.Resource);
+            foreach (var (resource, _) in idle)
+            {
+                destroy(resource);
+            }
+        }
+
+        foreach (var (_, resource) in _inUse)
+        {
+            destroy(resource);
         }
 
         _idle.Clear();
         _inUse.Clear();
     }
 
-    private bool IsStale((TDesc Desc, TResource Resource, long LastUsed) entry) => _frame - entry.LastUsed > maxIdleFrames;
+    private static TResource TakeLast(List<(TResource Resource, long LastUsed)> idle)
+    {
+        var resource = idle[^1].Resource;
+        idle.RemoveAt(idle.Count - 1);
+        return resource;
+    }
+
+    private void DestroyStale(List<(TResource Resource, long LastUsed)> idle)
+    {
+        for (var index = idle.Count - 1; index >= 0; index--)
+        {
+            if (_frame - idle[index].LastUsed > maxIdleFrames)
+            {
+                destroy(idle[index].Resource);
+                idle.RemoveAt(index);
+            }
+        }
+    }
 }
