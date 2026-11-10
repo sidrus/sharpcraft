@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Bogus;
+using System.Runtime.CompilerServices;
 
 namespace SharpCraft.Engine.Rhi.Tests;
 
@@ -48,5 +49,25 @@ public class HandlePoolTests
 
         var thrown = get.Should().Throw<StaleHandleException>().Which;
         new PoolSlot(thrown.Index, thrown.Generation).Should().Be(slot);
+    }
+
+    [Fact]
+    public void Remove_WhenSlotIsLive_ShouldStopReferencingTheItem()
+    {
+        var pool = new HandlePool<object>();
+
+        var item = AddThenRemove(pool);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+
+        item.TryGetTarget(out _).Should().BeFalse();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<object> AddThenRemove(HandlePool<object> pool)
+    {
+        var item = new object();
+        pool.Remove(pool.Add(item));
+        return new WeakReference<object>(item);
     }
 }

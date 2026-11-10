@@ -6,8 +6,7 @@ namespace SharpCraft.Engine.Rhi;
 /// <typeparam name="T">The pooled item type.</typeparam>
 public sealed class HandlePool<T>
 {
-    private readonly Dictionary<uint, T> _items = [];
-    private readonly List<uint> _generations = [];
+    private readonly List<(T Item, uint Generation)> _slots = [];
     private readonly Stack<uint> _freeIndices = new();
 
     /// <summary>
@@ -15,14 +14,15 @@ public sealed class HandlePool<T>
     /// </summary>
     public PoolSlot Add(T item)
     {
-        if (!_freeIndices.TryPop(out var index))
+        if (_freeIndices.TryPop(out var index))
         {
-            index = (uint)_generations.Count;
-            _generations.Add(1);
+            var generation = _slots[(int)index].Generation;
+            _slots[(int)index] = (item, generation);
+            return new PoolSlot(index, generation);
         }
 
-        _items[index] = item;
-        return new PoolSlot(index, _generations[(int)index]);
+        _slots.Add((item, 1));
+        return new PoolSlot((uint)(_slots.Count - 1), 1);
     }
 
     /// <summary>
@@ -32,7 +32,7 @@ public sealed class HandlePool<T>
     public T Get(PoolSlot slot)
     {
         EnsureLive(slot);
-        return _items[slot.Index];
+        return _slots[(int)slot.Index].Item;
     }
 
     /// <summary>
@@ -42,15 +42,14 @@ public sealed class HandlePool<T>
     public T Remove(PoolSlot slot)
     {
         var item = Get(slot);
-        _items.Remove(slot.Index);
-        _generations[(int)slot.Index]++;
+        _slots[(int)slot.Index] = default((T Item, uint Generation)) with { Generation = slot.Generation + 1 };
         _freeIndices.Push(slot.Index);
         return item;
     }
 
     private void EnsureLive(PoolSlot slot)
     {
-        if (slot.Index >= _generations.Count || _generations[(int)slot.Index] != slot.Generation)
+        if (slot.Index >= _slots.Count || _slots[(int)slot.Index].Generation != slot.Generation)
         {
             throw new StaleHandleException(slot.Index, slot.Generation);
         }
