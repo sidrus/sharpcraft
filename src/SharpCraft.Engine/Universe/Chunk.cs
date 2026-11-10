@@ -163,7 +163,7 @@ public sealed class Chunk(Vector2<int> coord, IBlockRegistry blockRegistry) : IC
         }
 
         // Create snapshot of block data with read lock
-        Block[,,] blockSnapshot = new Block[Size, Height, Size];
+        var blockSnapshot = ChunkMeshScratch.Current.Blocks;
         long snapshotVersion;
         _blockLock.EnterReadLock();
         try

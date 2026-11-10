@@ -7,8 +7,8 @@ namespace SharpCraft.Engine.Universe;
 
 /// <summary>
 /// Builds a chunk's opaque and transparent render meshes from a block snapshot. Pure geometry: it
-/// owns face culling (<see cref="ShouldRenderFace"/>) and per-face vertex emission, and holds no
-/// state, so it can be unit-tested without a locked <see cref="Chunk"/>.
+/// owns face culling (<see cref="ShouldRenderFace"/>) and per-face vertex emission, and builds into
+/// per-thread scratch lists, so it can be unit-tested without a locked <see cref="Chunk"/>.
 /// </summary>
 public static class ChunkMesher
 {
@@ -22,12 +22,16 @@ public static class ChunkMesher
     public static (ChunkMesh Opaque, ChunkMesh Transparent) Generate(
         Block[,,] blocks, Vector3 worldPosition, IWorld world, Chunk.UvResolver uvResolver)
     {
-        var opaqueVerts = new List<float>(4096);
-        var opaqueIndices = new List<uint>(1024);
+        var scratch = ChunkMeshScratch.Current;
+        var opaqueVerts = scratch.OpaqueVertices;
+        var opaqueIndices = scratch.OpaqueIndices;
+        var transparentVerts = scratch.TransparentVertices;
+        var transparentIndices = scratch.TransparentIndices;
+        opaqueVerts.Clear();
+        opaqueIndices.Clear();
+        transparentVerts.Clear();
+        transparentIndices.Clear();
         uint opaqueIndexOffset = 0;
-
-        var transparentVerts = new List<float>(1024);
-        var transparentIndices = new List<uint>(256);
         uint transparentIndexOffset = 0;
 
         for (var x = 0; x < Chunk.Size; x++)

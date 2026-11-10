@@ -8,6 +8,7 @@ using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Numerics;
 using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.Universe;
+using System.Runtime.CompilerServices;
 
 namespace SharpCraft.Engine.Tests.Universe;
 
@@ -52,5 +53,27 @@ public class ChunkTests
         chunk.GenerateMesh(world, NoUvs);
 
         (chunk.OpaqueMesh.Indices.Length / 6).Should().Be(12);
+    }
+
+    [Fact]
+    public void GenerateMesh_WhenTheThreadHasMeshedBefore_ShouldAllocateLessThanOneBlockSnapshot()
+    {
+        var snapshotBytes = (long)Chunk.Size * Chunk.Height * Chunk.Size * Unsafe.SizeOf<Block>();
+        var coord = new Vector2<int>(_faker.Random.Int(-1000, 1000), _faker.Random.Int(-1000, 1000));
+        using var chunk = new Chunk(coord, Blocks());
+        var world = Substitute.For<IWorld>();
+        for (var placed = _faker.Random.Int(1, 40); placed > 0; placed--)
+        {
+            chunk.SetBlock(_faker.Random.Int(0, Chunk.Size - 1), _faker.Random.Int(0, Chunk.Height - 1), _faker.Random.Int(0, Chunk.Size - 1), Stone);
+        }
+
+        chunk.GenerateMesh(world, NoUvs);
+        chunk.MarkDirty();
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        chunk.GenerateMesh(world, NoUvs);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        allocated.Should().BeLessThan(snapshotBytes);
     }
 }
