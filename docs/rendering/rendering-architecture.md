@@ -84,7 +84,7 @@ SharpCraft renders through one backend-neutral render hardware interface (RHI) w
 | Rays below the horizon | Sky visibility counts every ray of the cosine hemisphere, including the rays that hit the ground. | The IBL's lower hemisphere is the atmosphere seen toward the ground, which the ground blocks. Light reflected from the ground is P11's DDGI. |
 | Inline tracing | `terrain_ps` and `water_ps` trace sky visibility in their own pixel shaders. | Sky visibility then needs no pass, no target, and no depth prepass, and TAA averages the four rays per pixel over frames. |
 | Frame index without TAA | `FrameIndex` is 0 with TAA off. | Frames without TAA are then identical, so repeatable scene tests converge. |
-| Background occupancy builds | `ChunkOccupancyStore` builds chunk occupancy on background tasks, fed by the chunks whose meshes completed. | A chunk's 65,536 locked block reads take milliseconds, so they run off the render thread as meshing does. |
+| Background occupancy builds | `ChunkOccupancyStore` builds chunk occupancy as `IJobScheduler` jobs, fed by the chunks whose meshes completed. | A chunk's 65,536 locked block reads take milliseconds, so they run off the render thread as meshing does. |
 | Top early-out | An upward ray at or above the last level's top escapes at once. | Most open-sky rays then end in a few steps. |
 | Clipmap updates with sky visibility off | `SceneRenderer` updates the occupancy clipmap and adds its upload every frame, and only `FrameConstantsUpload` applies `Effects.UseSkyVisibility`. | Turning the setting on then shades with a current clipmap in the same frame, with no rebuild of every chunk. |
 
@@ -2319,11 +2319,11 @@ The origin of level L on each axis is `(floorDiv(floor(p / c), 8) * 8 - 32) * c`
 
 ### ChunkOccupancyStore
 
-`ChunkOccupancyStore` builds `ChunkOccupancy` on background tasks for the chunks that `GpuChunkMeshStore.MeshedChunks` lists after each `PrepareUploads`. A chunk whose mesh completed holds the blocks that its mesh shows, so its occupancy matches what the terrain draws.
+`ChunkOccupancyStore` builds `ChunkOccupancy` as `IJobScheduler` jobs for the chunks that `GpuChunkMeshStore.MeshedChunks` lists after each `PrepareUploads`. A chunk whose mesh completed holds the blocks that its mesh shows, so its occupancy matches what the terrain draws.
 
 | Member | Behavior |
 |---|---|
-| `Enqueue(chunks)` | Starts a `Task.Run` build for each chunk and stamps it with an increasing sequence number. |
+| `Enqueue(chunks)` | Schedules one build job per chunk and stamps it with an increasing sequence number. |
 | `TakeCompleted()` | Returns the builds finished since the previous call, at most one per chunk, which is the newest finished build of that chunk. A build that finishes after a newer build of the same chunk is dropped, so a stale result never replaces a newer one. |
 | `PendingCount` | The builds that are not yet finished. |
 
@@ -3006,7 +3006,7 @@ Every phase is red-first TDD for pure logic. GPU and native glue is build-verifi
 
 **Scope**
 
-- Occupancy. `ChunkOccupancy`, `OccupancyClipmapLayout`, and `OccupancyClipmap` keep a three-level bit clipmap of the occluding blocks around the camera, and `ChunkOccupancyStore` builds chunk occupancy on background tasks.
+- Occupancy. `ChunkOccupancy`, `OccupancyClipmapLayout`, and `OccupancyClipmap` keep a three-level bit clipmap of the occluding blocks around the camera, and `ChunkOccupancyStore` builds chunk occupancy as background jobs.
 - GPU. `GpuOccupancyClipmap` and the "Occupancy upload" pass copy the dirty levels into one raw buffer, and `SkyVisibilityClipmap` drives the clipmap and the upload from `SceneRenderer`.
 - Tracing. `Common/SkyVisibility.hlsli` traces four cosine-weighted rays per pixel through the clipmap, and the frame constants carry the clipmap and the frame index.
 - Shading. `terrain_ps` scales its ambient term and `water_ps` its sky reflection by the escaped fraction, as Sky visibility describes.

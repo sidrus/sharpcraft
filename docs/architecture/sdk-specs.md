@@ -89,6 +89,7 @@ To ensure decoupling, direct mod-to-mod referencing is prohibited.
 ### 4.3 Threading & Concurrency
 - **Mutation**: World mutation is restricted to the main simulation thread or coordinated via the Command Queue.
 - **Safety**: All SDK APIs must be async-aware and support cancellation tokens.
+- **Jobs**: Background work runs through `IJobScheduler` as `IJob` or `IParallelJob` units. The engine's `JobScheduler` owns a fixed set of dedicated worker threads at below-normal priority, sized to the core count minus two, so chunk generation, meshing, and occupancy builds never compete with the render thread or the .NET thread pool. Each scheduled job returns a `Task` that faults with what the job threw. Shutting down cancels queued jobs and waits for running ones to finish.
 
 ### 4.4 Persistence
 - **Scoped Storage**: Mods are provided with isolated file/database storage.
