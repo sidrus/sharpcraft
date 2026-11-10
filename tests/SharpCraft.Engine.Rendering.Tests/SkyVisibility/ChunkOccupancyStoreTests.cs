@@ -4,6 +4,7 @@ using Bogus;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using SharpCraft.Engine.Jobs;
 using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk.Universe;
@@ -19,7 +20,14 @@ public sealed class ChunkOccupancyStoreTests : IDisposable
 
     private readonly Faker _faker = new();
     private readonly OccupancyWorld _world = new();
-    private readonly ChunkOccupancyStore _store = new(NullLogger<ChunkOccupancyStore>.Instance);
+    private readonly JobScheduler _jobs;
+    private readonly ChunkOccupancyStore _store;
+
+    public ChunkOccupancyStoreTests()
+    {
+        _jobs = new JobScheduler(_faker.Random.Int(1, 4));
+        _store = new ChunkOccupancyStore(_jobs, NullLogger<ChunkOccupancyStore>.Instance);
+    }
 
     [Fact]
     public void TakeCompleted_WhenChunksWithOccludingBlocksAreEnqueued_ShouldReturnOneMatchingOccupancyPerChunk()
@@ -75,6 +83,7 @@ public sealed class ChunkOccupancyStoreTests : IDisposable
 
     public void Dispose()
     {
+        _jobs.Dispose();
         _world.Dispose();
     }
 

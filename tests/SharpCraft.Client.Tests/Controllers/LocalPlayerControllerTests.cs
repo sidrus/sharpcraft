@@ -1,5 +1,6 @@
 ﻿using AwesomeAssertions;
 using NSubstitute;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Client.Controllers;
 using SharpCraft.Client.Gameplay;
 using SharpCraft.Engine.Blocks;
@@ -36,7 +37,7 @@ public class LocalPlayerControllerTests
     public void Update_WhenHoldingSpaceOnWaterSurface_ShouldEventuallySubmergeDeeply()
     {
         // Setup
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks);
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks, Substitute.For<IJobScheduler>());
         // Water at Y=63 (occupies 63.0 to 64.0)
         for (var x = -5; x <= 5; x++)
         {
@@ -80,7 +81,7 @@ public class LocalPlayerControllerTests
     public void Update_WhenHoldingSpaceAtShallowSwimmingDepth_ShouldNotSink()
     {
         // Setup
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks);
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks, Substitute.For<IJobScheduler>());
         // Water at Y=63 (occupies 63.0 to 64.0)
         for (var x = -5; x <= 5; x++)
         {
@@ -119,7 +120,7 @@ public class LocalPlayerControllerTests
     public void Update_WhenHoldingSpaceInOpenWater_ShouldNotRiseAboveSurface()
     {
         // Setup: open water (Y=63 occupies 63.0 to 64.0), no land to climb onto.
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks);
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks, Substitute.For<IJobScheduler>());
         for (var x = -5; x <= 5; x++)
         {
             for (var z = -5; z <= 5; z++)
@@ -165,7 +166,7 @@ public class LocalPlayerControllerTests
     public void Update_WhenJumpingNextToLedge_ShouldClimbAboveSurface()
     {
         // Setup: water at Y=63, with a solid block at the waterline the player can climb onto.
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks);
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks, Substitute.For<IJobScheduler>());
         for (var x = -5; x <= 5; x++)
         {
             for (var z = -5; z <= 5; z++)
@@ -213,7 +214,7 @@ public class LocalPlayerControllerTests
     public void Properties_WhenAccessedBeforeSense_ShouldNotThrow()
     {
         // Setup
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks);
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Blocks, Substitute.For<IJobScheduler>());
         var mockCamera = Substitute.For<ICamera>();
         var mockPhysicsSystem = Substitute.For<IPhysicsSystem>();
         var entity = new PhysicsEntity(new Transform(), mockPhysicsSystem);

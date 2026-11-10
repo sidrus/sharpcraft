@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Numerics;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Engine.Blocks;
+using SharpCraft.Engine.Jobs;
 using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rendering.Exposure;
 using SharpCraft.Engine.Rendering.Frame;
@@ -115,7 +117,8 @@ public sealed class SyntheticScene : IDisposable
     private readonly ShadowMap _shadowMap;
     private readonly TemporalHistory _history;
     private readonly HistogramExposure _exposure;
-    private readonly ChunkOccupancyStore _occupancyStore = new(NullLogger<ChunkOccupancyStore>.Instance);
+    private readonly JobScheduler _jobs = new(2);
+    private readonly ChunkOccupancyStore _occupancyStore;
     private readonly SkyVisibilityClipmap _skyVisibility;
     private readonly SceneRenderer _renderer;
     private readonly List<GpuStaticMesh> _staticMeshes = [];
@@ -142,6 +145,7 @@ public sealed class SyntheticScene : IDisposable
     {
         _device = device;
         _probe = new GpuProbe(device);
+        _occupancyStore = new ChunkOccupancyStore(_jobs, NullLogger<ChunkOccupancyStore>.Instance);
         var blocks = new BlockRegistry();
         blocks.Register(_ground, new BlockDefinition(_ground, "Ground", MaterialTop: _groundTopMaterial, MaterialBottom: _dirtMaterial, MaterialSides: _dirtMaterial));
         blocks.Register(Stone, new BlockDefinition(Stone, "Stone", MaterialSides: _stoneMaterial));
@@ -159,7 +163,7 @@ public sealed class SyntheticScene : IDisposable
             .. materialBlocks
         ]);
         World = CreateWorld(blocks);
-        Chunks = new GpuChunkMeshStore(device, new ChunkMeshManager(World, new BlockTextureLayers(arrays.Layers, blocks).ResolveUvs, NullLogger<ChunkMeshManager>.Instance));
+        Chunks = new GpuChunkMeshStore(device, new ChunkMeshManager(World, new BlockTextureLayers(arrays.Layers, blocks).ResolveUvs, _jobs, NullLogger<ChunkMeshManager>.Instance));
         _pipelines = new PipelineLibrary(device, new ShaderLibrary(Path.Combine(AppContext.BaseDirectory, "Shaders"), device.Backend));
         _clusters = new LightClusters(device, _pipelines);
         _environment = new EnvironmentLighting(device, _pipelines);
@@ -409,6 +413,7 @@ public sealed class SyntheticScene : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        _jobs.Dispose();
         _device.WaitIdle();
         _executor.Dispose();
         Chunks.Dispose();
@@ -436,7 +441,7 @@ public sealed class SyntheticScene : IDisposable
 
     private static World CreateWorld(BlockRegistry blocks)
     {
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, blocks);
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, blocks, Substitute.For<IJobScheduler>());
         for (var x = -1; x <= 1; x++)
         {
             for (var z = -1; z <= 1; z++)

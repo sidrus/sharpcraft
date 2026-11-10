@@ -61,7 +61,6 @@ public sealed class GpuChunkMeshStore(IGpuDevice device, ChunkMeshManager meshMa
     /// <returns>The copies the frame must record before any pass reads the meshes.</returns>
     public IReadOnlyList<ChunkUpload> PrepareUploads()
     {
-        meshManager.Process();
         while (meshManager.TryGetCompleted(out var completed))
         {
             if (completed is not null && _awaitingUpload.Add(completed))

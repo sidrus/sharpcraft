@@ -1,5 +1,6 @@
 ﻿using AwesomeAssertions;
 using NSubstitute;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Client.Controllers;
 using SharpCraft.Client.Gameplay;
 using SharpCraft.Engine.Physics;
@@ -21,7 +22,7 @@ public class PitchClampingTests
         // Arrange
         var mockPhysicsSystem = Substitute.For<IPhysicsSystem>();
         var entity = new PhysicsEntity(new Transform(), mockPhysicsSystem);
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>());
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>(), Substitute.For<IJobScheduler>());
         var camera = new FirstPersonCamera(entity, Vector3.Zero);
         var mockInput = Substitute.For<IInputProvider>();
 
@@ -48,7 +49,7 @@ public class PitchClampingTests
         // Arrange
         var mockPhysicsSystem = Substitute.For<IPhysicsSystem>();
         var entity = new PhysicsEntity(new Transform(), mockPhysicsSystem);
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>());
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>(), Substitute.For<IJobScheduler>());
         var camera = new FirstPersonCamera(entity, Vector3.Zero);
         var mockInput = Substitute.For<IInputProvider>();
 
@@ -74,7 +75,7 @@ public class PitchClampingTests
         // Arrange
         var mockPhysicsSystem = Substitute.For<IPhysicsSystem>();
         var entity = new PhysicsEntity(new Transform(), mockPhysicsSystem);
-        var world = new World(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>());
+        var world = new World(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>(), Substitute.For<IJobScheduler>());
         var camera = new FirstPersonCamera(entity, Vector3.Zero);
         var mockInput = Substitute.For<IInputProvider>();
         var controller = new LocalPlayerController(entity, camera, world, mockInput, Substitute.For<IBlockRegistry>(), new Hotbar([]));

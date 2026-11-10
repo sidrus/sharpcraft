@@ -1,13 +1,17 @@
 using Microsoft.Extensions.Logging;
+using SharpCraft.Sdk.Jobs;
+using System.Collections.Concurrent;
 
 namespace SharpCraft.Engine.Rendering.SkyVisibility;
 
 /// <summary>
-/// Builds chunk occupancies on background tasks and hands out the newest finished build of each chunk.
+/// Builds chunk occupancies as background jobs and hands out the newest finished build of each chunk.
 /// </summary>
+/// <param name="jobs">Runs the builds.</param>
 /// <param name="logger">Logs builds that throw.</param>
-public sealed partial class ChunkOccupancyStore(ILogger<ChunkOccupancyStore> logger)
+public sealed partial class ChunkOccupancyStore(IJobScheduler jobs, ILogger<ChunkOccupancyStore> logger) : IJob
 {
+    private readonly ConcurrentQueue<(IChunk Chunk, long Sequence)> _queued = new();
     private readonly Lock _lock = new();
     private readonly Dictionary<IChunk, int> _running = [];
     private readonly Dictionary<IChunk, long> _newestFinished = [];
@@ -30,21 +34,28 @@ public sealed partial class ChunkOccupancyStore(ILogger<ChunkOccupancyStore> log
     }
 
     /// <summary>
-    /// Starts one background build per chunk, each stamped with an increasing sequence number.
+    /// Schedules one build per chunk, each stamped with an increasing sequence number.
     /// </summary>
     public void Enqueue(IEnumerable<IChunk> chunks)
     {
         foreach (var chunk in chunks)
         {
-            long sequence;
             lock (_lock)
             {
-                sequence = ++_sequence;
+                _queued.Enqueue((chunk, ++_sequence));
                 _running[chunk] = _running.GetValueOrDefault(chunk) + 1;
                 _pendingCount++;
             }
 
-            Task.Run(() => RunBuild(chunk, sequence));
+            _ = jobs.Schedule(this);
+        }
+    }
+
+    void IJob.Execute()
+    {
+        if (_queued.TryDequeue(out var build))
+        {
+            RunBuild(build.Chunk, build.Sequence);
         }
     }
 

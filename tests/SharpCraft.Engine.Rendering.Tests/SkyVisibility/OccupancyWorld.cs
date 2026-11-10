@@ -1,4 +1,5 @@
 using NSubstitute;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Universe;
@@ -34,7 +35,7 @@ public sealed class OccupancyWorld : IDisposable
         var blocks = new BlockRegistry();
         blocks.Register(Stone, new BlockDefinition(Stone, "Stone"));
         blocks.Register(Water, new BlockDefinition(Water, "Water", BlockFlags.Transparent | BlockFlags.Fluid));
-        _world = new World(Substitute.For<IWorldGenerator>(), 0, blocks);
+        _world = new World(Substitute.For<IWorldGenerator>(), 0, blocks, Substitute.For<IJobScheduler>());
     }
 
     /// <summary>

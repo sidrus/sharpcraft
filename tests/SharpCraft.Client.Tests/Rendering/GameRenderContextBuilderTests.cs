@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Bogus;
 using NSubstitute;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Client.Rendering;
 using SharpCraft.Client.UI;
 using SharpCraft.Engine.Blocks;
@@ -32,7 +33,7 @@ public class GameRenderContextBuilderTests
         var blocks = new BlockRegistry();
         blocks.Register(_water, new BlockDefinition(_water, "Water", Flags: BlockFlags.Transparent | BlockFlags.Fluid,
             Fluid: new FluidProperties(1000f, 0.15f, -2f, 2f, 4f, 0.8f, -2f, 0.5f)));
-        _world = new World(Substitute.For<IWorldGenerator>(), 0, blocks);
+        _world = new World(Substitute.For<IWorldGenerator>(), 0, blocks, Substitute.For<IJobScheduler>());
         _sdk.Lighting.Returns(new LightingSystem());
         _sdk.GraphicsSettings.Returns(new GraphicsSettings());
     }

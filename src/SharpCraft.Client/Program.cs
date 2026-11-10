@@ -4,6 +4,7 @@ using SharpCraft.Client.Rendering;
 using SharpCraft.Engine;
 using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Commands;
+using SharpCraft.Engine.Jobs;
 using SharpCraft.Engine.Lifecycle;
 using SharpCraft.Engine.Messaging;
 using SharpCraft.Engine.Rendering.Lighting;
@@ -130,9 +131,12 @@ catch (Exception e)
     return;
 }
 
+const int CoresReservedForRenderAndPool = 2;
+using var jobs = new JobScheduler(Math.Max(1, Environment.ProcessorCount - CoresReservedForRenderAndPool));
+
 // World Generation
 ProgramLog.GeneratingWorld(logger);
-var world = new World(generator, scene?.Seed ?? 42, blocks);
+var world = new World(generator, scene?.Seed ?? 42, blocks, jobs);
 await world.GenerateAsync(32, scene?.Position ?? Vector3.Zero);
 ProgramLog.WorldGenerationComplete(logger);
 
@@ -168,7 +172,7 @@ if (CreateRhiDevice(rendererRequest, candidates, new SilkPresentationSurface(win
     return;
 }
 
-var session = new GameSession(window, world, sdk, modLoader);
+var session = new GameSession(window, world, sdk, modLoader, jobs);
 int renderedFrames;
 using (var game = new Game(session, new RhiGameRenderer(session, device), scene, smokeFrames))
 {

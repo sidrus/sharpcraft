@@ -1,4 +1,5 @@
 ﻿using SharpCraft.Sdk.Blocks;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Sdk.Numerics;
 using SharpCraft.Sdk.Physics;
 using SharpCraft.Sdk.Resources;
@@ -11,7 +12,7 @@ namespace SharpCraft.Engine.Universe;
 /// <summary>
 /// Represents the game world, containing all chunks and entities.
 /// </summary>
-public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry blockRegistry) : ICollisionProvider, IWorld
+public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry blockRegistry, IJobScheduler jobs) : ICollisionProvider, IWorld
 {
     private readonly ConcurrentDictionary<Vector2<int>, Chunk> _chunks = new();
 
@@ -29,26 +30,16 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
     public static int ChunkSize => Chunk.Size;
 
     /// <summary>
-    /// Generates the world asynchronously around a center point.
+    /// Generates the world around a center point as background jobs, nearest chunks first.
     /// </summary>
     /// <param name="bounds">The number of chunks to generate in each direction from the center.</param>
     /// <param name="center">The center point in world space. Defaults to Zero.</param>
-    /// <returns>A task representing the operation.</returns>
-    public async Task GenerateAsync(int bounds, Vector3? center = null)
+    /// <returns>A task that completes when every chunk in range exists.</returns>
+    public Task GenerateAsync(int bounds, Vector3? center = null)
     {
         Size = bounds;
-
-        var currentCenter = center ?? Vector3.Zero;
-        var coords = GetCoordsInRange(currentCenter, bounds);
-
-        // Process in batches to balance performance.
-        const int batchSize = 16;
-        for (var i = 0; i < coords.Count; i += batchSize)
-        {
-            var batch = coords.Skip(i).Take(batchSize);
-            var tasks = batch.Select(coord => Task.Run(() => GetOrCreateChunk(coord))).ToList();
-            await Task.WhenAll(tasks);
-        }
+        var coords = GetCoordsInRange(center ?? Vector3.Zero, bounds);
+        return jobs.ScheduleParallel(new ChunkGenerationJob(this, coords), coords.Count);
     }
 
     private static List<Vector2<int>> GetCoordsInRange(Vector3 center, int bounds)

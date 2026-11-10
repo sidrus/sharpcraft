@@ -4,6 +4,7 @@ using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Blocks;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.Universe;
 using System.Numerics;
@@ -21,7 +22,7 @@ public class VoxelRaycastTests
         var blocks = new BlockRegistry();
         blocks.Register(Stone, new BlockDefinition(Stone, "Stone"));
         blocks.Register(Water, new BlockDefinition(Water, "Water", BlockFlags.Transparent | BlockFlags.Fluid));
-        return new WorldClass(Substitute.For<IWorldGenerator>(), 0, blocks);
+        return new WorldClass(Substitute.For<IWorldGenerator>(), 0, blocks, Substitute.For<IJobScheduler>());
     }
 
     [Fact]

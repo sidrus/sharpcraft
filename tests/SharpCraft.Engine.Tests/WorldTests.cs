@@ -1,6 +1,7 @@
 ﻿using AwesomeAssertions;
 using NSubstitute;
 using SharpCraft.Engine.Blocks;
+using SharpCraft.Engine.Jobs;
 using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Numerics;
 using SharpCraft.Sdk.Resources;
@@ -10,10 +11,17 @@ using WorldClass = SharpCraft.Engine.Universe.World;
 
 namespace SharpCraft.Engine.Tests;
 
-public class WorldTests
+public sealed class WorldTests : IDisposable
 {
     private static readonly ResourceLocation Stone = new("sharpcraft", "stone");
     private static readonly ResourceLocation Dirt = new("sharpcraft", "dirt");
+
+    private readonly JobScheduler _jobs = new(2);
+
+    public void Dispose()
+    {
+        _jobs.Dispose();
+    }
 
     private static BlockRegistry Blocks()
     {
@@ -23,9 +31,9 @@ public class WorldTests
         return registry;
     }
 
-    private static WorldClass CreateWorld() => new(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>());
+    private WorldClass CreateWorld() => new(Substitute.For<IWorldGenerator>(), 0, Substitute.For<IBlockRegistry>(), _jobs);
 
-    private static WorldClass CreateWorld(IBlockRegistry blocks) => new(Substitute.For<IWorldGenerator>(), 0, blocks);
+    private WorldClass CreateWorld(IBlockRegistry blocks) => new(Substitute.For<IWorldGenerator>(), 0, blocks, _jobs);
 
     [Fact]
     public void GetOrCreateChunk_ShouldCreateNewChunk()

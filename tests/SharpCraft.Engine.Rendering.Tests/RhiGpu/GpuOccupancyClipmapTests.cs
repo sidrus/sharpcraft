@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using AwesomeAssertions;
 using Bogus;
 using NSubstitute;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Rendering.Frame;
 using SharpCraft.Engine.Rendering.Graph;
@@ -109,7 +110,7 @@ public sealed class GpuOccupancyClipmapTests(GpuDeviceFixture fixture) : IDispos
     {
         var blocks = new BlockRegistry();
         blocks.Register(_stone, new BlockDefinition(_stone, "Stone"));
-        return new World(Substitute.For<IWorldGenerator>(), 0, blocks);
+        return new World(Substitute.For<IWorldGenerator>(), 0, blocks, Substitute.For<IJobScheduler>());
     }
 
     private static uint[] UploadAndReadBack(IGpuDevice device, GpuOccupancyClipmap gpuClipmap, OccupancyClipmap clipmap)

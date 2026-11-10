@@ -4,7 +4,9 @@ using AwesomeAssertions;
 using Bogus;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpCraft.Sdk.Jobs;
 using SharpCraft.Engine.Blocks;
+using SharpCraft.Engine.Jobs;
 using SharpCraft.Engine.Rendering.Chunks;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Engine.Universe;
@@ -18,7 +20,7 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
 [Collection(RenderingGpuCollection.Name)]
 [Trait("Category", "Gpu")]
-public class GpuChunkMeshStoreTests(GpuDeviceFixture fixture)
+public sealed class GpuChunkMeshStoreTests(GpuDeviceFixture fixture) : IDisposable
 {
     private const int FloatsPerVertex = 8;
 
@@ -28,6 +30,12 @@ public class GpuChunkMeshStoreTests(GpuDeviceFixture fixture)
     private static readonly ResourceLocation _air = new("sharpcraft", "air");
 
     private readonly Faker _faker = new();
+    private readonly JobScheduler _jobs = new(2);
+
+    public void Dispose()
+    {
+        _jobs.Dispose();
+    }
 
     [Theory]
     [InlineData(GpuBackend.D3D12)]
@@ -196,7 +204,6 @@ public class GpuChunkMeshStoreTests(GpuDeviceFixture fixture)
     private static void MeshToCompletion(ChunkMeshManager meshManager, IChunk chunk)
     {
         meshManager.Enqueue(chunk);
-        meshManager.Process();
         var clock = Stopwatch.StartNew();
         while (meshManager.ProcessingChunksCount > 0)
         {
@@ -209,22 +216,22 @@ public class GpuChunkMeshStoreTests(GpuDeviceFixture fixture)
         }
     }
 
-    private static ChunkMeshManager CreateMeshManager(IChunk chunk)
+    private ChunkMeshManager CreateMeshManager(IChunk chunk)
     {
         var world = Substitute.For<IWorld>();
         world.GetLoadedChunks().Returns([chunk]);
-        return new ChunkMeshManager(world, (_, _, _) => { }, NullLogger<ChunkMeshManager>.Instance);
+        return new ChunkMeshManager(world, (_, _, _) => { }, _jobs, NullLogger<ChunkMeshManager>.Instance);
     }
 
-    private static ChunkMeshManager CreateMeshManager(World world) =>
-        new(world, (_, _, _) => { }, NullLogger<ChunkMeshManager>.Instance);
+    private ChunkMeshManager CreateMeshManager(World world) =>
+        new(world, (_, _, _) => { }, _jobs, NullLogger<ChunkMeshManager>.Instance);
 
     private static World CreateWorld()
     {
         var blocks = new BlockRegistry();
         blocks.Register(_ground, new BlockDefinition(_ground, "Ground"));
         blocks.Register(_water, new BlockDefinition(_water, "Water", BlockFlags.Transparent | BlockFlags.Fluid));
-        return new World(Substitute.For<IWorldGenerator>(), 0, blocks);
+        return new World(Substitute.For<IWorldGenerator>(), 0, blocks, Substitute.For<IJobScheduler>());
     }
 
     private static void FillColumns(Chunk chunk, IReadOnlyList<ResourceLocation> column)
