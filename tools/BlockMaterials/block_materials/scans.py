@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from block_materials.designer import first_channel, load
+from block_materials.filtering import normalized
 from block_materials.labpbr import MaterialRenders
 
 AMBIENTCG_URL = "https://ambientcg.com/get?file={package}.zip"
@@ -34,8 +35,7 @@ def load_scan(scan_dir: Path) -> MaterialRenders:
     def read(channel: str) -> np.ndarray:
         return load(next(scan_dir.glob(f"*_{channel}.png")))
 
-    height = first_channel(read("Displacement"))
-    height = (height - height.min()) / max(float(height.max() - height.min()), 1e-6)
+    height = normalized(first_channel(read("Displacement")))
     occlusion_files = list(scan_dir.glob("*_AmbientOcclusion.png"))
     occlusion = first_channel(load(occlusion_files[0])) if occlusion_files else np.ones_like(height)
     return MaterialRenders(

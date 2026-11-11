@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from block_materials.designer import cook, render
+from block_materials.filtering import blur_tiling, normalized
 from block_materials.grass_side import compose_grass_side
 from block_materials.labpbr import MaterialRenders, pack_material
 from block_materials.sbs import Graph
@@ -24,6 +25,8 @@ GRASS_SCAN = "Grass004"
 SAND_SCAN = "Ground080"
 BEDROCK_SCAN = "Rock031"
 GRASS_ROUGHNESS_FLOOR = 0.5
+GRASS_CLUMP_SIZE = 0.02
+GRASS_RELIEF_DEPTH = 0.03
 
 
 @dataclass(frozen=True)
@@ -49,7 +52,8 @@ def scanned(asset: str) -> Callable[[int], MaterialRenders]:
 def grass_top(size_log2: int) -> MaterialRenders:
     blades = scanned(GRASS_SCAN)(size_log2)
     roughness = GRASS_ROUGHNESS_FLOOR + (1.0 - GRASS_ROUGHNESS_FLOOR) * blades.roughness
-    return replace(blades, roughness=roughness)
+    clumps = normalized(blur_tiling(blades.height, GRASS_CLUMP_SIZE * (1 << size_log2)))
+    return replace(blades, height=clumps, roughness=roughness)
 
 
 def grass_side(size_log2: int) -> MaterialRenders:
@@ -59,7 +63,7 @@ def grass_side(size_log2: int) -> MaterialRenders:
 MATERIALS = {
     "stone": BlockMaterial(designed(build_stone), STONE_RELIEF_DEPTH),
     "dirt": BlockMaterial(scanned(DIRT_SCAN), 0.06),
-    "grass_top": BlockMaterial(grass_top, 0.08),
+    "grass_top": BlockMaterial(grass_top, GRASS_RELIEF_DEPTH),
     "grass_side": BlockMaterial(grass_side, 0.06),
     "sand": BlockMaterial(scanned(SAND_SCAN), 0.03),
     "bedrock": BlockMaterial(scanned(BEDROCK_SCAN), 0.08),
