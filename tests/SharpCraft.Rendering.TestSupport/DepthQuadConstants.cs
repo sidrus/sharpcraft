@@ -1,7 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-namespace SharpCraft.Engine.Rhi.Tests.Gpu;
+namespace SharpCraft.Rendering.TestSupport;
 
 /// <summary>
 /// The pass constants of <c>DepthQuad.hlsl</c>.

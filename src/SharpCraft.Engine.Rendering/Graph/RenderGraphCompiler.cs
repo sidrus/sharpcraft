@@ -41,5 +41,8 @@ public static class RenderGraphCompiler
             _ => null
         };
 
-    private static Extent2D CalculateMipSize(TextureDesc desc, int mip) => new(Math.Max(1, desc.Width >> mip), Math.Max(1, desc.Height >> mip));
+    /// <summary>
+    /// Returns the size of one mip of a texture, halving each axis per mip with a floor of 1.
+    /// </summary>
+    internal static Extent2D CalculateMipSize(TextureDesc desc, int mip) => new(Math.Max(1, desc.Width >> mip), Math.Max(1, desc.Height >> mip));
 }

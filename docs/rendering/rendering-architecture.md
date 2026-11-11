@@ -99,7 +99,7 @@ References point downward only.
 | `SharpCraft.Engine.Rhi` | none | none | Handles, descriptor records, enums, `IGpuDevice`, `ICommandList`, `ISwapchain`, `IPresentationSurface`, the shader manifest model, the binding-model validator, `TextureCopy`, and the pure allocators. No native, Silk.NET, or logging types. |
 | `SharpCraft.Engine.Rhi.D3D12` | Rhi | Vortice.Direct3D12, Vortice.DXGI, Microsoft.Direct3D.D3D12, Microsoft.Extensions.Logging.Abstractions | The Direct3D 12 device, swapchain, and command list. The Agility runtime is copied to `D3D12\` beside the executable. |
 | `SharpCraft.Engine.Rhi.Vulkan` | Rhi | Vortice.Vulkan, Vortice.VulkanMemoryAllocator, Microsoft.Extensions.Logging.Abstractions | The Vulkan device, swapchain, and command list. |
-| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, StbImageSharp | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, shader struct mirrors, and ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block texture arrays (`Textures/`), the shadow map and cascade math (`Shadows/`), the light clusters and photometry (`Lighting/`), the histogram auto-exposure and the local exposure pyramid (`Exposure/`), the TAA jitter and history (`Temporal/`), the IBL bake (`IBL/`), static meshes (`Meshes/`), the sky visibility occupancy and clipmap (`SkyVisibility/`), the post-process settings (`Pipeline/PostProcessSettings`), and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
+| `SharpCraft.Engine.Rendering` | Sdk, Rhi | ImGui.NET, Microsoft.Extensions.Logging, StbImageSharp | The render graph (`Graph/`), the scene passes (`Frame/`), the pipeline and shader libraries, shader struct mirrors, and ImGui renderer (`Gpu/`), chunk mesh upload (`Chunks/`), the block texture arrays (`Textures/`), the shadow map and cascade math (`Shadows/`), the light clusters and photometry (`Lighting/`), the histogram auto-exposure and the local exposure pyramid (`Exposure/`), the TAA jitter and history (`Temporal/`), the IBL bake (`IBL/`), static meshes (`Meshes/`), the sky visibility occupancy and clipmap (`SkyVisibility/`), the Hi-Z depth pyramid (`ScreenSpace/`), the post-process settings (`Pipeline/PostProcessSettings`), and the HLSL sources under `Assets/Shaders/`. It never references a backend project. |
 | `tools/SharpCraft.ShaderCompiler` | Rhi | Vortice.Dxc, Vortice.Dxc.Native, Vortice.SPIRV.Reflect | `DxcShaderCompiler`, `ShaderStructReflector`, `ShaderDependencyIndex`, and the console entry point the build runs. |
 | `SharpCraft.CoreMods` | Sdk | none | Base-game content. |
 | `SharpCraft.Client` | everything above | Silk.NET.Core, Silk.NET.Windowing.Common, Silk.NET.Input, Silk.NET.Maths, Facepunch.Steamworks, Microsoft.Extensions.Logging, Microsoft.Extensions.Logging.Console | The composition root. It picks the backend, creates the window, and wires hot reload in Debug. |
@@ -111,7 +111,7 @@ The backends, the shader compiler, `SharpCraft.Rendering.TestSupport`, and `Shar
 Test projects:
 
 - `tests/SharpCraft.Engine.Rhi.Tests` holds the pure RHI logic tests and the device-level GPU tests on both backends.
-- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph (`Graph/`), frame (`Frame/`), render context (`Pipeline/`), chunk (`Chunks/`), block texture (`Textures/`), shadow (`Shadows/`), lighting and cluster (`Lighting/`), exposure (`Exposure/`), temporal antialiasing (`Temporal/`), IBL (`IBL/`), and sky visibility (`SkyVisibility/`) tests, the shader toolchain and layout reflection tests (`Shaders/`), the GPU-free `ClipRectScissor`, `PassTimings`, and `PipelineLibrary` cache tests (`Gpu/`), and the RHI GPU tests on both backends in `RhiGpu/`. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
+- `tests/SharpCraft.Engine.Rendering.Tests` holds the pure render graph (`Graph/`), frame (`Frame/`), render context (`Pipeline/`), chunk (`Chunks/`), block texture (`Textures/`), shadow (`Shadows/`), lighting and cluster (`Lighting/`), exposure (`Exposure/`), temporal antialiasing (`Temporal/`), IBL (`IBL/`), sky visibility (`SkyVisibility/`), and Hi-Z (`ScreenSpace/`) tests, the shader toolchain and layout reflection tests (`Shaders/`), the GPU-free `ClipRectScissor`, `PassTimings`, and `PipelineLibrary` cache tests (`Gpu/`), and the RHI GPU tests on both backends in `RhiGpu/`. It references `SharpCraft.ShaderCompiler` for DXC and SPIR-V reflection.
 - `tests/SharpCraft.Rendering.TestSupport` holds `GpuDeviceFixture`, `GpuProbe` (readback helpers over `IGpuDevice`), and the software-device natives. Both test projects above reference it.
 
 ## Backend selection
@@ -2287,6 +2287,80 @@ The top Decisions table holds the depth prepass's shaders and depth state.
 | Moved camera | With the previous camera translated by a Faker offset of up to 0.5 meters per axis, the velocity at the texel of a Faker ground point equals the difference of the top-left screen uvs, current minus previous, of the point where that texel's center ray meets the ground. | 2e-3 |
 | Static mesh depth | A static quad at a Faker center 1.5 to 3 meters above the ground writes, at its center's texel, the depth of the point where that texel's center ray meets the quad's plane. | 1e-4 |
 
+## Hi-Z
+
+The Hi-Z depth pyramid holds, in every texel of every mip, the nearest reversed-Z depth of the texel's footprint in the depth it was built from. `TraceHiZ` walks a screen-space ray over it hierarchically. The pyramid's types live in `SharpCraft.Engine.Rendering.ScreenSpace` in the `ScreenSpace/` folder, and its graph pass lives in `Frame/`.
+
+| Decision | Reason |
+|---|---|
+| `HiZBuffer` owns the pyramid as a persistent texture with an unordered-access view per mip, and the build records its own global barrier between mips, as the IBL bake owns its textures and per-mip views. The graph declares the whole texture once, with `ReadWriteStorage`. | The graph resolves only whole-texture views, and one pass that writes mip m while reading mip m - 1 cannot declare the two mips in different layouts. Every mip stays in `UnorderedAccess`, a reduction reads the previous mip through that mip's unordered-access view, and a compute-to-compute unordered-access barrier orders each dispatch after the one before it. |
+| The pyramid is `R32Float`. | Reversed-Z crowds distant depths toward 0, where 16 bits lose their order, as the Single-channel format decision describes. |
+| Each texel holds the maximum depth of its footprint. | Reversed-Z stores the nearest surface as the largest depth, and the trace may skip a cell only when the ray stays in front of the nearest surface in it. |
+| The graph imports the pyramid from `Undefined` with no final state every frame. | The build rewrites every texel of every mip each frame, so the first barrier discards the previous contents, as the Shadow map lifetime decision describes for the cascades. |
+| The last destination texel of an odd source axis also covers the source's last texel. | Every source texel then contributes to exactly one destination texel, so no edge row or column is dropped, and the cells of mip L cover the mip 0 texels from `c << L` up to `(c + 1) << L`, with the last cell reaching the edge. The trace takes its cell bounds from that rule. |
+| The trace starts at the first mip 0 texel boundary past `start`. | The start texel holds the surface the ray leaves, which would otherwise be its first hit. |
+| A hit reports the mip 0 depth of the surface, not the ray's depth. | The surface's depth is what lies at the hit's uv, while the ray's depth there can lie up to `thickness` behind it. |
+
+### Hi-Z types
+
+| Type | Contents |
+|---|---|
+| `HiZPyramid.CalculateMipCount(size)` | `floor(log2(max(width, height))) + 1`, the full mip chain down to one texel on the longer axis. Mip m is `max(1, size >> m)` on each axis, which `RenderGraphCompiler.CalculateMipSize` computes for the graph and the build alike. |
+| `HiZBuffer(IGpuDevice device)` | `Prepare(size)` creates an `R32Float` texture named "Hi-Z" with the full mip chain and `ShaderResource` and `UnorderedAccess` usage, plus one unordered-access view per mip, on the first call. It does nothing at the same size, and at a new size it releases the texture and views through `IGpuDevice.Release` and creates new ones. `Texture`, `Desc`, `MipCount`, and `MipViews` throw `InvalidOperationException` before the first `Prepare`. `Dispose` releases the views and the texture through the release queue. |
+| `HiZDraw(Depth, Buffer)` | The reversed-Z depth at the camera's screen size, with `ShaderResource` usage, and the `HiZBuffer` the build writes. |
+| `HiZLevels(Texture, MipCount, Size)` | The imported pyramid, its mip count, and the size of mip 0. |
+
+### Hi-Z graph pass
+
+`HiZGraphPass.Add(ScenePass scene, HiZDraw draw)` returns the `HiZLevels`.
+
+1. It prepares the buffer at the camera's screen size and imports the texture as "Hi-Z" from `Undefined` with no final state.
+2. It adds the compute pass "Hi-Z build", which declares `ReadTexture` on the depth at `ComputeShading` and `ReadWriteStorage` on the whole pyramid.
+3. The execute lambda dispatches `hiz_copy_cs` from the depth's bindless view into the mip 0 view. For every further mip it records a `GlobalBarrier` from `ComputeShading` and `UnorderedAccess` to `ComputeShading` and `UnorderedAccess` and dispatches `hiz_reduce_cs` from the previous mip's view into the mip's view. Each dispatch covers its destination mip with 8 by 8 groups and pushes `HiZConstants`.
+
+The pyramid ends the pass in `UnorderedAccess`. A reader declares `ReadTexture` on `HiZLevels.Texture`, which moves every mip to `ShaderResource` in one barrier, and loads mip m with `Texture2D<float>.Load(int3(texel, m))` through `ResolveBindless`. The executor's whole-texture view of an import covers every mip, as Execute describes.
+
+`HiZConstants`, 24 bytes, the pass constants of `hiz_copy_cs` and `hiz_reduce_cs`.
+
+| Offset | Member | Type |
+|---|---|---|
+| 0 | `SourceIndex` | `uint` |
+| 4 | `DestinationIndex` | `uint` |
+| 8 | `SourceWidth` | `uint` |
+| 12 | `SourceHeight` | `uint` |
+| 16 | `DestinationWidth` | `uint` |
+| 20 | `DestinationHeight` | `uint` |
+
+### Passes/HiZ.hlsl
+
+Both entries run `[numthreads(8, 8, 1)]` with one thread per destination texel and return for threads outside the destination.
+
+- `CSCopy`, the `hiz_copy_cs` entry, loads the depth texel for texel from the `Texture2D<float>` at `SourceIndex` into the `RWTexture2D<float>` at `DestinationIndex`, so the sky stays 0.
+- `CSReduce`, the `hiz_reduce_cs` entry, writes the maximum of the destination texel's footprint in the `RWTexture2D<float>` at `SourceIndex`. On each axis destination texel x covers source texels `2x` and `2x + 1`, plus `2x + 2` when the source axis is odd and x is the last destination texel, clamped to the source.
+
+### Common/HiZTrace.hlsli
+
+`TraceHiZ(hiZ, mipCount, baseSize, start, end, near, thickness, maxIterations)` returns a `HiZHit { float2 Uv; float Depth; uint Found; }`. `start` and `end` are a top-left screen uv and a reversed-Z depth each. Reversed-Z depth is affine in screen space, so the ray interpolates them linearly. `baseSize` is the size of mip 0 and `near` is the reversed-Z infinite projection's near distance, so a depth d lies at the view distance `near / d`.
+
+- The walk runs in mip 0 texel units. At each step it loads the nearest depth of the current cell of the current mip.
+- When the ray stays in front of that depth through the cell, it moves to the cell's exit and goes one mip coarser, up to the last mip.
+- When the ray is at or behind that depth in the cell, or reaches it before the exit, it moves to that point and goes one mip finer.
+- At mip 0 the hit is the first point where the ray depth is at most the texel's depth and the ray's view distance exceeds the surface's by at most `thickness` meters. A depth of 0 is the sky and never hits. A texel the ray passes too far behind is stepped over at mip 0.
+- It returns `Found` 1 with the hit's uv and the texel's depth. It returns `Found` 0 when the ray leaves [0, 1] in uv, passes `end`, or uses `maxIterations` steps.
+
+Each cell exit moves 0.001 of a texel along the ray's longer screen axis past the boundary, so the next step lands in the next cell.
+
+### Hi-Z tests
+
+The pure tests live in `tests/SharpCraft.Engine.Rendering.Tests/ScreenSpace`, and the GPU tests live in `RhiGpu` and run on both backends. `HiZRig` builds the pyramid through `HiZGraphPass` and either copies every mip through `HiZMipLoad.hlsl`, which loads a mip of the pyramid's whole-texture view into an `R32Float` storage texture for readback, or traces one ray through `HiZTraceProbe.hlsl`'s `CSMain`, which stores the `HiZHit` through `StorageReadback`.
+
+| Test class | Kind | Proves |
+|---|---|---|
+| `HiZPyramidTests` | pure | `CalculateMipCount` is the floored log2 of the longer axis plus 1 for a Faker size whichever axis is longer. |
+| `HiZBufferTests` | pure | On a substituted `IGpuDevice`, the first `Prepare` creates the `R32Float` texture with the full mip chain and one unordered-access view per mip, the same size keeps both, a new size releases both and creates new ones, `Dispose` releases both, and every member throws `InvalidOperationException` before the first `Prepare`. |
+| `HiZBuildTests` | GPU | An `R32Float` image of Faker size with one odd and one even axis from 37 to 300, filled with Faker depths in [0, 1] of which about a fifth are exactly 0, gives a mip 0 equal to the image and every further mip equal to the maximum of each footprint computed on the CPU from the mip above it, exactly. A `D32Float` depth drawn by `DepthQuad.hlsl` at a Faker depth gives a mip 0 equal to that depth within 1e-6. |
+| `HiZTraceTests` | GPU | Over an `R32Float` image of sky with a wall at a Faker distance from a Faker column on, a ray that is already behind the wall surface by a Faker overshoot of 0.2 to 1 meters at the wall's edge hits within one texel of the edge with the wall's depth when the thickness exceeds the overshoot, and returns `Found` 0 when the thickness is below it. A ray over sky only and a ray that leaves the screen return `Found` 0. Across a 1024-texel-wide image, a ray that reaches the wall's depth at a Faker column inside the wall at the far end hits within one texel of that column with `maxIterations` 40, where a texel-by-texel march would need about 1,000 steps. |
+
 ## Sky visibility
 
 Sky visibility darkens the sky ambient of caves, interiors, and overhangs. The CPU keeps a bit clipmap of the occluding blocks around the camera, the GPU holds a copy of it in one raw buffer, and `terrain_ps` and `water_ps` trace four rays per pixel through it and scale their sky lighting by the fraction of rays that escape. The code lives in `SharpCraft.Engine.Rendering.SkyVisibility` in the `SkyVisibility/` folder.
@@ -2839,6 +2913,7 @@ The renderer GPU tests in `SharpCraft.Engine.Rendering.Tests/RhiGpu` run the bui
 | `AtmosphereLutProbe.hlsl` | `CSTransmittance`, `CSSkyView`, `CSIntegration`, `CSIlluminance`, `CSCapture` | `AtmosphereLutProbeConstants` | Described in Atmosphere tests. |
 | `AerialPerspectiveProbe.hlsl` | `CSSample`, `CSIntegration` | `AerialPerspectiveProbeConstants` | Described in Aerial perspective. |
 | `SkyVisibilityProbe.hlsl` | `CSTrace`, `CSVisibility` | `SkyVisibilityProbeConstants` | Described in Sky visibility. |
+| `HiZTraceProbe.hlsl`, `HiZMipLoad.hlsl` | `CSMain` | `HiZTraceProbeConstants`, `HiZMipLoadConstants` | Described in Hi-Z tests. |
 
 `AtmosphereLutProbe.hlsl` takes `Hammersley` from `Common/Ibl.hlsli`, which computes the radical inverse with `reversebits`. Compute probes store to a `RWByteAddressBuffer` rather than a storage texture, because one `float4` needs no texture.
 
