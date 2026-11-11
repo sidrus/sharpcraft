@@ -53,6 +53,10 @@ class Graph:
         self._outputs: list[tuple[int, GraphOutput, Port]] = []
         self._dependencies: dict[str, int] = {}
 
+    @property
+    def identifier(self) -> str:
+        return self._identifier
+
     def add_filter(self, node: Filter) -> Port:
         uid = next(self._uids)
         output = next(self._uids)

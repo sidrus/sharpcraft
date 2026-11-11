@@ -13,6 +13,7 @@ class MaterialRenders:
     height: np.ndarray
     roughness: np.ndarray
     ambient_occlusion: np.ndarray
+    normal: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,9 @@ def pack_material(renders: MaterialRenders, relief_depth: float) -> PackedMateri
     size = renders.height.shape[0]
     height = renders.height.astype(np.float64)
     depth = (1.0 - height) * relief_depth / LABPBR_FULL_DEPTH
-    normal_x, normal_y = calculate_normal(height * relief_depth * size)
+    normal_x, normal_y = (
+        calculate_normal(height * relief_depth * size) if renders.normal is None else decode_normal(renders.normal)
+    )
 
     normal = np.empty((size, size, 4), dtype=np.uint8)
     normal[..., 0] = to_byte(normal_x * 0.5 + 0.5)
@@ -52,6 +55,12 @@ def calculate_normal(height_in_texels: np.ndarray) -> tuple[np.ndarray, np.ndarr
     slope_y = (np.roll(height_in_texels, -1, axis=0) - np.roll(height_in_texels, 1, axis=0)) * 0.5
     length = np.sqrt(slope_x * slope_x + slope_y * slope_y + 1.0)
     return -slope_x / length, -slope_y / length
+
+
+def decode_normal(encoded: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    vector = encoded[..., :3].astype(np.float64) * 2.0 - 1.0
+    vector /= np.linalg.norm(vector, axis=2, keepdims=True)
+    return vector[..., 0], vector[..., 1]
 
 
 def to_byte(values: np.ndarray) -> np.ndarray:

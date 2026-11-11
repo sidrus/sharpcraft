@@ -44,10 +44,14 @@ def render(archive: Path, size_log2: int) -> MaterialRenders:
     )
     return MaterialRenders(
         base_color=load(output_dir / "basecolor.png")[..., :3],
-        height=load(output_dir / "height.png"),
-        roughness=load(output_dir / "roughness.png"),
-        ambient_occlusion=load(output_dir / "ambientocclusion.png"),
+        height=first_channel(load(output_dir / "height.png")),
+        roughness=first_channel(load(output_dir / "roughness.png")),
+        ambient_occlusion=first_channel(load(output_dir / "ambientocclusion.png")),
     )
+
+
+def first_channel(pixels: np.ndarray) -> np.ndarray:
+    return pixels if pixels.ndim == 2 else pixels[..., 0]
 
 
 def load(path: Path) -> np.ndarray:
