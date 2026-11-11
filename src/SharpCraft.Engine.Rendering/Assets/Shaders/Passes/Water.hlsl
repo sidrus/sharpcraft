@@ -6,6 +6,7 @@
 #include "Common/Shadows.hlsli"
 #include "Common/Clusters.hlsli"
 #include "Common/SkyVisibility.hlsli"
+#include "Common/WaterMedium.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/WaterConstants.hlsli"
 
@@ -18,9 +19,9 @@ static const uint SsrFlag = 1;
 static const uint AerialPerspectiveFlag = 2;
 static const uint IblFlag = 1;
 
-static const float WaterIor = 1.333;
 static const float WaterRoughness = 0.02;
-static const float3 WaterScatter = float3(0.02, 0.03, 0.04);
+static const float RefractionStrength = 0.03;
+static const float RefractionFadeDistance = 2.0;
 
 static const float2 WaveDirections[3] = { float2(0.9, 0.6), float2(-0.5, 1.1), float2(1.3, -0.35) };
 static const float WaveAmplitudes[3] = { 0.06, 0.045, 0.03 };
@@ -36,6 +37,12 @@ struct WaterVaryings
     float3 Normal : TEXCOORD1;
     float3 Tangent : TEXCOORD2;
     float3 Bitangent : TEXCOORD3;
+};
+
+struct WaterOutput
+{
+    float4 Color : SV_Target0;
+    float Distance : SV_Target1;
 };
 
 WaterVaryings VSMain(uint vertexId : SV_VertexID)
@@ -65,13 +72,6 @@ WaterVaryings VSMain(uint vertexId : SV_VertexID)
     return output;
 }
 
-float FresnelWater(float cosTheta)
-{
-    float r = (1.0 - WaterIor) / (1.0 + WaterIor);
-    float f0 = r * r;
-    return f0 + (1.0 - f0) * pow(1.0 - cosTheta, 5.0);
-}
-
 float GeometrySchlickGgxDirect(float nDotV, float roughness)
 {
     float r = roughness + 1.0;
@@ -82,6 +82,17 @@ float GeometrySchlickGgxDirect(float nDotV, float roughness)
 float GeometrySmithDirect(float3 n, float3 v, float3 l, float roughness)
 {
     return GeometrySchlickGgxDirect(max(dot(n, v), 0.0), roughness) * GeometrySchlickGgxDirect(max(dot(n, l), 0.0), roughness);
+}
+
+float3 EvaluateHighlight(float3 n, float3 v, float3 l, float3 radiance)
+{
+    float nDotL = max(dot(n, l), 0.0);
+    float nDotV = max(dot(n, v), 0.0);
+    float3 h = normalize(v + l);
+    float d = DistributionGgx(n, h, WaterRoughness);
+    float g = GeometrySmithDirect(n, v, l, WaterRoughness);
+    float f = FresnelDielectric(max(dot(h, v), 0.0), WaterIor);
+    return d * g * f / max(4.0 * nDotV * nDotL, 0.001) * radiance * nDotL;
 }
 
 float3 WaterNormal(float2 position, float time)
@@ -186,7 +197,39 @@ float4 TraceSsr(Texture2D<float> sceneDepth, float3 worldPosition, float3 reflec
     return 0.0;
 }
 
-float4 PSMain(WaterVaryings input) : SV_Target
+float CalculateBedDistance(float3 worldPosition, float2 uv, float depth)
+{
+    return depth > 0.0 ? distance(worldPosition, ReconstructWorldPosition(uv, depth)) : WaterLongDistance;
+}
+
+float3 EvaluateSkyReflection(float3 r, float3 sunRadiance, float3 l, float sunHeight, float3 worldPosition, uint2 pixel)
+{
+    float3 skyReflection;
+    if ((g_Frame.LightingFlags & IblFlag) != 0)
+    {
+        TextureCube<float4> prefilter = ResourceDescriptorHeap[g_Frame.PrefilterIndex];
+        SamplerState trilinearClamp = SamplerDescriptorHeap[SamplerTrilinearClamp];
+        skyReflection = prefilter.SampleLevel(trilinearClamp, r, 1.0).rgb * g_Frame.IblExposureScale;
+    }
+    else
+    {
+        float skyGradient = max(r.y, 0.0);
+        float3 skyZenith = float3(0.1, 0.2, 0.4) * (sunHeight + 0.1);
+        float3 skyHorizon = float3(0.3, 0.35, 0.45) * (sunHeight + 0.1);
+        skyReflection = lerp(skyHorizon, skyZenith, pow(skyGradient, 0.8));
+        skyReflection += sunRadiance * pow(max(dot(r, l), 0.0), 128.0) * sunHeight * 2.0;
+    }
+
+    OccupancyClipmap clipmap = CreateOccupancyClipmap(
+        g_Frame.OccupancyIndex,
+        g_Frame.OccupancyLevelCount,
+        g_Frame.OccupancyLevel0,
+        g_Frame.OccupancyLevel1,
+        g_Frame.OccupancyLevel2);
+    return skyReflection * EvaluateSkyVisibility(clipmap, worldPosition, float3(0.0, 1.0, 0.0), pixel, g_Frame.FrameIndex);
+}
+
+WaterOutput PSMain(WaterVaryings input)
 {
     Texture2D<float> sceneDepth = ResourceDescriptorHeap[g_Water.SceneDepthIndex];
     float opaqueDepth = sceneDepth.Load(int3(input.Position.xy, 0));
@@ -196,148 +239,100 @@ float4 PSMain(WaterVaryings input) : SV_Target
     }
 
     float3 worldPosition = input.WorldPosition;
-    float3 v = normalize(g_Frame.CameraPosition - worldPosition);
-    bool useSsr = (g_Water.Flags & SsrFlag) != 0;
+    float viewDistance = distance(g_Frame.CameraPosition, worldPosition);
+    float3 v = (g_Frame.CameraPosition - worldPosition) / viewDistance;
+    bool fromBelow = dot(input.Normal, v) < 0.0;
 
     float3 localNormal = WaterNormal(worldPosition.xz * 0.1, g_Frame.Time);
     float3 n = normalize(input.Tangent * localNormal.x + input.Bitangent * localNormal.y + input.Normal * localNormal.z);
+    if (fromBelow)
+    {
+        n = -n;
+    }
 
-    float nDotV = max(dot(n, v), 0.0);
-    float fresnel = FresnelWater(nDotV);
+    float fresnel = FresnelDielectric(dot(n, v), fromBelow ? 1.0 / WaterIor : WaterIor);
 
     float3 sunRadiance = g_Frame.SunColor * g_Frame.SunIlluminance;
     float3 l = normalize(-g_Frame.SunDirection);
     float sunHeight = max(l.y, 0.0);
+    float3 ambient = CalculateWaterAmbient(sunRadiance, sunHeight, (g_Frame.LightingFlags & IblFlag) != 0, g_Frame.IrradianceIndex, g_Frame.IblExposureScale);
 
-    float shadow = 0.0;
-    if (g_Frame.CascadeCount > 0 && length(sunRadiance) > 0.0)
+    float2 uv = input.Position.xy * g_Frame.InverseScreenSize;
+    float bedDistance = CalculateBedDistance(worldPosition, uv, opaqueDepth);
+    float2 refractedUv = uv + n.xz * RefractionStrength * saturate(bedDistance / RefractionFadeDistance);
+    SamplerState pointClamp = SamplerDescriptorHeap[SamplerPointClamp];
+    float refractedDepth = sceneDepth.SampleLevel(pointClamp, refractedUv, 0.0);
+    if (refractedDepth > input.Position.z)
     {
-        Texture2DArray<float> shadowMap = ResourceDescriptorHeap[g_Frame.ShadowMapIndex];
-        float4 lightSpacePosition = mul(float4(worldPosition, 1.0), g_Frame.ShadowMatrix0);
-        shadow = CalcShadowCsm(
-            shadowMap,
-            lightSpacePosition,
-            0,
-            n,
-            l,
-            g_Frame.PenumbraScales.x,
-            g_Frame.DepthRanges.x,
-            g_Frame.ShadowMapTexelSize);
+        refractedUv = uv;
+        refractedDepth = opaqueDepth;
     }
 
-    float lightFactor = (1.0 - shadow) * sunHeight;
-    float3 lightColor = sunRadiance * lightFactor;
+    bedDistance = CalculateBedDistance(worldPosition, refractedUv, refractedDepth);
+    Texture2D<float4> snapshot = ResourceDescriptorHeap[g_Water.SceneColorIndex];
+    SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
+    float3 refracted = snapshot.SampleLevel(linearClamp, refractedUv, 0.0).rgb;
 
-    float3 moonDir = normalize(g_Frame.SunDirection);
-    float sunVisible = saturate(l.y * 5.0);
-    float moonIntensity = (1.0 - sunVisible) * 0.08;
-    float3 moonLightColor = float3(0.4, 0.5, 0.7) * moonIntensity;
-
-    float3 waterTint = float3(0.15, 0.25, 0.3);
-    float depthFactor = pow(1.0 - nDotV, 3.0);
-    float3 deepColor = float3(0.02, 0.08, 0.12);
-    float vDotL = max(dot(v, -l), 0.0);
-    float subsurfaceContribution = pow(vDotL, 4.0) * (1.0 - fresnel);
-    float3 subsurface = WaterScatter * subsurfaceContribution * sunHeight;
-    float3 baseWaterColor = lerp(waterTint, deepColor, depthFactor * 0.5) + subsurface;
-
-    float3 h = normalize(v + l);
-    float nDotL = max(dot(n, l), 0.0);
-    float hDotV = max(dot(h, v), 0.0);
-    float d = DistributionGgx(n, h, WaterRoughness);
-    float g = GeometrySmithDirect(n, v, l, WaterRoughness);
-    float3 f = FresnelWater(hDotV);
-    float3 specular = (d * g * f) / max(4.0 * nDotV * nDotL, 0.001);
-    float3 sunSpecular = specular * lightColor * nDotL;
-
-    if (moonIntensity > 0.0)
+    float3 color;
+    if (fromBelow)
     {
-        float3 hm = normalize(v + moonDir);
-        sunSpecular += DistributionGgx(n, hm, WaterRoughness) * 0.1 * moonLightColor;
-    }
-
-    float viewZ = mul(float4(worldPosition, 1.0), g_Frame.View).z;
-    uint cluster = ClusterIndex(input.Position.xy, viewZ, g_Frame.ScreenSize);
-    ByteAddressBuffer clusterCounts = ResourceDescriptorHeap[g_Frame.ClusterCountsIndex];
-    ByteAddressBuffer clusterIndices = ResourceDescriptorHeap[g_Frame.ClusterIndicesIndex];
-    uint lightCount = clusterCounts.Load(cluster * 4);
-    for (uint i = 0; i < lightCount; i++)
-    {
-        uint lightIndex = clusterIndices.Load((cluster * ClusterMaxLightsPerCluster + i) * 4);
-        PointLight light = LoadPointLight(g_Frame.ClusterLightsIndex, g_Frame.ClusterLightsByteOffset, lightIndex);
-        float3 toLight;
-        float3 radiance = PointLightRadiance(light, worldPosition, toLight);
-        float3 hp = normalize(v + toLight);
-        sunSpecular += DistributionGgx(n, hp, WaterRoughness) * 0.5 * radiance;
-    }
-
-    float3 r = reflect(-v, n);
-    float3 skyReflection;
-    if ((g_Frame.LightingFlags & IblFlag) != 0)
-    {
-        TextureCube<float4> prefilter = ResourceDescriptorHeap[g_Frame.PrefilterIndex];
-        SamplerState trilinearClamp = SamplerDescriptorHeap[SamplerTrilinearClamp];
-        float reflectionLod = 1.0;
-        skyReflection = prefilter.SampleLevel(trilinearClamp, r, reflectionLod).rgb;
-        float3 distortedR = normalize(r + n * 0.05);
-        float3 distortedReflection = prefilter.SampleLevel(trilinearClamp, distortedR, reflectionLod).rgb;
-        skyReflection = lerp(skyReflection, distortedReflection, 0.25) * g_Frame.IblExposureScale;
+        float3 reflection = CalculateWaterInScatter(WaterLongDistance, ambient);
+        color = fresnel * reflection + (1.0 - fresnel) * refracted;
     }
     else
     {
-        float skyGradient = max(r.y, 0.0);
-        float3 skyZenith = float3(0.1, 0.2, 0.4) * (sunHeight + 0.1);
-        float3 skyHorizon = float3(0.3, 0.35, 0.45) * (sunHeight + 0.1);
-        skyReflection = lerp(skyHorizon, skyZenith, pow(skyGradient, 0.8));
+        float3 r = reflect(-v, n);
+        float3 reflection = EvaluateSkyReflection(r, sunRadiance, l, sunHeight, worldPosition, uint2(input.Position.xy));
+        if ((g_Water.Flags & SsrFlag) != 0)
+        {
+            float4 ssr = TraceSsr(sceneDepth, worldPosition, r);
+            reflection = lerp(reflection, ssr.rgb, ssr.a);
+        }
 
-        float sunReflection = pow(max(dot(r, l), 0.0), 128.0);
-        skyReflection += sunRadiance * sunReflection * sunHeight * 2.0;
+        float3 transmitted = refracted * CalculateWaterTransmittance(bedDistance) + CalculateWaterInScatter(bedDistance, ambient);
+        color = fresnel * reflection + (1.0 - fresnel) * transmitted;
 
-        float horizonGlow = pow(1.0 - abs(r.y), 4.0);
-        skyReflection += float3(0.8, 0.5, 0.3) * horizonGlow * sunHeight * 0.2;
+        float shadow = 0.0;
+        if (g_Frame.CascadeCount > 0 && length(sunRadiance) > 0.0)
+        {
+            Texture2DArray<float> shadowMap = ResourceDescriptorHeap[g_Frame.ShadowMapIndex];
+            float4 lightSpacePosition = mul(float4(worldPosition, 1.0), g_Frame.ShadowMatrix0);
+            shadow = CalcShadowCsm(
+                shadowMap,
+                lightSpacePosition,
+                0,
+                n,
+                l,
+                g_Frame.PenumbraScales.x,
+                g_Frame.DepthRanges.x,
+                g_Frame.ShadowMapTexelSize);
+        }
+
+        color += EvaluateHighlight(n, v, l, sunRadiance * (1.0 - shadow));
+
+        float viewZ = mul(float4(worldPosition, 1.0), g_Frame.View).z;
+        uint cluster = ClusterIndex(input.Position.xy, viewZ, g_Frame.ScreenSize);
+        ByteAddressBuffer clusterCounts = ResourceDescriptorHeap[g_Frame.ClusterCountsIndex];
+        ByteAddressBuffer clusterIndices = ResourceDescriptorHeap[g_Frame.ClusterIndicesIndex];
+        uint lightCount = clusterCounts.Load(cluster * 4);
+        for (uint i = 0; i < lightCount; i++)
+        {
+            uint lightIndex = clusterIndices.Load((cluster * ClusterMaxLightsPerCluster + i) * 4);
+            PointLight light = LoadPointLight(g_Frame.ClusterLightsIndex, g_Frame.ClusterLightsByteOffset, lightIndex);
+            float3 toLight;
+            float3 radiance = PointLightRadiance(light, worldPosition, toLight);
+            color += EvaluateHighlight(n, v, toLight, radiance);
+        }
     }
 
-    OccupancyClipmap clipmap = CreateOccupancyClipmap(
-        g_Frame.OccupancyIndex,
-        g_Frame.OccupancyLevelCount,
-        g_Frame.OccupancyLevel0,
-        g_Frame.OccupancyLevel1,
-        g_Frame.OccupancyLevel2);
-    skyReflection *= EvaluateSkyVisibility(clipmap, worldPosition, float3(0.0, 1.0, 0.0), uint2(input.Position.xy), g_Frame.FrameIndex);
-
-    if (useSsr)
-    {
-        float4 ssr = TraceSsr(sceneDepth, worldPosition, r);
-        skyReflection = lerp(skyReflection, ssr.rgb, ssr.a);
-    }
-
-    float waterDepth = 0.0;
-    if (useSsr && opaqueDepth > 0.0)
-    {
-        float2 uv = input.Position.xy * g_Frame.InverseScreenSize;
-        waterDepth = max(distance(worldPosition, ReconstructWorldPosition(uv, opaqueDepth)), 0.0);
-    }
-    float depthOpacity = 1.0 - exp(-waterDepth * 0.35);
-
-    float3 diffuse = baseWaterColor * (lightColor + moonLightColor + 0.02) * 0.3;
-    diffuse = lerp(diffuse, deepColor * (lightColor + 0.05), depthOpacity * 0.6);
-    float3 reflection = skyReflection * fresnel;
-    float3 waterColor = diffuse + reflection + sunSpecular;
     if ((g_Water.Flags & AerialPerspectiveFlag) != 0)
     {
-        float2 screenUv = input.Position.xy * g_Frame.InverseScreenSize;
-        float4 aerialPerspective = SampleAerialPerspective(g_Water.AerialPerspectiveIndex, screenUv, distance(worldPosition, g_Frame.CameraPosition));
-        waterColor = ApplyAerialPerspective(waterColor, aerialPerspective);
+        float4 aerialPerspective = SampleAerialPerspective(g_Water.AerialPerspectiveIndex, uv, viewDistance);
+        color = ApplyAerialPerspective(color, aerialPerspective);
     }
 
-    float baseAlpha = lerp(0.45, 0.9, fresnel);
-    baseAlpha = lerp(baseAlpha, 0.96, depthOpacity);
-    float depthTransparency = 1.0 - exp(-depthFactor * 0.5);
-    baseAlpha = lerp(baseAlpha, baseAlpha * 1.2, depthTransparency);
-    baseAlpha = lerp(baseAlpha, baseAlpha * 1.3, shadow * 0.3);
-    baseAlpha = lerp(baseAlpha, 0.75, (1.0 - sunHeight) * 0.3);
-    float foamFactor = pow(1.0 - nDotV, 8.0);
-    baseAlpha = lerp(baseAlpha, 0.95, foamFactor * 0.3);
-
-    return float4(min(waterColor, HalfPrecisionSceneCeiling), clamp(baseAlpha, 0.4, 0.97));
+    WaterOutput output;
+    output.Color = float4(min(color, HalfPrecisionSceneCeiling), 1.0);
+    output.Distance = viewDistance;
+    return output;
 }
