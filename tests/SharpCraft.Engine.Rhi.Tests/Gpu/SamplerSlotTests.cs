@@ -88,6 +88,33 @@ public class SamplerSlotTests(GpuDeviceFixture fixture)
     [Theory]
     [InlineData(GpuBackend.D3D12)]
     [InlineData(GpuBackend.Vulkan)]
+    public void SampleLevel_WhenTheSlotIsAnisotropicWrapClampV_ShouldWrapAcrossTheLeftEdgeAndClampAtTheTopEdge(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var probe = new GpuProbe(device);
+        var texture = probe.CreateTexture(new TextureDesc(2, 2, 1, Format.Rgba8Unorm, TextureUsage.ShaderResource | TextureUsage.CopyDest));
+        var view = device.CreateShaderResourceView(texture.Handle, new TextureViewDesc(Format.Rgba8Unorm, 0, 1));
+        byte[] blackTopLeft = [0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255];
+        probe.WriteTexture(texture, [blackTopLeft]);
+        Vector4[] coordinates =
+        [
+            new(LeftEdge, FirstTexelCenter, 0f, 0f),
+            new(FirstTexelCenter, LeftEdge, 0f, 0f)
+        ];
+
+        var samples = Sample(probe, new SampleRequest(texture, view, SamplerSlot.AnisotropicWrapClampV, coordinates));
+        device.Release(view);
+        device.Release(texture.Handle);
+
+        samples.Select(sample => sample.X).Should().SatisfyRespectively(
+            red => red.Should().BeApproximately(0.5f, Tolerance),
+            red => red.Should().BeApproximately(0f, Tolerance));
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
     public void SampleCmpLevelZero_WhenTheSlotIsShadowCompare_ShouldPassWhereTheReferenceIsGreaterAndFilterLinearly(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);

@@ -16,6 +16,13 @@ public class ParallaxTests(GpuDeviceFixture fixture)
     private const byte DeepestHeight = 0;
     private const byte HalfHeight = 128;
     private const float StepBoundary = 0.5f;
+    private const float GrazingFadeStart = 0.5f;
+    private const float GrazingFadeEnd = 0.2f;
+    private const float SteepestView = 0.95f;
+    private const float FlattestView = 0.02f;
+
+    private static readonly (float Min, float Max) _fullCircle = (0f, MathF.Tau);
+    private static readonly (float Min, float Max) _beforeTheFade = (GrazingFadeStart, SteepestView);
 
     private readonly Faker _faker = new();
 
@@ -64,7 +71,7 @@ public class ParallaxTests(GpuDeviceFixture fixture)
     public void TraceParallaxOcclusion_WhenTheHeightIsTheSurface_ShouldReturnTheUv(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);
-        var constants = CreateTraceConstants(CreateObliqueView(0f, MathF.Tau));
+        var constants = CreateTraceConstants(CreateObliqueView(_beforeTheFade, _fullCircle));
 
         var uvs = new ParallaxProbeRig(new GpuProbe(device)).Trace(CreateHeightLayers(constants, CreateRows(SurfaceHeight, SurfaceHeight)), constants);
 
@@ -93,7 +100,7 @@ public class ParallaxTests(GpuDeviceFixture fixture)
     public void TraceParallaxOcclusion_WhenTheHeightIsTheDeepest_ShouldShiftTheUvByTheFullDepth(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);
-        var constants = CreateTraceConstants(CreateObliqueView(0f, MathF.Tau));
+        var constants = CreateTraceConstants(CreateObliqueView(_beforeTheFade, _fullCircle));
 
         var uvs = new ParallaxProbeRig(new GpuProbe(device)).Trace(CreateHeightLayers(constants, CreateRows(DeepestHeight, DeepestHeight)), constants);
 
@@ -104,10 +111,40 @@ public class ParallaxTests(GpuDeviceFixture fixture)
     [Theory]
     [InlineData(GpuBackend.D3D12)]
     [InlineData(GpuBackend.Vulkan)]
+    public void TraceParallaxOcclusion_WhenTheViewIsWithinTheGrazingFade_ShouldScaleTheFullShiftByTheFade(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var view = CreateObliqueView((GrazingFadeEnd, GrazingFadeStart), _fullCircle);
+        var constants = CreateTraceConstants(view);
+        var fade = (view.Z - GrazingFadeEnd) / (GrazingFadeStart - GrazingFadeEnd);
+
+        var uvs = new ParallaxProbeRig(new GpuProbe(device)).Trace(CreateHeightLayers(constants, CreateRows(DeepestHeight, DeepestHeight)), constants);
+
+        uvs.ShouldBeApproximately(CalculateUvs(constants, CalculateFullShift(constants) * fade), Tolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void TraceParallaxOcclusion_WhenTheViewIsFlatterThanTheGrazingFade_ShouldReturnTheUv(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var constants = CreateTraceConstants(CreateObliqueView((FlattestView, GrazingFadeEnd), _fullCircle));
+
+        var uvs = new ParallaxProbeRig(new GpuProbe(device)).Trace(CreateHeightLayers(constants, CreateRows(DeepestHeight, DeepestHeight)), constants);
+
+        uvs.ShouldBeApproximately(CalculateUvs(constants, Vector2.Zero), Tolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
     public void TraceParallaxOcclusion_WhenTheRayMeetsAHalfHighStep_ShouldStopAtTheStep(GpuBackend backend)
     {
         var device = fixture.GetDevice(backend);
-        var view = CreateObliqueView(MathF.PI * 0.6f, MathF.PI * 1.4f);
+        var view = CreateObliqueView(_beforeTheFade, (MathF.PI * 0.6f, MathF.PI * 1.4f));
         var traced = CreateTraceConstants(view);
         var fullShift = CalculateFullShift(traced);
         var wallFraction = _faker.Random.Float(0.6f, 0.9f);
@@ -167,12 +204,12 @@ public class ParallaxTests(GpuDeviceFixture fixture)
 
     private Vector2 CreateUvPerPixel() => new(_faker.Random.Float(-0.01f, 0.01f), _faker.Random.Float(-0.01f, 0.01f));
 
-    private Vector3 CreateObliqueView(float minAzimuth, float maxAzimuth)
+    private Vector3 CreateObliqueView((float Min, float Max) cosine, (float Min, float Max) azimuth)
     {
-        var z = _faker.Random.Float(0.3f, 0.95f);
-        var azimuth = _faker.Random.Float(minAzimuth, maxAzimuth);
+        var z = _faker.Random.Float(cosine.Min, cosine.Max);
+        var angle = _faker.Random.Float(azimuth.Min, azimuth.Max);
         var sine = MathF.Sqrt(1f - (z * z));
-        return new Vector3(sine * MathF.Cos(azimuth), sine * MathF.Sin(azimuth), z);
+        return new Vector3(sine * MathF.Cos(angle), sine * MathF.Sin(angle), z);
     }
 
     private byte[][] CreateRows(byte left, byte right)

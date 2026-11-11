@@ -13,10 +13,10 @@ This guide explains how to add a new block to the game using the SharpCraft SDK.
 A block's look comes from a `BlockMaterial`, a LabPBR 1.3 texture set registered in `ISharpCraftSdk.Materials`. LabPBR is the format Minecraft resource packs ship, so a pack's textures work unconverted.
 
 ```csharp
-public sealed record BlockMaterial(string AlbedoPath, string? NormalPath = null, string? SpecularPath = null);
+public sealed record BlockMaterial(string AlbedoPath, string? NormalPath = null, string? SpecularPath = null, bool TilesVertically = true);
 ```
 
-Every file in a set is a square power-of-two PNG, and all files in one set share one size. Paths are absolute, so build them from `BaseDirectory`. A set named `smooth_stone` uses these files:
+Every file in a set is a square power-of-two PNG, and all files in one set share one size. Paths are absolute, so build them from `BaseDirectory`. Set `TilesVertically` to false for a texture whose top and bottom differ, such as a grass block's side. Its faces then clamp at their top and bottom edges, so neither texture filtering nor parallax carries the top rows onto the bottom edge. A set named `smooth_stone` uses these files:
 
 | File | Content |
 | :--- | :--- |

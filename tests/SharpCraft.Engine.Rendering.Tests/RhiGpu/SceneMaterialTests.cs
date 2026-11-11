@@ -33,8 +33,11 @@ public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper outp
     private const byte DeepestHeight = 1;
     private const byte SurfaceHeight = 255;
     private const int EdgeBandTexels = 6;
-    private const int SeamWallLastX = 15;
+    private const int LongWallLastX = 15;
     private const float SeamTolerance = 0.1f;
+    private const float FaceBottomV = 0.9f;
+    private const float DaylightMinEv100 = 13.0f;
+    private const float DaylightMaxEv100 = 15.0f;
 
     private static readonly ResourceLocation _emissive = new("test", "emissive");
     private static readonly ResourceLocation _unlit = new("test", "unlit");
@@ -42,6 +45,8 @@ public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper outp
     private static readonly ResourceLocation _flat = new("test", "flat");
     private static readonly ResourceLocation _banded = new("test", "banded");
     private static readonly ResourceLocation _uniform = new("test", "uniform");
+    private static readonly ResourceLocation _capped = new("test", "capped");
+    private static readonly ResourceLocation _bottomOnly = new("test", "bottom_only");
 
     private readonly Faker _faker = new();
 
@@ -114,14 +119,38 @@ public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper outp
             [new(_banded, CreateBandedMaterial(edge, CreateColor(200, 255))), new(_uniform, CreateBandedMaterial(edge, edge))]);
         scene.UseBloom = false;
 
-        var banded = CaptureSeamWall(scene, _banded);
-        var uniform = CaptureSeamWall(scene, _uniform);
+        var banded = CaptureLongWall(scene, _banded);
+        var uniform = CaptureLongWall(scene, _uniform);
 
         var seams = SelectSeamTexels();
         var uniformMean = CalculateMeanChannel(uniform, seams);
         var largestDifference = seams.Max(index => CalculateMeanAbsoluteChannel(banded[index] - uniform[index]));
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The seams differ by up to {largestDifference:G6} from the uniform wall's mean of {uniformMean:G6}."));
         largestDifference.Should().BeLessThanOrEqualTo(uniformMean * SeamTolerance);
+        device.Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
+    public void AddPasses_WhenAMaterialDoesNotTileVertically_ShouldShadeTheFaceBottomFromTheBottomRows(GpuBackend backend)
+    {
+        var device = fixture.GetDevice(backend);
+        var bottom = CreateColor(40, 90);
+        using var scene = new SyntheticScene(
+            device,
+            [new(_capped, CreateCappedMaterial(CreateColor(190, 255), bottom)), new(_bottomOnly, CreateCappedMaterial(bottom, bottom))]);
+        scene.UseBloom = false;
+        scene.AdaptedExposureOverride = PhysicalCamera.ExposureFromEv100(_faker.Random.Float(DaylightMinEv100, DaylightMaxEv100));
+
+        var capped = CaptureLongWall(scene, _capped);
+        var bottomOnly = CaptureLongWall(scene, _bottomOnly);
+
+        var edges = SelectFaceBottomTexels();
+        var bottomOnlyMean = CalculateMeanChannel(bottomOnly, edges);
+        var largestDifference = edges.Max(index => CalculateMeanAbsoluteChannel(capped[index] - bottomOnly[index]));
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The face bottoms differ by up to {largestDifference:G6} from the bottom-only wall's mean of {bottomOnlyMean:G6}."));
+        largestDifference.Should().BeLessThanOrEqualTo(bottomOnlyMean * SeamTolerance);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }
 
@@ -145,10 +174,10 @@ public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper outp
         scene.RenderUntilMeshed();
     }
 
-    private static Vector4[] CaptureSeamWall(SyntheticScene scene, ResourceLocation block)
+    private static Vector4[] CaptureLongWall(SyntheticScene scene, ResourceLocation block)
     {
         scene.MakeFramesRepeatable();
-        for (var x = 0; x <= SeamWallLastX; x++)
+        for (var x = 0; x <= LongWallLastX; x++)
         {
             scene.World.SetBlock(x, BlockY, BlockZ, block);
         }
@@ -216,8 +245,34 @@ public class SceneMaterialTests(GpuDeviceFixture fixture, ITestOutputHelper outp
         return BlockMaterialImages.Create(new RgbaImage(MaterialSize, MaterialSize, albedo), null, null);
     }
 
+    private static BlockMaterialImages CreateCappedMaterial(byte[] top, byte[] bottom)
+    {
+        var albedo = new byte[MaterialSize * MaterialSize * 4];
+        var normal = new byte[MaterialSize * MaterialSize * 4];
+        byte[] deepest = [128, 128, 255, DeepestHeight];
+        for (var y = 0; y < MaterialSize; y++)
+        {
+            for (var x = 0; x < MaterialSize; x++)
+            {
+                var texel = ((y * MaterialSize) + x) * 4;
+                (y < MaterialSize / 2 ? top : bottom).CopyTo(albedo, texel);
+                deepest.CopyTo(normal, texel);
+            }
+        }
+
+        return BlockMaterialImages.Create(new RgbaImage(MaterialSize, MaterialSize, albedo), new RgbaImage(MaterialSize, MaterialSize, normal), null) with
+        {
+            TilesVertically = false
+        };
+    }
+
+    private static List<int> SelectFaceBottomTexels() =>
+        [.. Enumerable.Range(1, LongWallLastX - 1)
+            .SelectMany(x => SelectTexels(SyntheticScene.ProjectToPixel(new Vector3(x + 0.5f, BlockY + 1.0f - FaceBottomV, BlockZ))))
+            .Distinct()];
+
     private static List<int> SelectSeamTexels() =>
-        [.. Enumerable.Range(1, SeamWallLastX)
+        [.. Enumerable.Range(1, LongWallLastX)
             .Select(x => SyntheticScene.ProjectToPixel(new Vector3(x, BlockY + 0.5f, BlockZ)))
             .SelectMany(seam => Enumerable.Range(0, SyntheticScene.Width * SyntheticScene.Height)
                 .Where(index => MathF.Abs((index % SyntheticScene.Width) + 0.5f - seam.X) <= 0.5f

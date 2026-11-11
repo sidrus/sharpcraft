@@ -18,7 +18,9 @@ public class BlockTextureArrayBuilderTests
 
         var arrays = BlockTextureArrayBuilder.Build(materials);
 
-        arrays.Layers.Should().BeEquivalentTo(materials.Select((material, layer) => (material.Key, layer)).ToDictionary());
+        arrays.Layers.Should().BeEquivalentTo(materials
+            .Select((material, layer) => (material.Key, new BlockTextureLayer(layer, material.Value.TilesVertically)))
+            .ToDictionary());
     }
 
     [Fact]
@@ -60,7 +62,10 @@ public class BlockTextureArrayBuilderTests
             size,
             _faker.Random.Bytes(size * size * 4),
             _faker.Random.Bytes(size * size * 4),
-            _faker.Random.Bytes(size * size * 4));
+            _faker.Random.Bytes(size * size * 4))
+        {
+            TilesVertically = _faker.Random.Bool()
+        };
         return KeyValuePair.Create(location, images);
     }
 }

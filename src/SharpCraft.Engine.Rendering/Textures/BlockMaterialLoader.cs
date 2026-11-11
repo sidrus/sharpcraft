@@ -9,7 +9,7 @@ namespace SharpCraft.Engine.Rendering.Textures;
 public static class BlockMaterialLoader
 {
     /// <summary>
-    /// Decodes the material's albedo and its optional normal and specular maps as RGBA8.
+    /// Decodes the material's albedo and its optional normal and specular maps as RGBA8, and carries whether it tiles vertically.
     /// </summary>
     /// <exception cref="FileNotFoundException">A named file does not exist.</exception>
     /// <exception cref="ArgumentException">The images break the rules of <see cref="BlockMaterialImages.Create"/>.</exception>
@@ -17,7 +17,10 @@ public static class BlockMaterialLoader
         BlockMaterialImages.Create(
             LoadImage(material.AlbedoPath),
             LoadOptionalImage(material.NormalPath),
-            LoadOptionalImage(material.SpecularPath));
+            LoadOptionalImage(material.SpecularPath)) with
+        {
+            TilesVertically = material.TilesVertically
+        };
 
     private static RgbaImage? LoadOptionalImage(string? path) => path is null ? null : LoadImage(path);
 

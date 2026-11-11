@@ -1,5 +1,8 @@
 #pragma once
 
+static const float ParallaxGrazingFadeStart = 0.5f;
+static const float ParallaxGrazingFadeEnd = 0.2f;
+
 void CalculateCotangentFrame(float3 normal, float3 worldPosition, float2 uv, out float3 tangent, out float3 bitangent)
 {
     float3 positionDx = ddx(worldPosition);
@@ -22,8 +25,14 @@ float2 TraceParallaxOcclusion(Texture2DArray<float4> normalMap, SamplerState sam
 {
     float2 uvDx = ddx(uv);
     float2 uvDy = ddy(uv);
+    float grazingFade = saturate((abs(viewTangent.z) - ParallaxGrazingFadeEnd) / (ParallaxGrazingFadeStart - ParallaxGrazingFadeEnd));
+    if (grazingFade <= 0.0f)
+    {
+        return uv;
+    }
+
     uint stepCount = (uint)lerp((float)maxSteps, (float)minSteps, saturate(abs(viewTangent.z)));
-    float2 fullShift = float2(-viewTangent.x, viewTangent.y) / viewTangent.z * depth;
+    float2 fullShift = float2(-viewTangent.x, viewTangent.y) / viewTangent.z * depth * grazingFade;
     float2 previousUv = uv;
     float previousGap = -SampleParallaxDepth(normalMap, samplerState, float3(uv, layer), uvDx, uvDy);
     if (previousGap >= 0.0f)

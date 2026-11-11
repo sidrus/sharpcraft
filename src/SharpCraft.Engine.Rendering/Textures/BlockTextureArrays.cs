@@ -11,4 +11,4 @@ public sealed record BlockTextureArrays(
     TextureArrayData Albedo,
     TextureArrayData Normal,
     TextureArrayData Specular,
-    IReadOnlyDictionary<ResourceLocation, int> Layers);
+    IReadOnlyDictionary<ResourceLocation, BlockTextureLayer> Layers);

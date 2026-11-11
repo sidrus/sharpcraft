@@ -12,7 +12,7 @@ public class BlockTextureLayersTests
 {
     private readonly Faker _faker = new();
     private readonly BlockRegistry _blocks = new();
-    private readonly Dictionary<ResourceLocation, int> _layers = [];
+    private readonly Dictionary<ResourceLocation, BlockTextureLayer> _layers = [];
 
     [Theory]
     [InlineData(Direction.Up, 0)]
@@ -33,7 +33,19 @@ public class BlockTextureLayersTests
 
         var uvs = ResolveUvs(blockId, direction);
 
-        uvs.Should().Equal(ExpectCorners(_layers[materials[face]]));
+        uvs.Should().Equal(ExpectCorners(_layers[materials[face]].Index));
+    }
+
+    [Fact]
+    public void ResolveUvs_WhenTheMaterialDoesNotTileVertically_ShouldRaiseEveryVByTwo()
+    {
+        var sides = GenerateMaterial();
+        _layers[sides] = _layers[sides] with { TilesVertically = false };
+        var blockId = RegisterBlock(GenerateBlock() with { MaterialSides = sides });
+
+        var uvs = ResolveUvs(blockId, _faker.PickRandom<Direction>());
+
+        uvs.Should().Equal(ExpectCorners(_layers[sides].Index).Select((value, index) => index % 2 == 1 ? value + 2f : value));
     }
 
     [Theory]
@@ -46,7 +58,7 @@ public class BlockTextureLayersTests
 
         var uvs = ResolveUvs(blockId, direction);
 
-        uvs.Should().Equal(ExpectCorners(_layers[sides]));
+        uvs.Should().Equal(ExpectCorners(_layers[sides].Index));
     }
 
     [Fact]
@@ -82,7 +94,7 @@ public class BlockTextureLayersTests
     private ResourceLocation GenerateMaterial()
     {
         var location = GenerateLocation();
-        _layers[location] = _faker.Random.Int(0, 2047);
+        _layers[location] = new BlockTextureLayer(_faker.Random.Int(0, 2047), true);
         return location;
     }
 

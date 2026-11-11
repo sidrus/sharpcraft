@@ -16,6 +16,11 @@ public sealed record BlockMaterialImages(int Size, byte[] Albedo, byte[] Normal,
     private static readonly byte[] _defaultSpecular = [77, 10, 0, 255];
 
     /// <summary>
+    /// Whether the material's bottom row continues into its top row, true by default.
+    /// </summary>
+    public bool TilesVertically { get; init; } = true;
+
+    /// <summary>
     /// Creates the images of a material, filling a missing normal map with the flat normal and a missing specular map
     /// with a dielectric of perceptual roughness 0.7 and no emission.
     /// </summary>

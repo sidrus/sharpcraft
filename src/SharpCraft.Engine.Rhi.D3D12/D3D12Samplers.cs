@@ -20,6 +20,11 @@ internal static class D3D12Samplers
         SamplerSlot.AnisotropicWrap => Create(Filter.Anisotropic, TextureAddressMode.Wrap) with { MaxAnisotropy = MaxAnisotropy },
         SamplerSlot.ShadowCompare => Create(Filter.ComparisonMinMagLinearMipPoint, TextureAddressMode.Clamp) with { ComparisonFunction = ComparisonFunction.Greater },
         SamplerSlot.TrilinearClamp => Create(Filter.MinMagMipLinear, TextureAddressMode.Clamp),
+        SamplerSlot.AnisotropicWrapClampV => Create(Filter.Anisotropic, TextureAddressMode.Wrap) with
+        {
+            AddressV = TextureAddressMode.Clamp,
+            MaxAnisotropy = MaxAnisotropy
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null)
     };
 

@@ -33,5 +33,11 @@ public enum SamplerSlot
     /// <summary>
     /// Linear minification, magnification, and mip filtering with clamp addressing.
     /// </summary>
-    TrilinearClamp = 5
+    TrilinearClamp = 5,
+
+    /// <summary>
+    /// 16x anisotropic filtering with linear minification, magnification, and mip filtering, wrap addressing on u and clamp
+    /// addressing on v.
+    /// </summary>
+    AnisotropicWrapClampV = 6
 }

@@ -47,6 +47,7 @@ struct TerrainUv
 {
     float Layer;
     float2 Uv;
+    uint SamplerSlot;
 };
 
 struct TerrainFrame
@@ -89,7 +90,9 @@ TerrainUv DecodeTerrainUv(float2 encoded)
 {
     TerrainUv decoded;
     decoded.Layer = floor(encoded.x * 0.5 + 0.25);
-    decoded.Uv = float2(encoded.x - 2.0 * decoded.Layer, encoded.y);
+    float verticalClamp = floor(encoded.y * 0.5 + 0.25);
+    decoded.Uv = float2(encoded.x - 2.0 * decoded.Layer, encoded.y - 2.0 * verticalClamp);
+    decoded.SamplerSlot = verticalClamp > 0.0 ? SamplerAnisotropicWrapClampV : SamplerAnisotropicWrap;
     return decoded;
 }
 
@@ -156,11 +159,11 @@ float3 ClusteredPointLights(float4 position, float3 worldPosition, float3 v, flo
     return lo;
 }
 
-float4 SampleBlockArrayGrad(uint arrayIndex, float layer, float2 uv, float2 uvDx, float2 uvDy)
+float4 SampleBlockArrayGrad(uint arrayIndex, TerrainUv surface, float2 uvDx, float2 uvDy)
 {
     Texture2DArray<float4> blockArray = ResourceDescriptorHeap[arrayIndex];
-    SamplerState anisotropicWrap = SamplerDescriptorHeap[SamplerAnisotropicWrap];
-    return blockArray.SampleGrad(anisotropicWrap, float3(uv, layer), uvDx, uvDy);
+    SamplerState blockSampler = SamplerDescriptorHeap[surface.SamplerSlot];
+    return blockArray.SampleGrad(blockSampler, float3(surface.Uv, surface.Layer), uvDx, uvDy);
 }
 
 TerrainSurface EvaluateTerrainSurface(TerrainUv surface, float2 uvDx, float2 uvDy, TerrainFrame frame, float3 albedo)
@@ -172,7 +175,7 @@ TerrainSurface EvaluateTerrainSurface(TerrainUv surface, float2 uvDx, float2 uvD
     result.AmbientOcclusion = 1.0;
     if ((flags & (MaterialNormalMap | MaterialAmbientOcclusionMap)) != 0)
     {
-        LabPbrNormal decoded = DecodeLabPbrNormal(SampleBlockArrayGrad(g_Terrain.NormalIndex, surface.Layer, surface.Uv, uvDx, uvDy));
+        LabPbrNormal decoded = DecodeLabPbrNormal(SampleBlockArrayGrad(g_Terrain.NormalIndex, surface, uvDx, uvDy));
         if ((flags & MaterialNormalMap) != 0)
         {
             float3 tangentNormal = decoded.Normal;
@@ -193,7 +196,7 @@ TerrainSurface EvaluateTerrainSurface(TerrainUv surface, float2 uvDx, float2 uvD
     result.Emission = 0.0;
     if ((flags & MaterialSpecularMap) != 0)
     {
-        LabPbrSpecular specular = DecodeLabPbrSpecular(SampleBlockArrayGrad(g_Terrain.SpecularIndex, surface.Layer, surface.Uv, uvDx, uvDy), albedo);
+        LabPbrSpecular specular = DecodeLabPbrSpecular(SampleBlockArrayGrad(g_Terrain.SpecularIndex, surface, uvDx, uvDy), albedo);
         roughness = specular.PerceptualRoughness;
         result.F0 = specular.F0;
         result.Metallic = specular.Metallic;
@@ -217,7 +220,7 @@ PrepassOutput PSDepthPrepass(TerrainVaryings input)
     TerrainUv surface = DecodeTerrainUv(input.TexCoord);
     float2 uvDx = ddx(surface.Uv);
     float2 uvDy = ddy(surface.Uv);
-    float4 albedo = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, surface.Layer, surface.Uv, uvDx, uvDy);
+    float4 albedo = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, surface, uvDx, uvDy);
     TerrainSurface material = EvaluateTerrainSurface(surface, uvDx, uvDy, CreateTerrainFrame(input, surface.Uv), albedo.rgb);
     float2 velocity = CalculateVelocity(input.WorldPosition, g_Frame.UnjitteredViewProjection, g_Frame.PreviousViewProjection);
     if (albedo.a < AlphaCutoff)
@@ -231,11 +234,11 @@ PrepassOutput PSDepthPrepass(TerrainVaryings input)
 float2 TraceTerrainParallax(TerrainUv surface, float3 v, float3 tangent, float3 bitangent, float3 normal)
 {
     Texture2DArray<float4> normalArray = ResourceDescriptorHeap[g_Terrain.NormalIndex];
-    SamplerState anisotropicWrap = SamplerDescriptorHeap[SamplerAnisotropicWrap];
+    SamplerState blockSampler = SamplerDescriptorHeap[surface.SamplerSlot];
     float3 viewTangent = float3(dot(v, tangent), dot(v, bitangent), dot(v, normal));
     return TraceParallaxOcclusion(
         normalArray,
-        anisotropicWrap,
+        blockSampler,
         surface.Layer,
         surface.Uv,
         viewTangent,
@@ -249,7 +252,7 @@ float4 PSMain(TerrainVaryings input) : SV_Target
     TerrainUv surface = DecodeTerrainUv(input.TexCoord);
     float2 uvDx = ddx(surface.Uv);
     float2 uvDy = ddy(surface.Uv);
-    float alpha = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, surface.Layer, surface.Uv, uvDx, uvDy).a;
+    float alpha = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, surface, uvDx, uvDy).a;
     uint flags = g_Terrain.MaterialFlags;
 
     TerrainFrame frame = CreateTerrainFrame(input, surface.Uv);
@@ -262,7 +265,7 @@ float4 PSMain(TerrainVaryings input) : SV_Target
         shifted.Uv = TraceTerrainParallax(surface, v, frame.Tangent, frame.Bitangent, geometricNormal);
     }
 
-    float3 albedo = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, shifted.Layer, shifted.Uv, uvDx, uvDy).rgb;
+    float3 albedo = SampleBlockArrayGrad(g_Terrain.AlbedoIndex, shifted, uvDx, uvDy).rgb;
     TerrainSurface material = EvaluateTerrainSurface(shifted, uvDx, uvDy, frame, albedo);
     float3 n = material.Normal;
     float roughness = material.PerceptualRoughness;

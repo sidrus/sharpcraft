@@ -19,6 +19,8 @@ public sealed class CoreMod(ISharpCraftSdk sdk) : IMod
     private static readonly string[] _materialNames =
         ["grass_top", "stone", "dirt", "grass_side", "bedrock", "sand", "water", "glowstone"];
 
+    private static readonly string[] _verticallyBoundedMaterialNames = ["grass_side"];
+
     public ModManifest Manifest => new(
         Id: Namespace,
         Name: "Core",
@@ -72,7 +74,8 @@ public sealed class CoreMod(ISharpCraftSdk sdk) : IMod
             var material = new BlockMaterial(
                 Path.Combine(blocksDir, $"{name}.png"),
                 Path.Combine(blocksDir, $"{name}_n.png"),
-                Path.Combine(blocksDir, $"{name}_s.png"));
+                Path.Combine(blocksDir, $"{name}_s.png"),
+                !_verticallyBoundedMaterialNames.Contains(name));
             sdk.Materials.Register(new ResourceLocation(Namespace, name), material);
         }
     }

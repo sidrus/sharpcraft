@@ -27,7 +27,7 @@ public static class BlockTextureArrayBuilder
             images.ConvertAll(image => image.Normal),
             images.ConvertAll(image => image.Specular));
         var layers = materials
-            .Select((material, layer) => (material.Key, layer))
+            .Select((material, layer) => (material.Key, new BlockTextureLayer(layer, material.Value.TilesVertically)))
             .ToDictionary();
 
         return new BlockTextureArrays(albedo, normal, specular, layers);

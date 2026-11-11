@@ -17,7 +17,7 @@ internal sealed unsafe class VulkanBindingModel
     /// </summary>
     public const int PushConstantSize = 64;
 
-    private const uint SamplerCount = 6;
+    private const uint SamplerCount = 7;
 
     private static readonly VkDescriptorType[] _mutableTypes =
     [

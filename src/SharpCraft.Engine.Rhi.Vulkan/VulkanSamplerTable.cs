@@ -24,6 +24,9 @@ internal static class VulkanSamplerTable
         anisotropicWrap.anisotropyEnable = true;
         anisotropicWrap.maxAnisotropy = Math.Min(BlockAnisotropy, maxAnisotropy);
 
+        var anisotropicWrapClampV = anisotropicWrap;
+        anisotropicWrapClampV.addressModeV = VkSamplerAddressMode.ClampToEdge;
+
         var shadowCompare = DescribeLinear(VkSamplerMipmapMode.Nearest, VkSamplerAddressMode.ClampToEdge);
         shadowCompare.compareEnable = true;
         shadowCompare.compareOp = VkCompareOp.Greater;
@@ -35,7 +38,8 @@ internal static class VulkanSamplerTable
             DescribeLinear(VkSamplerMipmapMode.Nearest, VkSamplerAddressMode.Repeat),
             anisotropicWrap,
             shadowCompare,
-            DescribeLinear(VkSamplerMipmapMode.Linear, VkSamplerAddressMode.ClampToEdge)
+            DescribeLinear(VkSamplerMipmapMode.Linear, VkSamplerAddressMode.ClampToEdge),
+            anisotropicWrapClampV
         ];
     }
 
