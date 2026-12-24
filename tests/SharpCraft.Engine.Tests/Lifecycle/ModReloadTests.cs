@@ -5,6 +5,7 @@ using SharpCraft.Engine.Blocks;
 using SharpCraft.Engine.Commands;
 using SharpCraft.Engine.Messaging;
 using SharpCraft.Engine.UI;
+using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Blocks;
 using SharpCraft.Sdk.Lifecycle;
@@ -73,6 +74,7 @@ public class ModReloadTests
             Channels = new ChannelManager(NullLoggerFactory.Instance),
             Commands = new CommandRegistry(NullLogger.Instance),
             World = new Registry<IWorldGenerator>(),
+            WorldCommands = new WorldCommandQueue(blocks, 1),
             Huds = huds,
             Lighting = Substitute.For<ILightingSystem>(),
             GraphicsSettings = new GraphicsSettings(),

@@ -14,7 +14,14 @@ namespace SharpCraft.Engine.Universe;
 /// </summary>
 public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry blockRegistry, IJobScheduler jobs) : ICollisionProvider, IWorld
 {
+    private static readonly ResourceLocation _air = new("sharpcraft", "air");
+
     private readonly ConcurrentDictionary<Vector2<int>, Chunk> _chunks = new();
+
+    /// <summary>
+    /// Occurs after an edit replaces the block at a position. Terrain generation doesn't raise it.
+    /// </summary>
+    public event Action<BlockTransition>? BlockChanged;
 
     /// <summary>
     /// Gets the current size of the world (render distance).
@@ -158,6 +165,12 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
         return chunk;
     }
 
+    /// <summary>
+    /// Gets whether the chunk containing the specified world column is loaded.
+    /// </summary>
+    public bool IsChunkLoaded(int worldX, int worldZ) =>
+        _chunks.ContainsKey(new Vector2<int>(ChunkCoords.ToChunk(worldX), ChunkCoords.ToChunk(worldZ)));
+
     public Block GetBlock(int worldX, int worldY, int worldZ)
     {
         if (!ChunkCoords.IsWithinHeight(worldY))
@@ -200,6 +213,7 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
 
         var coord = new Vector2<int>(chunkX, chunkZ);
         var chunk = GetOrCreateChunk(coord);
+        var previous = chunk.GetBlock(localX, worldY, localZ);
         chunk.SetBlock(localX, worldY, localZ, blockId);
 
         // If the edited block sits on a chunk edge, the adjacent chunk's boundary faces depend on it
@@ -222,6 +236,19 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
         {
             MarkDirtyIfLoaded(new Vector2<int>(chunkX, chunkZ + 1));
         }
+
+        BlockChanged?.Invoke(new BlockTransition(
+            new BlockPosition(worldX, worldY, worldZ),
+            previous,
+            chunk.GetBlock(localX, worldY, localZ)));
+    }
+
+    /// <summary>
+    /// Clears the block at the specified world coordinates to air.
+    /// </summary>
+    public void RemoveBlock(int worldX, int worldY, int worldZ)
+    {
+        SetBlock(worldX, worldY, worldZ, _air);
     }
 
     private void MarkDirtyIfLoaded(Vector2<int> coord)

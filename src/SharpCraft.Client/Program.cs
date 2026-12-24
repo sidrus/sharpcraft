@@ -77,6 +77,8 @@ var blocks = new BlockRegistry();
 var channels = new ChannelManager(loggerFactory);
 var commands = new CommandRegistry(loggerFactory.CreateLogger<CommandRegistry>());
 var worldGen = new Registry<IWorldGenerator>();
+const int MaxWorldChangesPerStep = 1024;
+var worldCommands = new WorldCommandQueue(blocks, MaxWorldChangesPerStep);
 var huds = new HudRegistry();
 var lighting = new LightingSystem();
 var graphicsSettings = new GraphicsSettings();
@@ -87,6 +89,7 @@ var sdk = new SharpCraftSdk
     Channels = channels,
     Commands = commands,
     World = worldGen,
+    WorldCommands = worldCommands,
     Huds = huds,
     Lighting = lighting,
     GraphicsSettings = graphicsSettings,
@@ -137,6 +140,7 @@ using var jobs = new JobScheduler(Math.Max(1, Environment.ProcessorCount - Cores
 // World Generation
 ProgramLog.GeneratingWorld(logger);
 var world = new World(generator, scene?.Seed ?? 42, blocks, jobs);
+world.BlockChanged += new BlockEventPublisher(blocks, channels).PublishTransition;
 await world.GenerateAsync(32, scene?.Position ?? Vector3.Zero);
 ProgramLog.WorldGenerationComplete(logger);
 
@@ -172,7 +176,7 @@ if (CreateRhiDevice(rendererRequest, candidates, new SilkPresentationSurface(win
     return;
 }
 
-var session = new GameSession(window, world, sdk, modLoader, jobs);
+var session = new GameSession(window, world, worldCommands, sdk, modLoader, jobs);
 int renderedFrames;
 using (var game = new Game(session, new RhiGameRenderer(session, device), scene, smokeFrames))
 {

@@ -14,7 +14,7 @@ public sealed class DefaultWorldGenerator : IWorldGenerator
     private static readonly ResourceLocation Stone = new("sharpcraft", "stone");
     private static readonly ResourceLocation Sand = new("sharpcraft", "sand");
     private static readonly ResourceLocation Water = new("sharpcraft", "water");
-    private static readonly ResourceLocation Air = new("sharpcraft", "air");
+    internal static readonly ResourceLocation Air = new("sharpcraft", "air");
 
     private INoiseGenerator? _continentNoise;
     private INoiseGenerator? _terrainNoise;

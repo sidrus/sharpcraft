@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\SharpCraft.CoreMods\SharpCraft.CoreMods.csproj" />
     <ProjectReference Include="..\..\src\SharpCraft.Engine\SharpCraft.Engine.csproj" />
     <ProjectReference Include="..\..\src\SharpCraft.Sdk\SharpCraft.Sdk.csproj" />
+    <ProjectReference Include="..\SharpCraft.TestSupport\SharpCraft.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

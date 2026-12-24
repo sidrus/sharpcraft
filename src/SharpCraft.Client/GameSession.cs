@@ -7,6 +7,6 @@ using Silk.NET.Windowing;
 namespace SharpCraft.Client;
 
 /// <summary>
-/// The window, world, SDK, loaded mods and job scheduler shared by the game and its renderer.
+/// The window, world, queued world changes, SDK, loaded mods and job scheduler shared by the game and its renderer.
 /// </summary>
-public sealed record GameSession(IWindow Window, World World, ISharpCraftSdk Sdk, ModLoader ModLoader, IJobScheduler Jobs);
+public sealed record GameSession(IWindow Window, World World, WorldCommandQueue WorldCommands, ISharpCraftSdk Sdk, ModLoader ModLoader, IJobScheduler Jobs);

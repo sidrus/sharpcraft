@@ -85,9 +85,16 @@ To ensure decoupling, direct mod-to-mod referencing is prohibited.
 - **Channel Model**: Mods communicate via named message channels (e.g., `mod://economy/transactions`).
 - **Discovery**: Mod-agnostic discovery allows subscribers to react to events without knowledge of the publisher.
 - **Lifecycle**: Channels are automatically cleaned up when the providing mod is disabled.
+- **Block Events**: The engine publishes `BlockPlaced` and `BlockRemoved` on `WorldChannels.Blocks` after a player or a mod changes a block. Replacing a block publishes its removal and then the placement. Terrain generation and setting a position to the block it already holds don't publish anything. Handlers run on the simulation thread and can't cancel a change, and any change they make goes through `ISharpCraftSdk.WorldCommands`. The F6 content reload calls `OnEnable` again without `OnDisable`, so a mod disposes its earlier subscription before it subscribes again.
+
+```csharp
+_blockPlaced?.Dispose();
+_blockPlaced = sdk.Channels.GetChannel(WorldChannels.Blocks).Subscribe<BlockPlaced>(
+    placed => LogBlockPlaced(placed.BlockId, placed.Position));
+```
 
 ### 4.3 Threading & Concurrency
-- **Mutation**: World mutation is restricted to the main simulation thread or coordinated via the Command Queue.
+- **Mutation**: Mods change blocks through `ISharpCraftSdk.WorldCommands`, which accepts `PlaceBlock` and `RemoveBlock` from any thread. The game applies queued changes in order on the simulation thread at the start of each fixed step, at most 1,024 per step, and leaves the rest for later steps. `PlaceBlock` throws when the block isn't registered. A change is dropped when its position is outside the world's height or its chunk isn't loaded when it is applied. The `/setblock <x> <y> <z> <namespace:block>` command queues one change, and `sharpcraft:air` clears the position.
 - **Safety**: All SDK APIs must be async-aware and support cancellation tokens.
 - **Jobs**: Background work runs through `IJobScheduler` as `IJob` or `IParallelJob` units. The engine's `JobScheduler` owns a fixed set of dedicated worker threads at below-normal priority, sized to the core count minus two, so chunk generation, meshing, and occupancy builds never compete with the render thread or the .NET thread pool. Each scheduled job returns a `Task` that faults with what the job threw. Shutting down cancels queued jobs and waits for running ones to finish.
 
