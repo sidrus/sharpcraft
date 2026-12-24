@@ -87,7 +87,7 @@ To ensure decoupling, direct mod-to-mod referencing is prohibited.
 - **Lifecycle**: Channels are automatically cleaned up when the providing mod is disabled.
 
 ### 4.3 Threading & Concurrency
-- **Mutation**: World mutation is restricted to the main simulation thread or coordinated via the Command Queue.
+- **Mutation**: Mods change blocks through `ISharpCraftSdk.WorldCommands`, which accepts `PlaceBlock` and `RemoveBlock` from any thread. The game applies queued changes in order on the simulation thread at the start of each fixed step, at most 1,024 per step, and leaves the rest for later steps. `PlaceBlock` throws when the block isn't registered. A change is dropped when its position is outside the world's height or its chunk isn't loaded when it is applied. The `/setblock <x> <y> <z> <namespace:block>` command queues one change, and `sharpcraft:air` clears the position.
 - **Safety**: All SDK APIs must be async-aware and support cancellation tokens.
 - **Jobs**: Background work runs through `IJobScheduler` as `IJob` or `IParallelJob` units. The engine's `JobScheduler` owns a fixed set of dedicated worker threads at below-normal priority, sized to the core count minus two, so chunk generation, meshing, and occupancy builds never compete with the render thread or the .NET thread pool. Each scheduled job returns a `Task` that faults with what the job threw. Shutting down cancels queued jobs and waits for running ones to finish.
 

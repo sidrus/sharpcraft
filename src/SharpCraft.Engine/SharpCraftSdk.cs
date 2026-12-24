@@ -34,6 +34,10 @@ public sealed class SharpCraftSdk : ISharpCraftSdk
     {
         get; init;
     }
+    public required IWorldCommandQueue WorldCommands
+    {
+        get; init;
+    }
     public required IHudRegistry Huds
     {
         get; init;

@@ -14,7 +14,6 @@ using SharpCraft.Engine.UI;
 using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Physics;
-using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -27,6 +26,7 @@ namespace SharpCraft.Client;
 public sealed partial class Game : IDisposable
 {
     private readonly World _world;
+    private readonly WorldCommandQueue _worldCommands;
     private readonly IWindow _window;
     private readonly RhiGameRenderer _renderer;
 
@@ -47,7 +47,6 @@ public sealed partial class Game : IDisposable
 
     private const double FixedDeltaTime = 1.0 / 60.0;
     private static readonly Vector3 _defaultSpawn = new(1, 65, -6);
-    private static readonly ResourceLocation _air = new("sharpcraft", "air");
     private double _accumulator;
     private WorldStreamer? _worldStreamer;
     private readonly ScenePreset? _scene;
@@ -65,6 +64,7 @@ public sealed partial class Game : IDisposable
         _scene = scene;
         _smokeFrames = smokeFrames;
         _world = session.World;
+        _worldCommands = session.WorldCommands;
         _sdk = session.Sdk;
         _modLoader = session.ModLoader;
         _renderer = renderer;
@@ -120,6 +120,7 @@ public sealed partial class Game : IDisposable
 
         while (_accumulator >= FixedDeltaTime)
         {
+            _worldCommands.ApplyPending(_world);
             _lifecycleManager.FixedUpdate(FixedDeltaTime);
             player?.OnFixedUpdate(FixedDeltaTime);
 
@@ -269,7 +270,7 @@ public sealed partial class Game : IDisposable
                 {
                     for (var z = (int)region.Min.Z; z < (int)region.Max.Z; z++)
                     {
-                        _world.SetBlock(x, y, z, _air);
+                        _world.RemoveBlock(x, y, z);
                     }
                 }
             }

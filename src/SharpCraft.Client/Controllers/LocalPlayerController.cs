@@ -9,7 +9,6 @@ using SharpCraft.Sdk.Input;
 using SharpCraft.Sdk.Numerics;
 using SharpCraft.Sdk.Physics;
 using SharpCraft.Sdk.Physics.Collision;
-using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.Universe;
 using System.Numerics;
 
@@ -17,7 +16,6 @@ namespace SharpCraft.Client.Controllers;
 
 public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, World world, IInputProvider inputProvider, IBlockRegistry blocks, Hotbar hotbar) : IPlayer
 {
-    private static readonly ResourceLocation _air = new("sharpcraft", "air");
     private const float ReachDistance = 6f;
 
     private readonly GeospatialSensor _sensor = new();
@@ -119,7 +117,7 @@ public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, 
             return;
         }
 
-        world.SetBlock(hit.X, hit.Y, hit.Z, _air);
+        world.RemoveBlock(hit.X, hit.Y, hit.Z);
     }
 
     /// <summary>

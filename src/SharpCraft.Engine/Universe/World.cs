@@ -14,6 +14,8 @@ namespace SharpCraft.Engine.Universe;
 /// </summary>
 public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry blockRegistry, IJobScheduler jobs) : ICollisionProvider, IWorld
 {
+    private static readonly ResourceLocation _air = new("sharpcraft", "air");
+
     private readonly ConcurrentDictionary<Vector2<int>, Chunk> _chunks = new();
 
     /// <summary>
@@ -158,6 +160,12 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
         return chunk;
     }
 
+    /// <summary>
+    /// Gets whether the chunk containing the specified world column is loaded.
+    /// </summary>
+    public bool IsChunkLoaded(int worldX, int worldZ) =>
+        _chunks.ContainsKey(new Vector2<int>(ChunkCoords.ToChunk(worldX), ChunkCoords.ToChunk(worldZ)));
+
     public Block GetBlock(int worldX, int worldY, int worldZ)
     {
         if (!ChunkCoords.IsWithinHeight(worldY))
@@ -222,6 +230,14 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
         {
             MarkDirtyIfLoaded(new Vector2<int>(chunkX, chunkZ + 1));
         }
+    }
+
+    /// <summary>
+    /// Clears the block at the specified world coordinates to air.
+    /// </summary>
+    public void RemoveBlock(int worldX, int worldY, int worldZ)
+    {
+        SetBlock(worldX, worldY, worldZ, _air);
     }
 
     private void MarkDirtyIfLoaded(Vector2<int> coord)

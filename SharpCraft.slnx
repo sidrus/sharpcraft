@@ -21,6 +21,7 @@
     <Project Path="tests/SharpCraft.Engine.Rendering.Tests/SharpCraft.Engine.Rendering.Tests.csproj" />
     <Project Path="tests/SharpCraft.Engine.Rhi.Tests/SharpCraft.Engine.Rhi.Tests.csproj" />
     <Project Path="tests/SharpCraft.Rendering.TestSupport/SharpCraft.Rendering.TestSupport.csproj" />
+    <Project Path="tests/SharpCraft.TestSupport/SharpCraft.TestSupport.csproj" />
     <Project Path="tests/SharpCraft.Engine.Tests/SharpCraft.Engine.Tests.csproj" />
     <Project Path="tests/SharpCraft.Sdk.Tests/SharpCraft.Sdk.Tests.csproj" />
     <Project Path="tests/SharpCraft.Client.Tests/SharpCraft.Client.Tests.csproj" />

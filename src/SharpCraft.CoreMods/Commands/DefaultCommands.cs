@@ -1,6 +1,9 @@
-﻿using SharpCraft.Sdk;
+﻿using SharpCraft.CoreMods.Universe;
+using SharpCraft.Sdk;
 using SharpCraft.Sdk.Commands;
+using SharpCraft.Sdk.Resources;
 using SharpCraft.Sdk.UI;
+using SharpCraft.Sdk.Universe;
 using System.Numerics;
 
 namespace SharpCraft.CoreMods.Commands;
@@ -14,6 +17,7 @@ internal static class DefaultCommands
         sdk.Commands.RegisterCommand("give", ctx => HandleGive(sdk, ctx));
         sdk.Commands.RegisterCommand("gamemode", ctx => HandleGameMode(sdk, ctx));
         sdk.Commands.RegisterCommand("sun", ctx => HandleSun(sdk, ctx));
+        sdk.Commands.RegisterCommand("setblock", ctx => HandleSetBlock(sdk, ctx));
     }
 
     private static void HandleSun(ISharpCraftSdk sdk, CommandContext ctx)
@@ -65,6 +69,37 @@ internal static class DefaultCommands
         {
             SendChat(sdk, "Invalid coordinates", new Vector4(1, 0.3f, 0.3f, 1));
         }
+    }
+
+    private static void HandleSetBlock(ISharpCraftSdk sdk, CommandContext ctx)
+    {
+        if (ctx.Args.Count != 4 ||
+            !int.TryParse(ctx.Args[0], out var x) ||
+            !int.TryParse(ctx.Args[1], out var y) ||
+            !int.TryParse(ctx.Args[2], out var z) ||
+            !ResourceLocation.TryParse(ctx.Args[3], out var parsed) ||
+            parsed is not { } blockId)
+        {
+            SendChat(sdk, "Usage: /setblock <x> <y> <z> <namespace:block>", new Vector4(1, 0.3f, 0.3f, 1));
+            return;
+        }
+
+        var position = new BlockPosition(x, y, z);
+        if (blockId == DefaultWorldGenerator.Air)
+        {
+            sdk.WorldCommands.RemoveBlock(position);
+        }
+        else if (!sdk.Blocks.TryGet(blockId, out _))
+        {
+            SendChat(sdk, $"Unknown block {blockId}", new Vector4(1, 0.3f, 0.3f, 1));
+            return;
+        }
+        else
+        {
+            sdk.WorldCommands.PlaceBlock(position, blockId);
+        }
+
+        SendChat(sdk, $"Setting {x}, {y}, {z} to {blockId}", new Vector4(0.3f, 1, 0.3f, 1));
     }
 
     private static void HandleGive(ISharpCraftSdk sdk, CommandContext ctx)

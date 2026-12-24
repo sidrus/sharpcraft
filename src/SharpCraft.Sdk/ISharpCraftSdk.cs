@@ -54,6 +54,14 @@ public interface ISharpCraftSdk
     }
 
     /// <summary>
+    /// Gets the queue mods use to change blocks in the running world.
+    /// </summary>
+    IWorldCommandQueue WorldCommands
+    {
+        get;
+    }
+
+    /// <summary>
     /// Gets the HUD registry.
     /// </summary>
     IHudRegistry Huds
