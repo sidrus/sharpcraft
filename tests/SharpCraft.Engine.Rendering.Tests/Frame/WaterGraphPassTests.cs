@@ -8,6 +8,7 @@ using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rendering.ScreenSpace;
 using SharpCraft.Engine.Rhi;
 
 namespace SharpCraft.Engine.Rendering.Tests.Frame;
@@ -38,13 +39,23 @@ public class WaterGraphPassTests
     }
 
     [Fact]
-    public void Add_WithAVisibleWaterMeshAboveWater_ShouldAddTheSnapshotAndTheWaterWhetherOrNotSsrIsEnabled()
+    public void Add_WithAVisibleWaterMeshAndSsrOff_ShouldAddTheSnapshotAndTheWater()
     {
         var ahead = CreateVisibleMesh();
 
-        var names = DescribePassNames(CreateContext(_faker.Random.Bool(), false), [ahead]);
+        var names = DescribePassNames(CreateContext(false, false), [ahead]);
 
         names.Should().Equal("Opaque snapshot", "Water");
+    }
+
+    [Fact]
+    public void Add_WithAVisibleWaterMeshAndSsrOn_ShouldBuildTheHiZPyramidBeforeTheWater()
+    {
+        var ahead = CreateVisibleMesh();
+
+        var names = DescribePassNames(CreateContext(true, false), [ahead]);
+
+        names.Should().Equal("Opaque snapshot", "Hi-Z build", "Water");
     }
 
     [Fact]
@@ -62,7 +73,7 @@ public class WaterGraphPassTests
     {
         var ahead = CreateVisibleMesh();
 
-        var names = DescribePassNames(CreateContext(_faker.Random.Bool(), true), [ahead]);
+        var names = DescribePassNames(CreateContext(false, true), [ahead]);
 
         names.Should().Equal("Opaque snapshot", "Water", "Underwater snapshot", "Underwater medium");
     }
@@ -70,10 +81,12 @@ public class WaterGraphPassTests
     private static List<string> DescribePassNames(RenderContext context, IReadOnlyCollection<GpuChunkMesh> meshes)
     {
         var graph = new RenderGraph();
-        using var pipelines = new PipelineLibrary(Substitute.For<IGpuDevice>(), new ShaderLibrary(_shaderRoot, GpuBackend.D3D12));
+        var device = Substitute.For<IGpuDevice>();
+        using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, GpuBackend.D3D12));
+        using var hiZ = new HiZBuffer(device);
         var scene = new ScenePass(graph, pipelines, default, context);
 
-        WaterGraphPass.Add(scene, new WaterDraw(_targets, meshes, [], default, null, null, null));
+        WaterGraphPass.Add(scene, new WaterDraw(_targets, meshes, [], default, null, null, null, hiZ));
 
         return [.. graph.Describe().Passes.Select(pass => pass.Name)];
     }

@@ -23,6 +23,7 @@ static const uint MaterialAmbientOcclusionMap = 2;
 static const uint MaterialSpecularMap = 4;
 static const uint MaterialParallax = 8;
 static const uint MaterialScreenOcclusion = 16;
+static const uint MaterialContactShadows = 32;
 
 static const float AlphaCutoff = 0.1;
 static const float DefaultRoughness = 0.7;
@@ -285,7 +286,14 @@ float4 PSMain(TerrainVaryings input) : SV_Target
             shadow = SunShadow(input.WorldPosition, n, l);
         }
 
-        lo += (1.0 - shadow) * CalcPbrLighting(l, v, n, f0, albedo, metallic, roughness, sunRadiance);
+        float sunVisibility = 1.0 - shadow;
+        if ((flags & MaterialContactShadows) != 0)
+        {
+            Texture2D<float> contactShadows = ResourceDescriptorHeap[g_Terrain.ContactShadowIndex];
+            sunVisibility *= contactShadows.Load(int3(input.Position.xy, 0));
+        }
+
+        lo += sunVisibility * CalcPbrLighting(l, v, n, f0, albedo, metallic, roughness, sunRadiance);
     }
 
     lo += ClusteredPointLights(input.Position, input.WorldPosition, v, n, f0, albedo, metallic, roughness);

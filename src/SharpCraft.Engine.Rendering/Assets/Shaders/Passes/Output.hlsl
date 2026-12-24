@@ -11,6 +11,7 @@ static const float HDR_MAX = 65504.0;
 
 static const uint OutputBloom = 1;
 static const uint OutputLocalExposure = 2;
+static const uint OutputUpscale = 4;
 static const float3 LuminanceWeights = float3(0.2126, 0.7152, 0.0722);
 
 static const float3 UnderwaterTint = float3(0.0, 0.4, 0.8);
@@ -88,8 +89,8 @@ float4 PSMain(FullscreenVaryings input) : SV_Target
     float2 uv = underwater ? ApplyUnderwaterWobble(input.Uv) : input.Uv;
 
     Texture2D<float4> scene = ResourceDescriptorHeap[g_Output.SceneTextureIndex];
-    SamplerState pointClamp = SamplerDescriptorHeap[SamplerPointClamp];
-    float3 color = scene.SampleLevel(pointClamp, uv, 0.0).rgb;
+    SamplerState sceneSampler = SamplerDescriptorHeap[(g_Output.Flags & OutputUpscale) != 0 ? SamplerLinearClamp : SamplerPointClamp];
+    float3 color = scene.SampleLevel(sceneSampler, uv, 0.0).rgb;
 
     if ((g_Output.Flags & OutputBloom) != 0)
     {

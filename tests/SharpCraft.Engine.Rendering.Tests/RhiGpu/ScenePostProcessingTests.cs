@@ -35,6 +35,7 @@ public class ScenePostProcessingTests(GpuDeviceFixture fixture)
             .. _atmospherePasses,
             "IBL bake",
             .. _ambientOcclusionPasses,
+            "Contact shadows",
             "Sky",
             "Terrain",
             .. _aerialPerspectivePasses,

@@ -65,7 +65,7 @@ public struct OutputConstants
     public float LocalStrength;
 
     /// <summary>
-    /// Enables the bloom composite (bit 0) and local exposure (bit 1).
+    /// Enables the bloom composite (bit 0), local exposure (bit 1), and bilinear upscaling of the scene (bit 2).
     /// </summary>
     public uint Flags;
 }

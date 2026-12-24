@@ -18,7 +18,8 @@ public static class WaterGraphPass
     };
 
     /// <summary>
-    /// Adds the "Opaque snapshot" and then the "Water" pass when a water mesh is in the frustum. The water pass tests the opaque
+    /// Adds the "Opaque snapshot" and then the "Water" pass when a water mesh is in the frustum, with the "Hi-Z build" of the opaque
+    /// depth between them when screen-space reflections are enabled. The water pass tests the opaque
     /// depth in its pixel shader, writes no depth, and writes the camera-to-surface distance of every water texel to "Water distance".
     /// With the camera in water it then adds the underwater medium.
     /// </summary>
@@ -37,11 +38,13 @@ public static class WaterGraphPass
     {
         var context = scene.Context;
         var snapshot = OpaqueSnapshotGraphPass.Add(scene, draw.Targets.Color, "Opaque snapshot");
+        var hiZ = context.Effects.UseSsr ? HiZGraphPass.Add(scene, new HiZDraw(draw.Targets.Depth, draw.HiZ)) : null;
         var distanceDesc = new TextureDesc(context.Camera.ScreenWidth, context.Camera.ScreenHeight, 1, Format.R32Float, TextureUsage.RenderTarget | TextureUsage.ShaderResource);
         var constants = new WaterConstants
         {
             NormalStrength = context.Pbr.NormalStrength,
-            Flags = (context.Effects.UseSsr ? SsrFlag : 0) | (draw.AerialPerspective is null ? 0 : AerialPerspectiveFlag)
+            Flags = (hiZ is null ? 0 : SsrFlag) | (draw.AerialPerspective is null ? 0 : AerialPerspectiveFlag),
+            HiZMipCount = (uint)(hiZ?.MipCount ?? 0)
         };
         var waterDistance = default(TextureRef);
         scene.Graph.AddPass(
@@ -59,6 +62,11 @@ public static class WaterGraphPass
                 pass.ReadBuffer(draw.Clusters.IndicesBuffer, BarrierSync.PixelShading);
                 pass.ReadTexture(snapshot);
                 pass.ReadTexture(draw.Targets.Depth);
+                if (hiZ is not null)
+                {
+                    pass.ReadTexture(hiZ.Texture);
+                }
+
                 if (draw.ShadowMap is { } shadowMap)
                 {
                     pass.ReadTexture(shadowMap);
@@ -84,7 +92,8 @@ public static class WaterGraphPass
                 {
                     SceneColorIndex = passContext.ResolveBindless(snapshot).Value,
                     SceneDepthIndex = passContext.ResolveBindless(draw.Targets.Depth).Value,
-                    AerialPerspectiveIndex = draw.AerialPerspective is { } atlas ? passContext.ResolveBindless(atlas).Value : 0
+                    AerialPerspectiveIndex = draw.AerialPerspective is { } atlas ? passContext.ResolveBindless(atlas).Value : 0,
+                    HiZIndex = hiZ is null ? 0 : passContext.ResolveBindless(hiZ.Texture).Value
                 };
                 commands.SetPipeline(scene.Pipelines.Get(_pipeline));
                 commands.SetConstantBuffer(scene.FrameConstants);

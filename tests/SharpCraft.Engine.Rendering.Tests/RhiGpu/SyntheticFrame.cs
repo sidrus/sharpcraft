@@ -1,4 +1,5 @@
 using System.Numerics;
+using SharpCraft.Engine.Rhi;
 
 namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 
@@ -9,4 +10,5 @@ namespace SharpCraft.Engine.Rendering.Tests.RhiGpu;
 /// <param name="SceneColor">The pre-exposed scene radiance before the output transform, in row-major order.</param>
 /// <param name="PassNames">The names of the passes the frame's graph declared, in order.</param>
 /// <param name="PreExposure">The pre-exposure the frame was shaded with.</param>
-public sealed record SyntheticFrame(Vector4[] Display, Vector4[] SceneColor, IReadOnlyList<string> PassNames, float PreExposure);
+/// <param name="SceneSize">The size of the scene color the frame rendered.</param>
+public sealed record SyntheticFrame(Vector4[] Display, Vector4[] SceneColor, IReadOnlyList<string> PassNames, float PreExposure, Extent2D SceneSize);

@@ -12,14 +12,16 @@ public static class OutputGraphPass
 {
     private const uint BloomFlag = 1;
     private const uint LocalExposureFlag = 2;
+    private const uint UpscaleFlag = 4;
 
     /// <summary>
-    /// Adds the output pass, which overwrites every texel of the display target.
+    /// Adds the output pass, which overwrites every texel of the display target and filters the scene bilinearly when the target has another size.
     /// </summary>
     public static void Add(ScenePass scene, OutputDraw draw)
     {
         var context = scene.Context;
         var pipeline = new GraphicsPipelineKey("fullscreen_vs", "output_ps", draw.TargetFormat, CullMode.None, BlendMode.Opaque, null);
+        var sceneSize = new Extent2D(context.Camera.ScreenWidth, context.Camera.ScreenHeight);
         var constants = new OutputConstants
         {
             Exposure = context.Exposure.Exposure / context.Lighting.PreExposure,
@@ -29,7 +31,7 @@ public static class OutputGraphPass
             ExposureIndex = draw.Exposure.View.Value,
             BloomStrength = draw.BloomStrength,
             LocalStrength = context.Exposure.LocalExposureStrength,
-            Flags = (draw.Bloom is null ? 0 : BloomFlag) | (draw.LocalExposure is null ? 0 : LocalExposureFlag)
+            Flags = (draw.Bloom is null ? 0 : BloomFlag) | (draw.LocalExposure is null ? 0 : LocalExposureFlag) | (draw.TargetSize == sceneSize ? 0 : UpscaleFlag)
         };
         scene.Graph.AddPass(
             "Output",

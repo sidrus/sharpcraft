@@ -4,6 +4,8 @@ using SharpCraft.Engine.Rendering.Gpu;
 using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
+using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rendering.ScreenSpace;
 using SharpCraft.Engine.Rendering.Shadows;
 using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Rendering.Temporal;
@@ -13,8 +15,8 @@ namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
 /// Adds the chunk uploads, occupancy clipmap upload, light clusters, atmosphere LUTs, image-based lighting bake, shadow cascades,
-/// depth prepass, ambient occlusion, sky, terrain with the static meshes, aerial perspective, sun, water, volumetrics, temporal antialiasing,
-/// auto-exposure, local exposure, bloom, and output transform to a frame's render graph.
+/// depth prepass, ambient occlusion, contact shadows, sky, terrain with the static meshes, aerial perspective, sun, water,
+/// volumetrics, temporal antialiasing, auto-exposure, local exposure, bloom, and output transform to a frame's render graph.
 /// </summary>
 /// <param name="device">The device the frame constants are allocated on.</param>
 /// <param name="pipelines">The pipeline cache the passes draw with.</param>
@@ -25,6 +27,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// <param name="history">The temporal antialiasing history, resolved into every frame temporal antialiasing is on.</param>
 /// <param name="exposure">The histogram auto-exposure, which meters every frame.</param>
 /// <param name="skyVisibility">The occupancy clipmap the terrain and water trace for sky visibility, updated every frame.</param>
+/// <param name="hiZ">The depth pyramid the water's screen-space reflections trace, built in every frame that draws them.</param>
 public sealed class SceneRenderer(
     IGpuDevice device,
     PipelineLibrary pipelines,
@@ -34,13 +37,15 @@ public sealed class SceneRenderer(
     ShadowMap shadowMap,
     TemporalHistory history,
     HistogramExposure exposure,
-    SkyVisibilityClipmap skyVisibility)
+    SkyVisibilityClipmap skyVisibility,
+    HiZBuffer hiZ)
 {
     private int _frameIndex;
     private Matrix4x4? _previousViewProjection;
 
     /// <summary>
-    /// Updates the chunk meshes and adds the scene passes, which leave the tone-mapped scene in <paramref name="output"/>.
+    /// Updates the chunk meshes and adds the scene passes, which render at <see cref="EffectSettings.RenderScale"/> of the camera's
+    /// screen size and leave the tone-mapped scene, upscaled to the whole target, in <paramref name="output"/>.
     /// Call between <see cref="IGpuDevice.BeginFrame"/> and <see cref="IGpuDevice.EndFrame"/>.
     /// </summary>
     /// <param name="graph">The frame's render graph.</param>
@@ -50,7 +55,8 @@ public sealed class SceneRenderer(
     /// <returns>The scene color before temporal antialiasing and the depth, which passes the caller adds afterward can read.</returns>
     public SceneTargets AddPasses(RenderGraph graph, SceneFrame frame, TextureRef output, Format outputFormat)
     {
-        var context = frame.Context;
+        var outputSize = new Extent2D(frame.Context.Camera.ScreenWidth, frame.Context.Camera.ScreenHeight);
+        var context = RenderResolution.Apply(frame.Context);
         var camera = context.Camera;
         var effects = context.Effects;
         var postProcessing = frame.PostProcessing;
@@ -76,12 +82,15 @@ public sealed class SceneRenderer(
         TextureRef? shadowRef = shadows is null ? null : ShadowGraphPass.Add(scene, new ShadowDraw(shadowMap, shadows.Cascades, meshes, uploaded));
         var prepass = DepthPrepassGraphPass.Add(scene, new DepthPrepassDraw(meshes, uploaded, frame.Materials, frame.StaticMeshes));
         TextureRef? ambientOcclusion = effects.UseSsao ? GtaoGraphPass.Add(scene, new GtaoDraw(prepass.Depth, prepass.NormalRoughness, frameIndex)) : null;
+        TextureRef? contactShadows = effects.UseContactShadows && shadows is not null
+            ? ContactShadowGraphPass.Add(scene, new ContactShadowDraw(prepass.Depth, effects.UseTaa ? frameIndex : 0))
+            : null;
 
         var targets = SkyGraphPass.Add(scene, atmosphereLuts);
-        TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion, occupancy.Upload));
+        TerrainGraphPass.Add(scene, new TerrainDraw(targets, frame.Materials, meshes, uploaded, clusterViews, shadowRef, frame.StaticMeshes, ambientOcclusion, contactShadows, occupancy.Upload));
         var aerialPerspective = AerialPerspectiveGraphPass.Add(scene, new AerialPerspectiveDraw(targets, atmosphereLuts));
         SunGraphPass.Add(scene, targets);
-        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef, aerialPerspective, occupancy.Upload));
+        WaterGraphPass.Add(scene, new WaterDraw(targets, [.. chunks.WaterMeshes], uploaded, clusterViews, shadowRef, aerialPerspective, occupancy.Upload, hiZ));
         if (postProcessing.VolumetricEnabled && postProcessing.VolumetricIntensity > 0.0f)
         {
             VolumetricGraphPass.Add(
@@ -119,7 +128,7 @@ public sealed class SceneRenderer(
         var localExposure = context.Exposure.LocalExposureStrength > 0.0f ? LocalExposureGraphPass.Add(scene, resolved) : null;
         var bloomDraw = new BloomDraw(resolved, camera.ScreenWidth, camera.ScreenHeight, postProcessing.BloomThreshold, postProcessing.BloomMaxLuminance);
         var bloom = effects.UseBloom && postProcessing.BloomIntensity > 0.0f ? BloomGraphPass.Add(scene, bloomDraw) : null;
-        OutputGraphPass.Add(scene, new OutputDraw(resolved, output, outputFormat, exposureViews, bloom, postProcessing.BloomIntensity, localExposure));
+        OutputGraphPass.Add(scene, new OutputDraw(resolved, output, outputSize, outputFormat, exposureViews, bloom, postProcessing.BloomIntensity, localExposure));
         return targets;
     }
 

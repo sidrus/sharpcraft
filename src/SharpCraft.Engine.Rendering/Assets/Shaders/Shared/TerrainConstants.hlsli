@@ -12,4 +12,5 @@ struct TerrainConstants
     float AmbientOcclusionStrength;
     float ParallaxDepth;
     uint ScreenOcclusionIndex;
+    uint ContactShadowIndex;
 };
