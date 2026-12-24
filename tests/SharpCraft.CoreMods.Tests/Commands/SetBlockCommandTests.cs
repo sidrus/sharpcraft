@@ -62,9 +62,21 @@ public sealed class SetBlockCommandTests : IDisposable
         handled.Should().Be(true);
     }
 
-    private void ExecuteSetBlock(string block)
+    [Fact]
+    public void SetBlock_TypedByAPlayer_ShouldCreditThePlayer()
     {
-        _sdk.Commands.ExecuteCommand($"/setblock {_position.X} {_position.Y} {_position.Z} {block}");
+        var player = new StubPlayer();
+        var sources = new List<ChangeSource>();
+        _world.BlockChanged += transition => sources.Add(transition.Source);
+
+        ExecuteSetBlock("sharpcraft:stone", player);
+
+        sources.Should().Equal(new PlayerSource(player));
+    }
+
+    private void ExecuteSetBlock(string block, IPlayer? player = null)
+    {
+        _sdk.Commands.ExecuteCommand($"/setblock {_position.X} {_position.Y} {_position.Z} {block}", player);
         if (_sdk.WorldCommands is WorldCommandQueue queue)
         {
             queue.ApplyPending(_world);

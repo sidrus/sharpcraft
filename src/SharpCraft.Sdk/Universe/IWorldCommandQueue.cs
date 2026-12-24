@@ -11,11 +11,16 @@ public interface IWorldCommandQueue
     /// <summary>
     /// Queues placing a block, replacing whatever occupies the position.
     /// </summary>
+    /// <param name="position">The position to change.</param>
+    /// <param name="blockId">The block to place.</param>
+    /// <param name="requestedBy">The player the change is made for, such as the one who typed a command.</param>
     /// <exception cref="ArgumentException">The block isn't registered.</exception>
-    void PlaceBlock(BlockPosition position, ResourceLocation blockId);
+    void PlaceBlock(BlockPosition position, ResourceLocation blockId, IPlayer? requestedBy = null);
 
     /// <summary>
     /// Queues clearing a position to air.
     /// </summary>
-    void RemoveBlock(BlockPosition position);
+    /// <param name="position">The position to clear.</param>
+    /// <param name="requestedBy">The player the change is made for, such as the one who typed a command.</param>
+    void RemoveBlock(BlockPosition position, IPlayer? requestedBy = null);
 }

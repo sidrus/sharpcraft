@@ -117,7 +117,7 @@ public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, 
             return;
         }
 
-        world.RemoveBlock(hit.X, hit.Y, hit.Z);
+        world.ApplyChange(new BlockChange(new BlockPosition(hit.X, hit.Y, hit.Z), null, new PlayerSource(this)));
     }
 
     /// <summary>
@@ -143,7 +143,7 @@ public sealed class LocalPlayerController(PhysicsEntity entity, ICamera camera, 
             return;
         }
 
-        world.SetBlock(x, y, z, held);
+        world.ApplyChange(new BlockChange(new BlockPosition(x, y, z), held, new PlayerSource(this)));
     }
 
     private void SensorPass()

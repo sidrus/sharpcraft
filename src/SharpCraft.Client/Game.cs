@@ -326,7 +326,7 @@ public sealed partial class Game : IDisposable
     {
         try
         {
-            _modLoader.EnableMods();
+            _modLoader.ReloadMods();
             _renderer.ReloadContent();
 
             var chunkCount = 0;

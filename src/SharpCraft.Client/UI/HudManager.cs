@@ -131,13 +131,13 @@ public sealed class HudManager : ILifecycle, IDisposable
     }
 
     /// <summary>
-    /// Draws every registered HUD into the current ImGui frame, in registration order.
+    /// Draws every registered HUD into the current ImGui frame, in registration order, giving each mod's HUD that mod's SDK view.
     /// </summary>
-    public void Draw(double deltaTime, IHudContext context)
+    public void Draw(double deltaTime, HudContext context)
     {
         foreach (var hud in Huds)
         {
-            hud.Draw(deltaTime, _gui, context);
+            hud.Draw(deltaTime, _gui, context with { Sdk = _registry.FindOwner(hud) ?? context.Sdk });
         }
     }
 

@@ -87,7 +87,7 @@ internal static class DefaultCommands
         var position = new BlockPosition(x, y, z);
         if (blockId == DefaultWorldGenerator.Air)
         {
-            sdk.WorldCommands.RemoveBlock(position);
+            sdk.WorldCommands.RemoveBlock(position, ctx.Player);
         }
         else if (!sdk.Blocks.TryGet(blockId, out _))
         {
@@ -96,7 +96,7 @@ internal static class DefaultCommands
         }
         else
         {
-            sdk.WorldCommands.PlaceBlock(position, blockId);
+            sdk.WorldCommands.PlaceBlock(position, blockId, ctx.Player);
         }
 
         SendChat(sdk, $"Setting {x}, {y}, {z} to {blockId}", new Vector4(0.3f, 1, 0.3f, 1));

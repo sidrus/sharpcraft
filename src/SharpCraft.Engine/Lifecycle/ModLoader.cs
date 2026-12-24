@@ -1,5 +1,4 @@
 ﻿using Microsoft.Extensions.Logging;
-using SharpCraft.Sdk;
 using SharpCraft.Sdk.Lifecycle;
 using System.Reflection;
 using System.Text.Json;
@@ -7,9 +6,9 @@ using System.Text.Json;
 namespace SharpCraft.Engine.Lifecycle;
 
 /// <summary>
-/// Loads and manages mods.
+/// Loads and manages mods, giving each one the SDK view that <paramref name="createModSdk"/> returns for its ID.
 /// </summary>
-public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk sdk)
+public sealed partial class ModLoader(ILogger<ModLoader> logger, Func<string, ModSdk> createModSdk)
 {
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
     {
@@ -17,6 +16,7 @@ public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk 
     };
 
     private readonly List<IMod> _mods = [];
+    private readonly List<ModSdk> _modSdks = [];
 
     /// <summary>
     /// Gets the list of loaded mods.
@@ -95,6 +95,8 @@ public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk 
     private IEnumerable<IMod> InstantiateMods(string dir, ModManifest manifest)
     {
         var mods = new List<IMod>();
+        var modSdk = createModSdk(manifest.Id);
+        _modSdks.Add(modSdk);
 
         foreach (var entrypoint in manifest.Entrypoints)
         {
@@ -118,7 +120,7 @@ public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk 
 
                 foreach (var type in modTypes)
                 {
-                    if (Activator.CreateInstance(type, sdk) is not IMod mod)
+                    if (Activator.CreateInstance(type, modSdk) is not IMod mod)
                     {
                         continue;
                     }
@@ -152,6 +154,36 @@ public sealed partial class ModLoader(ILogger<ModLoader> logger, ISharpCraftSdk 
             {
                 LogModEnableFailed(ex, mod.Manifest.Id);
             }
+        }
+    }
+
+    /// <summary>
+    /// Disables every loaded mod and enables it again, so edited content takes effect.
+    /// </summary>
+    public void ReloadMods()
+    {
+        DisableMods();
+        EnableMods();
+    }
+
+    private void DisableMods()
+    {
+        for (var index = _mods.Count - 1; index >= 0; index--)
+        {
+            var mod = _mods[index];
+            try
+            {
+                mod.OnDisable();
+            }
+            catch (Exception ex)
+            {
+                LogModDisableFailed(ex, mod.Manifest.Id);
+            }
+        }
+
+        foreach (var modSdk in _modSdks)
+        {
+            modSdk.ReleaseSubscriptions();
         }
     }
 
