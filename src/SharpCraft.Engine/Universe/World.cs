@@ -19,6 +19,11 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
     private readonly ConcurrentDictionary<Vector2<int>, Chunk> _chunks = new();
 
     /// <summary>
+    /// Occurs after an edit replaces the block at a position. Terrain generation doesn't raise it.
+    /// </summary>
+    public event Action<BlockTransition>? BlockChanged;
+
+    /// <summary>
     /// Gets the current size of the world (render distance).
     /// </summary>
     public int Size
@@ -208,6 +213,7 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
 
         var coord = new Vector2<int>(chunkX, chunkZ);
         var chunk = GetOrCreateChunk(coord);
+        var previous = chunk.GetBlock(localX, worldY, localZ);
         chunk.SetBlock(localX, worldY, localZ, blockId);
 
         // If the edited block sits on a chunk edge, the adjacent chunk's boundary faces depend on it
@@ -230,6 +236,11 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
         {
             MarkDirtyIfLoaded(new Vector2<int>(chunkX, chunkZ + 1));
         }
+
+        BlockChanged?.Invoke(new BlockTransition(
+            new BlockPosition(worldX, worldY, worldZ),
+            previous,
+            chunk.GetBlock(localX, worldY, localZ)));
     }
 
     /// <summary>
