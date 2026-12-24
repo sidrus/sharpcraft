@@ -41,7 +41,7 @@ public class SceneWaterTests(GpuDeviceFixture fixture, ITestOutputHelper output)
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Mean display change over {pool.Count} pool texels {meanChange:F4}."));
         meanChange.Should().BeGreaterThan(MinMeanChange);
         scene.Chunks.WaterMeshes.Should().ContainSingle();
-        wet.PassNames.Should().Contain(["Opaque snapshot", "Water"]);
+        wet.PassNames.Should().Contain(["Opaque snapshot", "Hi-Z build", "Water"]);
         wet.SceneColor.Count(texel => !(float.IsFinite(texel.X) && float.IsFinite(texel.Y) && float.IsFinite(texel.Z) && float.IsFinite(texel.W))).Should().Be(0);
         device.Diagnostics.ValidationErrorCount.Should().Be(0);
     }

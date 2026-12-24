@@ -43,4 +43,14 @@ public struct WaterConstants
     /// The heap index of the aerial perspective atlas, read when bit 1 of <see cref="Flags"/> is set.
     /// </summary>
     public uint AerialPerspectiveIndex;
+
+    /// <summary>
+    /// The heap index of the Hi-Z pyramid of the opaque depth, read when bit 0 of <see cref="Flags"/> is set.
+    /// </summary>
+    public uint HiZIndex;
+
+    /// <summary>
+    /// The number of mips in the Hi-Z pyramid.
+    /// </summary>
+    public uint HiZMipCount;
 }

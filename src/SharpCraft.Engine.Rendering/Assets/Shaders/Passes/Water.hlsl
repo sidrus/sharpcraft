@@ -6,6 +6,7 @@
 #include "Common/Shadows.hlsli"
 #include "Common/Clusters.hlsli"
 #include "Common/SkyVisibility.hlsli"
+#include "Common/HiZTrace.hlsli"
 #include "Common/WaterMedium.hlsli"
 #include "Shared/FrameConstants.hlsli"
 #include "Shared/WaterConstants.hlsli"
@@ -27,8 +28,9 @@ static const float2 WaveDirections[3] = { float2(0.9, 0.6), float2(-0.5, 1.1), f
 static const float WaveAmplitudes[3] = { 0.06, 0.045, 0.03 };
 static const float WaveSpeeds[3] = { 1.6, 1.2, 2.1 };
 
-static const int SsrSteps = 48;
-static const int SsrRefineSteps = 5;
+static const float SsrMaxDistance = 300.0;
+static const float SsrThickness = 1.0;
+static const uint SsrMaxIterations = 64;
 
 struct WaterVaryings
 {
@@ -125,76 +127,33 @@ float3 ReconstructWorldPosition(float2 uv, float depth)
     return world.xyz / world.w;
 }
 
-float SsrSceneDistance(Texture2D<float> sceneDepth, float2 uv)
+float4 TraceSsr(float3 worldPosition, float3 reflectDir)
 {
-    SamplerState pointClamp = SamplerDescriptorHeap[SamplerPointClamp];
-    float depth = sceneDepth.SampleLevel(pointClamp, uv, 0.0);
-    return distance(ReconstructWorldPosition(uv, depth), g_Frame.CameraPosition);
-}
+    float startW;
+    float2 startUv = ProjectToScreenUv(worldPosition, startW);
+    float endW = mul(float4(worldPosition + reflectDir * SsrMaxDistance, 1.0), g_Frame.ViewProjection).w;
+    float rayLength = endW < g_Frame.Near ? SsrMaxDistance * (startW - g_Frame.Near) / (startW - endW) : SsrMaxDistance;
+    float2 endUv = ProjectToScreenUv(worldPosition + reflectDir * rayLength, endW);
 
-float4 TraceSsr(Texture2D<float> sceneDepth, float3 worldPosition, float3 reflectDir)
-{
-    SamplerState pointClamp = SamplerDescriptorHeap[SamplerPointClamp];
-    float3 viewPosition = g_Frame.CameraPosition;
-    float3 rayPosition = worldPosition + reflectDir * 0.2;
-    float stepLength = 0.4;
-    float3 previousPosition = rayPosition;
-
-    [loop]
-    for (int i = 0; i < SsrSteps; i++)
+    Texture2D<float> hiZ = ResourceDescriptorHeap[g_Water.HiZIndex];
+    HiZHit hit = TraceHiZ(
+        hiZ,
+        g_Water.HiZMipCount,
+        g_Frame.ScreenSize,
+        float3(startUv, g_Frame.Near / startW),
+        float3(endUv, g_Frame.Near / endW),
+        g_Frame.Near,
+        SsrThickness,
+        SsrMaxIterations);
+    if (hit.Found == 0)
     {
-        previousPosition = rayPosition;
-        rayPosition += reflectDir * stepLength;
-        stepLength = min(stepLength * 1.2, 8.0);
-
-        float w;
-        float2 uv = ProjectToScreenUv(rayPosition, w);
-        if (w <= 0.0)
-        {
-            break;
-        }
-
-        if (any(uv < 0.0) || any(uv > 1.0))
-        {
-            break;
-        }
-
-        if (sceneDepth.SampleLevel(pointClamp, uv, 0.0) <= 0.0)
-        {
-            continue;
-        }
-
-        float rayDistance = distance(rayPosition, viewPosition);
-        float sceneDistance = SsrSceneDistance(sceneDepth, uv);
-        if (rayDistance > sceneDistance && rayDistance - sceneDistance < stepLength + 1.0)
-        {
-            float3 a = previousPosition;
-            float3 b = rayPosition;
-            for (int j = 0; j < SsrRefineSteps; j++)
-            {
-                float3 middle = (a + b) * 0.5;
-                float middleW;
-                float2 middleUv = ProjectToScreenUv(middle, middleW);
-                if (distance(middle, viewPosition) > SsrSceneDistance(sceneDepth, middleUv))
-                {
-                    b = middle;
-                }
-                else
-                {
-                    a = middle;
-                }
-            }
-
-            float hitW;
-            float2 hitUv = ProjectToScreenUv(b, hitW);
-            float2 edge = smoothstep(0.0, 0.12, hitUv) * smoothstep(1.0, 0.88, hitUv);
-            Texture2D<float4> sceneColor = ResourceDescriptorHeap[g_Water.SceneColorIndex];
-            SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
-            return float4(sceneColor.SampleLevel(linearClamp, hitUv, 0.0).rgb, edge.x * edge.y);
-        }
+        return 0.0;
     }
 
-    return 0.0;
+    float2 edge = smoothstep(0.0, 0.12, hit.Uv) * smoothstep(1.0, 0.88, hit.Uv);
+    Texture2D<float4> sceneColor = ResourceDescriptorHeap[g_Water.SceneColorIndex];
+    SamplerState linearClamp = SamplerDescriptorHeap[SamplerLinearClamp];
+    return float4(sceneColor.SampleLevel(linearClamp, hit.Uv, 0.0).rgb, edge.x * edge.y);
 }
 
 float CalculateBedDistance(float3 worldPosition, float2 uv, float depth)
@@ -285,7 +244,7 @@ WaterOutput PSMain(WaterVaryings input)
         float3 reflection = EvaluateSkyReflection(r, sunRadiance, l, sunHeight, worldPosition, uint2(input.Position.xy));
         if ((g_Water.Flags & SsrFlag) != 0)
         {
-            float4 ssr = TraceSsr(sceneDepth, worldPosition, r);
+            float4 ssr = TraceSsr(worldPosition, r);
             reflection = lerp(reflection, ssr.rgb, ssr.a);
         }
 

@@ -9,6 +9,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 /// </summary>
 /// <param name="SceneColor">The resolved HDR scene color.</param>
 /// <param name="Target">The imported display target.</param>
+/// <param name="TargetSize">The display target's size, which the scene is upscaled to.</param>
 /// <param name="TargetFormat">The display target's format.</param>
 /// <param name="Exposure">The adapted exposure the scene is multiplied by.</param>
 /// <param name="Bloom">The bloom pyramid's result, or null when the frame has no bloom.</param>
@@ -17,6 +18,7 @@ namespace SharpCraft.Engine.Rendering.Frame;
 public sealed record OutputDraw(
     TextureRef SceneColor,
     TextureRef Target,
+    Extent2D TargetSize,
     Format TargetFormat,
     ExposureViews Exposure,
     TextureRef? Bloom,

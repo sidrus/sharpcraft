@@ -9,4 +9,6 @@ struct WaterConstants
     float NormalStrength;
     uint Flags;
     uint AerialPerspectiveIndex;
+    uint HiZIndex;
+    uint HiZMipCount;
 };

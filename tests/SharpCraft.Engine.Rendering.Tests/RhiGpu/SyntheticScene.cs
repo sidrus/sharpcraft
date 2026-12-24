@@ -14,6 +14,7 @@ using SharpCraft.Engine.Rendering.IBL;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rendering.ScreenSpace;
 using SharpCraft.Engine.Rendering.Shadows;
 using SharpCraft.Engine.Rendering.SkyVisibility;
 using SharpCraft.Engine.Rendering.Temporal;
@@ -120,6 +121,7 @@ public sealed class SyntheticScene : IDisposable
     private readonly JobScheduler _jobs = new(2);
     private readonly ChunkOccupancyStore _occupancyStore;
     private readonly SkyVisibilityClipmap _skyVisibility;
+    private readonly HiZBuffer _hiZ;
     private readonly SceneRenderer _renderer;
     private readonly List<GpuStaticMesh> _staticMeshes = [];
     private Vector3 _cameraPosition = _defaultCameraPosition;
@@ -171,7 +173,8 @@ public sealed class SyntheticScene : IDisposable
         _history = new TemporalHistory(device);
         _exposure = new HistogramExposure(device, _pipelines);
         _skyVisibility = new SkyVisibilityClipmap(device, _occupancyStore);
-        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap, _history, _exposure, _skyVisibility);
+        _hiZ = new HiZBuffer(device);
+        _renderer = new SceneRenderer(device, _pipelines, Chunks, _clusters, _environment, _shadowMap, _history, _exposure, _skyVisibility, _hiZ);
         _executor = new RenderGraphExecutor(device);
         _target = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba8Unorm, TextureUsage.RenderTarget | TextureUsage.CopySource));
         _sceneColor = _probe.CreateTexture(new TextureDesc(Width, Height, 1, Format.Rgba32Float, TextureUsage.RenderTarget | TextureUsage.CopySource));
@@ -310,6 +313,20 @@ public sealed class SyntheticScene : IDisposable
     }
 
     /// <summary>
+    /// Returns the world position where the default camera's ray through a texel's center meets the plane at height
+    /// <paramref name="y"/>, or null where the ray does not descend to it.
+    /// </summary>
+    public static Vector3? FindGroundPosition(int texel, float y)
+    {
+        var ndc = new Vector2(
+            (((texel % Width) + 0.5f) / Width * 2.0f) - 1.0f,
+            1.0f - (((texel / Width) + 0.5f) / Height * 2.0f));
+        _ = Matrix4x4.Invert(_defaultView, out var cameraToWorld);
+        var ray = Vector3.TransformNormal(new Vector3(ndc.X / _projection.M11, ndc.Y / _projection.M22, -1.0f), cameraToWorld);
+        return ray.Y < 0.0f ? _defaultCameraPosition + (ray * ((y - _defaultCameraPosition.Y) / ray.Y)) : null;
+    }
+
+    /// <summary>
     /// Renders one frame and reads back the display-referred texels in row-major order.
     /// </summary>
     public Vector4[] RenderFrame()
@@ -335,7 +352,9 @@ public sealed class SyntheticScene : IDisposable
         var sceneColor = graph.ImportTexture("Scene color capture", _sceneColor.Handle, _sceneColor.Desc, _undefined, _copySource);
         var frame = CreateFrame();
         var targets = _renderer.AddPasses(graph, frame, output, Format.Rgba8Unorm);
-        var passNames = graph.Describe().Passes.Select(pass => pass.Name).ToList();
+        var description = graph.Describe();
+        var passNames = description.Passes.Select(pass => pass.Name).ToList();
+        var sceneDesc = description.Textures[targets.Color.Index].Desc;
         RecordOccupancyStaging(graph);
         graph.AddPass(
             "Scene color capture",
@@ -354,7 +373,7 @@ public sealed class SyntheticScene : IDisposable
         _device.EndFrame(commands);
         var display = ReadDisplay();
         _ = _sceneColor.TransitionTo(TextureState.CopySource);
-        return new SyntheticFrame(display, _probe.ReadTexture(_sceneColor, new TextureRegion(0, 0, 0, Width, Height)), passNames, frame.Context.Lighting.PreExposure);
+        return new SyntheticFrame(display, _probe.ReadTexture(_sceneColor, new TextureRegion(0, 0, 0, Width, Height)), passNames, frame.Context.Lighting.PreExposure, new Extent2D(sceneDesc.Width, sceneDesc.Height));
     }
 
     /// <summary>
@@ -418,6 +437,7 @@ public sealed class SyntheticScene : IDisposable
         _executor.Dispose();
         Chunks.Dispose();
         _skyVisibility.Dispose();
+        _hiZ.Dispose();
         _clusters.Dispose();
         _environment.Dispose();
         _shadowMap.Dispose();

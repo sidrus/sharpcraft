@@ -36,7 +36,7 @@ public struct TerrainConstants
 
     /// <summary>
     /// Enables the normal map (bit 0), the normal map's ambient occlusion (bit 1), the specular map (bit 2), parallax occlusion
-    /// (bit 3), and the screen-space ambient occlusion (bit 4).
+    /// (bit 3), the screen-space ambient occlusion (bit 4), and the contact shadows (bit 5).
     /// </summary>
     public uint MaterialFlags;
 
@@ -59,4 +59,9 @@ public struct TerrainConstants
     /// The heap index of the screen-space ambient occlusion, which multiplies the ambient term.
     /// </summary>
     public uint ScreenOcclusionIndex;
+
+    /// <summary>
+    /// The heap index of the contact shadows' sun visibility, which multiplies the sun light.
+    /// </summary>
+    public uint ContactShadowIndex;
 }

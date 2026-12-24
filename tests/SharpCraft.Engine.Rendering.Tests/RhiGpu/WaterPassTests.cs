@@ -10,6 +10,7 @@ using SharpCraft.Engine.Rendering.Graph;
 using SharpCraft.Engine.Rendering.Lighting;
 using SharpCraft.Engine.Rendering.Meshes;
 using SharpCraft.Engine.Rendering.Pipeline;
+using SharpCraft.Engine.Rendering.ScreenSpace;
 using SharpCraft.Engine.Rhi;
 using SharpCraft.Rendering.TestSupport;
 using Xunit.Abstractions;
@@ -31,6 +32,9 @@ public class WaterPassTests
     private const float NearPlane = 0.1f;
     private const float VerticalFieldOfViewDegrees = 70.0f;
     private const float ReflectionGain = 1.5f;
+    private const float ReflectedBarGain = 1e-4f;
+    private const float BarDistance = 20.0f;
+    private const float BarHalfThickness = 0.3f;
     private const float WaterAlphaThreshold = 0.5f;
     private const float HazeDifference = 1e-2f;
     private const float MinimumAngleFromVerticalDegrees = 55.0f;
@@ -237,6 +241,36 @@ public class WaterPassTests
     [Theory]
     [InlineData(GpuBackend.D3D12)]
     [InlineData(GpuBackend.Vulkan)]
+    public void Add_WithSsrAndThinBarsAboveCalmWater_ShouldReflectEveryBar(GpuBackend backend)
+    {
+        float[] barHeights = [6.5f, 8.5f, 10.6f, 12.2f];
+        var surface = _origin + new Vector3(ChunkCenter, WaterLevel, 0.0f);
+        var eye = surface + new Vector3(0.0f, 10.0f, 0.0f);
+        var barPosition = surface + new Vector3(0.0f, 0.0f, BarDistance);
+        var vertices = barHeights.SelectMany(CreateBar).ToArray();
+        var scene = new WaterScene(
+            eye,
+            eye + new Vector3(0.0f, -0.4f, 1.0f),
+            Vector3.UnitY,
+            Vector4.Zero,
+            new OpaqueQuad(vertices, barPosition, [0, 0, 0]),
+            [_origin],
+            true,
+            NormalStrength: 0.0f);
+
+        var withBlackBars = Render(backend, scene);
+        var withWhiteBars = Render(backend, scene with { Opaque = new OpaqueQuad(vertices, barPosition, [255, 255, 255]) });
+
+        var reflectedTexels = barHeights.Select(height => ProjectToTexel(scene, barPosition - new Vector3(0.0f, height, 0.0f))).ToList();
+        var gains = reflectedTexels.Select(texel => withWhiteBars[texel].X - withBlackBars[texel].X).ToList();
+        _output.WriteLine($"Reflected bar gains {string.Join(", ", gains.Select(gain => gain.ToString("E2", CultureInfo.InvariantCulture)))}.");
+        gains.Should().AllSatisfy(gain => gain.Should().BeGreaterThan(ReflectedBarGain));
+        _fixture.GetDevice(backend).Diagnostics.ValidationErrorCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(GpuBackend.D3D12)]
+    [InlineData(GpuBackend.Vulkan)]
     public void Add_WithTheAerialPerspectiveOfAnEmptyAtmosphere_ShouldMatchTheOutputWithoutAerialPerspective(GpuBackend backend)
     {
         var scene = CreateTopDownScene(CreateClearColor(0.0f, 1.0f));
@@ -324,6 +358,26 @@ public class WaterPassTests
         ],
         new Vector2(0.5f, 0.25f),
         Vector3.UnitY);
+
+    private static float[] CreateBar(float height) => CreateQuad(
+        [
+            new(-10.0f, height - BarHalfThickness, 0.0f),
+            new(10.0f, height - BarHalfThickness, 0.0f),
+            new(10.0f, height + BarHalfThickness, 0.0f),
+            new(-10.0f, height + BarHalfThickness, 0.0f)
+        ],
+        new Vector2(0.5f, 0.5f),
+        -Vector3.UnitZ);
+
+    private static int ProjectToTexel(WaterScene scene, Vector3 position)
+    {
+        var viewProjection = Matrix4x4.CreateLookAt(scene.Eye, scene.Target, scene.Up)
+            * ReversedZ.InfinitePerspective(float.DegreesToRadians(VerticalFieldOfViewDegrees), 1.0f, NearPlane);
+        var clip = Vector4.Transform(position, viewProjection);
+        var column = (int)((clip.X / clip.W * 0.5f + 0.5f) * Size);
+        var row = (int)((0.5f - clip.Y / clip.W * 0.5f) * Size);
+        return row * Size + column;
+    }
 
     private static float[] CreateWall() => CreateQuad(
         [
@@ -418,6 +472,7 @@ public class WaterPassTests
         using var pipelines = new PipelineLibrary(device, new ShaderLibrary(_shaderRoot, backend));
         using var executor = new RenderGraphExecutor(device);
         using var clusters = new LightClusters(device, pipelines);
+        using var hiZ = new HiZBuffer(device);
 
         var commands = device.BeginFrame();
         var opaque = scene.Opaque is { } quad ? UploadOpaque(commands, device, quad) : null;
@@ -452,7 +507,7 @@ public class WaterPassTests
         TextureRef? aerialPerspective = scene.AerialPerspective is null
             ? null
             : AerialPerspectiveGraphPass.Add(scenePass, new AerialPerspectiveDraw(targets, AtmosphereLutGraphPass.Add(scenePass)));
-        WaterGraphPass.Add(scenePass, new WaterDraw(targets, [.. water.Select(upload => upload.Mesh)], uploads, clusterViews, null, aerialPerspective, null));
+        WaterGraphPass.Add(scenePass, new WaterDraw(targets, [.. water.Select(upload => upload.Mesh)], uploads, clusterViews, null, aerialPerspective, null, hiZ));
         executor.Execute(graph, commands);
         device.EndFrame(commands);
         _ = target.TransitionTo(TextureState.CopySource);

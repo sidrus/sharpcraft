@@ -4,7 +4,7 @@ using SharpCraft.Engine.Rhi;
 namespace SharpCraft.Engine.Rendering.Frame;
 
 /// <summary>
-/// Draws every frustum-visible chunk's opaque mesh lit by the shadowed sun, the clustered point lights, and the image-based
+/// Draws every frustum-visible chunk's opaque mesh lit by the sun under its cascaded and contact shadows, the clustered point lights, and the image-based
 /// or fallback ambient darkened by the screen-space ambient occlusion, followed by the static meshes.
 /// </summary>
 public static class TerrainGraphPass
@@ -14,6 +14,7 @@ public static class TerrainGraphPass
     private const uint SpecularMapFlag = 4;
     private const uint ParallaxFlag = 8;
     private const uint ScreenOcclusionFlag = 16;
+    private const uint ContactShadowFlag = 32;
     private const float LabPbrParallaxDepth = 0.25f;
 
     internal const uint SurfaceFlags = NormalMapFlag | AmbientOcclusionMapFlag | SpecularMapFlag;
@@ -45,6 +46,11 @@ public static class TerrainGraphPass
             material.MaterialFlags |= ScreenOcclusionFlag;
         }
 
+        if (draw.ContactShadows is not null)
+        {
+            material.MaterialFlags |= ContactShadowFlag;
+        }
+
         scene.Graph.AddPass(
             "Terrain",
             pass =>
@@ -67,6 +73,11 @@ public static class TerrainGraphPass
                     pass.ReadTexture(ambientOcclusion, BarrierSync.PixelShading);
                 }
 
+                if (draw.ContactShadows is { } contactShadows)
+                {
+                    pass.ReadTexture(contactShadows, BarrierSync.PixelShading);
+                }
+
                 if (draw.Occupancy is { } occupancy)
                 {
                     pass.ReadBuffer(occupancy, BarrierSync.PixelShading);
@@ -78,9 +89,11 @@ public static class TerrainGraphPass
             context =>
             {
                 var commands = context.Commands;
-                var frameMaterial = draw.AmbientOcclusion is { } ambientOcclusion
-                    ? material with { ScreenOcclusionIndex = context.ResolveBindless(ambientOcclusion).Value }
-                    : material;
+                var frameMaterial = material with
+                {
+                    ScreenOcclusionIndex = draw.AmbientOcclusion is { } ambientOcclusion ? context.ResolveBindless(ambientOcclusion).Value : 0,
+                    ContactShadowIndex = draw.ContactShadows is { } contactShadows ? context.ResolveBindless(contactShadows).Value : 0
+                };
                 commands.SetPipeline(scene.Pipelines.Get(_pipeline));
                 commands.SetConstantBuffer(scene.FrameConstants);
                 foreach (var mesh in visible)
