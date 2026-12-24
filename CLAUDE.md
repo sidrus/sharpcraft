@@ -34,8 +34,8 @@ Eight projects under `src/` plus `tools/SharpCraft.ShaderCompiler`, referenced o
 
 ## How a run boots (`Program.cs`)
 
-1. Construct concrete registries (`Registry<BlockMaterial>`, `BlockRegistry`, `ChannelManager`, `CommandRegistry`, `Registry<IWorldGenerator>`, `WorldCommandQueue`, `HudRegistry`, `LightingSystem`, `GraphicsSettings`) and bundle them into `SharpCraftSdk` (implements `ISharpCraftSdk`, the god-object passed to every mod).
-2. `ModLoader.LoadMods(mods/)` scans each subdirectory for `mod.json`, reflection-loads the DLL entrypoints, instantiates each `IMod` via `Activator.CreateInstance(type, sdk)` (SDK is constructor-injected), then topologically sorts by `Manifest.Dependencies`.
+1. Construct concrete registries (`Registry<BlockMaterial>`, `BlockRegistry`, `ChannelManager`, `CommandRegistry`, `Registry<IWorldGenerator>`, `WorldCommandQueue`, `HudRegistry`, `LightingSystem`, `GraphicsSettings`) and bundle them into `SharpCraftSdk` (implements `ISharpCraftSdk`, the god-object every mod sees through its own `ModSdk`).
+2. `ModLoader.LoadMods(mods/)` scans each subdirectory for `mod.json`, reflection-loads the DLL entrypoints, instantiates each `IMod` via `Activator.CreateInstance` with that mod's own `ModSdk` view of the SDK (constructor-injected), then topologically sorts by `Manifest.Dependencies`.
 3. `EnableMods()` calls `OnEnable()` on each — this is where mods register blocks, world generators, HUDs, commands into the shared registries.
 4. Steam init → world generation via the registered `IWorldGenerator` → Silk.NET window → `Game.Run()`. The window is created with `GraphicsAPI.None` and initialized before `Game` exists, so the device can be created on it, and `Game.Run` then runs the load step itself.
 

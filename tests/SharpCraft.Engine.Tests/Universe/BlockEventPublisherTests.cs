@@ -52,7 +52,7 @@ public sealed class BlockEventPublisherTests : IDisposable
     {
         SetBlock(_stone);
 
-        _published.Should().Equal(new BlockPlaced(_position, _stone));
+        _published.Should().Equal(new BlockPlaced(_position, _stone, new GameSource()));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class BlockEventPublisherTests : IDisposable
 
         RemoveBlock();
 
-        _published.Should().Equal(new BlockRemoved(_position, _stone));
+        _published.Should().Equal(new BlockRemoved(_position, _stone, new GameSource()));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class BlockEventPublisherTests : IDisposable
 
         SetBlock(_dirt);
 
-        _published.Should().Equal(new BlockRemoved(_position, _stone), new BlockPlaced(_position, _dirt));
+        _published.Should().Equal(new BlockRemoved(_position, _stone, new GameSource()), new BlockPlaced(_position, _dirt, new GameSource()));
     }
 
     [Fact]

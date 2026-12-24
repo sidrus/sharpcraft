@@ -25,6 +25,9 @@ public partial class ModLoader
     [LoggerMessage(LogLevel.Information, "Enabled mod: {modId}")]
     partial void LogModEnabled(string modId);
 
+    [LoggerMessage(LogLevel.Error, "Failed to disable mod: {modId}")]
+    partial void LogModDisableFailed(Exception ex, string modId);
+
     [LoggerMessage(LogLevel.Error, "Failed to enable mod: {modId}")]
     partial void LogModEnableFailed(Exception ex, string modId);
 }

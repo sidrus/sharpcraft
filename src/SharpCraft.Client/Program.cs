@@ -104,7 +104,7 @@ ProgramLog.RuntimeDirectory(logger, AppContext.BaseDirectory);
 ProgramLog.LoadingMods(logger);
 var modsDirectory = Path.Combine(AppContext.BaseDirectory, "mods");
 
-var modLoader = new ModLoader(loggerFactory.CreateLogger<ModLoader>(), sdk);
+var modLoader = new ModLoader(loggerFactory.CreateLogger<ModLoader>(), modId => new ModSdk(modId, sdk, worldCommands, huds));
 modLoader.LoadMods(modsDirectory);
 if (modLoader.LoadedMods.All(m => m.Manifest.Id != "sharpcraft"))
 {

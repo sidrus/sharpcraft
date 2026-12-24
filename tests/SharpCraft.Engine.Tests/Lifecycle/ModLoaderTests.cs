@@ -1,7 +1,8 @@
 ﻿using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using NSubstitute;
 using SharpCraft.Engine.Lifecycle;
+using SharpCraft.Engine.UI;
+using SharpCraft.Engine.Universe;
 using SharpCraft.Sdk;
 using SharpCraft.Sdk.Lifecycle;
 using System.Reflection;
@@ -36,10 +37,18 @@ public class ModLoaderTests
         }
     }
 
+    private static ModLoader CreateLoader()
+    {
+        var sdk = SdkFactory.CreateSdk();
+        return new ModLoader(
+            NullLogger<ModLoader>.Instance,
+            modId => new ModSdk(modId, sdk, new WorldCommandQueue(sdk.Blocks, 1), new HudRegistry()));
+    }
+
     [Fact]
     public void DiscoverMods_MissingDirectory_ShouldReturnEmpty()
     {
-        var loader = new ModLoader(NullLogger<ModLoader>.Instance, Substitute.For<ISharpCraftSdk>());
+        var loader = CreateLoader();
 
         var discovered = loader.DiscoverMods(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()));
 
@@ -54,7 +63,7 @@ public class ModLoaderTests
         Directory.CreateDirectory(modDir);
         File.WriteAllText(Path.Combine(modDir, "mod.json"), "{ this is not valid json");
 
-        var loader = new ModLoader(NullLogger<ModLoader>.Instance, Substitute.For<ISharpCraftSdk>());
+        var loader = CreateLoader();
 
         try
         {
@@ -88,7 +97,7 @@ public class ModLoaderTests
         );
         File.WriteAllText(Path.Combine(modDir, "mod.json"), JsonSerializer.Serialize(manifest));
 
-        var loader = new ModLoader(NullLogger<ModLoader>.Instance, Substitute.For<ISharpCraftSdk>());
+        var loader = CreateLoader();
 
         try
         {
@@ -128,8 +137,7 @@ public class ModLoaderTests
 
         File.WriteAllText(Path.Combine(modDir, "mod.json"), JsonSerializer.Serialize(manifest));
 
-        var sdkMock = Substitute.For<ISharpCraftSdk>();
-        var loader = new ModLoader(NullLogger<ModLoader>.Instance, sdkMock);
+        var loader = CreateLoader();
 
         try
         {

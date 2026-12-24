@@ -23,12 +23,12 @@ public sealed class BlockEventPublisher(IBlockRegistry blocks, IChannelManager c
 
         if (blocks.GetById(transition.Previous.Id) is { } removed)
         {
-            _channel.Publish(new BlockRemoved(transition.Position, removed.Id));
+            _channel.Publish(new BlockRemoved(transition.Position, removed.Id, transition.Source));
         }
 
         if (blocks.GetById(transition.Current.Id) is { } placed)
         {
-            _channel.Publish(new BlockPlaced(transition.Position, placed.Id));
+            _channel.Publish(new BlockPlaced(transition.Position, placed.Id, transition.Source));
         }
     }
 }

@@ -193,7 +193,7 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
     }
 
     /// <summary>
-    /// Sets the block at the specified world coordinates.
+    /// Sets the block at the specified world coordinates as a change the game itself makes.
     /// </summary>
     /// <param name="worldX">The world X coordinate.</param>
     /// <param name="worldY">The world Y coordinate.</param>
@@ -201,6 +201,23 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
     /// <param name="blockId">The block's resource location.</param>
     public void SetBlock(int worldX, int worldY, int worldZ, ResourceLocation blockId)
     {
+        ApplyChange(new BlockChange(new BlockPosition(worldX, worldY, worldZ), blockId, new GameSource()));
+    }
+
+    /// <summary>
+    /// Clears the block at the specified world coordinates to air as a change the game itself makes.
+    /// </summary>
+    public void RemoveBlock(int worldX, int worldY, int worldZ)
+    {
+        ApplyChange(new BlockChange(new BlockPosition(worldX, worldY, worldZ), null, new GameSource()));
+    }
+
+    /// <summary>
+    /// Applies one edit, loading its chunk when necessary, and raises <see cref="BlockChanged"/>.
+    /// </summary>
+    public void ApplyChange(BlockChange change)
+    {
+        var (worldX, worldY, worldZ) = change.Position;
         if (!ChunkCoords.IsWithinHeight(worldY))
         {
             return;
@@ -214,7 +231,7 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
         var coord = new Vector2<int>(chunkX, chunkZ);
         var chunk = GetOrCreateChunk(coord);
         var previous = chunk.GetBlock(localX, worldY, localZ);
-        chunk.SetBlock(localX, worldY, localZ, blockId);
+        chunk.SetBlock(localX, worldY, localZ, change.PlacedBlockId ?? _air);
 
         // If the edited block sits on a chunk edge, the adjacent chunk's boundary faces depend on it
         // (ShouldRenderFace's cross-chunk path), so re-mesh that neighbor too. A corner edit touches
@@ -238,17 +255,12 @@ public sealed class World(IWorldGenerator generator, long seed, IBlockRegistry b
         }
 
         BlockChanged?.Invoke(new BlockTransition(
-            new BlockPosition(worldX, worldY, worldZ),
+            change.Position,
             previous,
-            chunk.GetBlock(localX, worldY, localZ)));
-    }
-
-    /// <summary>
-    /// Clears the block at the specified world coordinates to air.
-    /// </summary>
-    public void RemoveBlock(int worldX, int worldY, int worldZ)
-    {
-        SetBlock(worldX, worldY, worldZ, _air);
+            chunk.GetBlock(localX, worldY, localZ))
+        {
+            Source = change.Source
+        });
     }
 
     private void MarkDirtyIfLoaded(Vector2<int> coord)

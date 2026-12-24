@@ -84,14 +84,9 @@ The SDK Runtime manages the following state transitions:
 To ensure decoupling, direct mod-to-mod referencing is prohibited.
 - **Channel Model**: Mods communicate via named message channels (e.g., `mod://economy/transactions`).
 - **Discovery**: Mod-agnostic discovery allows subscribers to react to events without knowledge of the publisher.
-- **Lifecycle**: Channels are automatically cleaned up when the providing mod is disabled.
-- **Block Events**: The engine publishes `BlockPlaced` and `BlockRemoved` on `WorldChannels.Blocks` after a player or a mod changes a block. Replacing a block publishes its removal and then the placement. Terrain generation and setting a position to the block it already holds don't publish anything. Handlers run on the simulation thread and can't cancel a change, and any change they make goes through `ISharpCraftSdk.WorldCommands`. The F6 content reload calls `OnEnable` again without `OnDisable`, so a mod disposes its earlier subscription before it subscribes again.
-
-```csharp
-_blockPlaced?.Dispose();
-_blockPlaced = sdk.Channels.GetChannel(WorldChannels.Blocks).Subscribe<BlockPlaced>(
-    placed => LogBlockPlaced(placed.BlockId, placed.Position));
-```
+- **Lifecycle**: Each mod gets its own `ISharpCraftSdk` view, which tracks the channel subscriptions the mod makes through it. The F6 content reload calls `OnDisable` on every mod, drops the subscriptions each mod still holds, and then calls `OnEnable`, so a mod subscribes in `OnEnable` without any cleanup.
+- **Block Events**: The engine publishes `BlockPlaced` and `BlockRemoved` on `WorldChannels.Blocks` after a block in the running world changes. Replacing a block publishes its removal and then the placement. Terrain generation and setting a position to the block it already holds don't publish anything. Handlers run on the simulation thread and can't cancel a change, and any change they make goes through `ISharpCraftSdk.WorldCommands`.
+- **Change Source**: Each block event has a `Source`. `PlayerSource` holds the player who broke or placed the block. `ModSource` holds the ID of the mod that queued the change, from its `mod.json`, and the player it acted for when the mod passed `requestedBy`. `GameSource` is a change the game made. `WorldCommands` sets the mod ID, so a mod doesn't pass it.
 
 ### 4.3 Threading & Concurrency
 - **Mutation**: Mods change blocks through `ISharpCraftSdk.WorldCommands`, which accepts `PlaceBlock` and `RemoveBlock` from any thread. The game applies queued changes in order on the simulation thread at the start of each fixed step, at most 1,024 per step, and leaves the rest for later steps. `PlaceBlock` throws when the block isn't registered. A change is dropped when its position is outside the world's height or its chunk isn't loaded when it is applied. The `/setblock <x> <y> <z> <namespace:block>` command queues one change, and `sharpcraft:air` clears the position.

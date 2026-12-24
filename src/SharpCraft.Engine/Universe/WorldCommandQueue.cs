@@ -13,20 +13,36 @@ public sealed class WorldCommandQueue(IBlockRegistry blocks, int maxChangesPerSt
     private readonly ConcurrentQueue<BlockChange> _pending = new();
 
     /// <inheritdoc />
-    public void PlaceBlock(BlockPosition position, ResourceLocation blockId)
+    public void PlaceBlock(BlockPosition position, ResourceLocation blockId, IPlayer? requestedBy = null)
+    {
+        PlaceBlock(position, blockId, IdentifySource(requestedBy));
+    }
+
+    /// <summary>
+    /// Queues placing a block on behalf of a source.
+    /// </summary>
+    public void PlaceBlock(BlockPosition position, ResourceLocation blockId, ChangeSource source)
     {
         if (!blocks.TryGet(blockId, out _))
         {
             throw new ArgumentException($"Block '{blockId}' isn't registered.", nameof(blockId));
         }
 
-        _pending.Enqueue(new BlockChange(position, blockId));
+        _pending.Enqueue(new BlockChange(position, blockId, source));
     }
 
     /// <inheritdoc />
-    public void RemoveBlock(BlockPosition position)
+    public void RemoveBlock(BlockPosition position, IPlayer? requestedBy = null)
     {
-        _pending.Enqueue(new BlockChange(position, null));
+        RemoveBlock(position, IdentifySource(requestedBy));
+    }
+
+    /// <summary>
+    /// Queues clearing a position on behalf of a source.
+    /// </summary>
+    public void RemoveBlock(BlockPosition position, ChangeSource source)
+    {
+        _pending.Enqueue(new BlockChange(position, null, source));
     }
 
     /// <summary>
@@ -36,25 +52,13 @@ public sealed class WorldCommandQueue(IBlockRegistry blocks, int maxChangesPerSt
     {
         for (var applied = 0; applied < maxChangesPerStep && _pending.TryDequeue(out var change); applied++)
         {
-            Apply(world, change);
+            if (world.IsChunkLoaded(change.Position.X, change.Position.Z))
+            {
+                world.ApplyChange(change);
+            }
         }
     }
 
-    private static void Apply(World world, BlockChange change)
-    {
-        var (x, y, z) = change.Position;
-        if (!world.IsChunkLoaded(x, z))
-        {
-            return;
-        }
-
-        if (change.PlacedBlockId is { } blockId)
-        {
-            world.SetBlock(x, y, z, blockId);
-        }
-        else
-        {
-            world.RemoveBlock(x, y, z);
-        }
-    }
+    private static ChangeSource IdentifySource(IPlayer? requestedBy) =>
+        requestedBy is null ? new GameSource() : new PlayerSource(requestedBy);
 }
